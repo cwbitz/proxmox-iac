@@ -1,0 +1,67 @@
+---
+- name: Set system hostname to inventory name
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: "{{ vm_baseline_apt_cache_valid }}"
+
+- name: Install baseline packages
+  ansible.builtin.apt:
+    name: "{{ vm_baseline_packages }}"
+    state: present
+
+- name: Install qemu-guest-agent
+  ansible.builtin.apt:
+    name: qemu-guest-agent
+    state: present
+  when: vm_baseline_install_qemu_agent
+  notify: Restart qemu-guest-agent
+
+- name: Ensure qemu-guest-agent is running
+  ansible.builtin.systemd_service:
+    name: qemu-guest-agent
+    state: started
+    enabled: true
+  when: vm_baseline_install_qemu_agent
+
+- name: Install prometheus-node-exporter
+  ansible.builtin.apt:
+    name: prometheus-node-exporter
+    state: present
+  when: vm_baseline_install_node_exporter
+
+- name: Create node-exporter textfile directory
+  ansible.builtin.file:
+    path: /var/lib/prometheus/node-exporter
+    state: directory
+    mode: "0755"
+  when: vm_baseline_install_node_exporter
+
+- name: Configure node exporter
+  ansible.builtin.copy:
+    content: 'ARGS="{{ vm_baseline_node_exporter_args }}"'
+    dest: /etc/default/prometheus-node-exporter
+    mode: "0644"
+  when: vm_baseline_install_node_exporter
+  notify: Restart node exporter
+
+- name: Ensure node exporter is running
+  ansible.builtin.systemd_service:
+    name: prometheus-node-exporter
+    state: started
+    enabled: true
+  when: vm_baseline_install_node_exporter
+
+- name: Enable systemd-timesyncd
+  ansible.builtin.systemd_service:
+    name: systemd-timesyncd
+    state: started
+    enabled: true
+
+- name: Reboot if required (e.g. kernel update)
+  ansible.builtin.reboot:
+    reboot_timeout: 300
+  when: vm_baseline_reboot_on_required | default(false)

@@ -1,0 +1,70 @@
+---
+- name: Remove PVE enterprise repository (subscription only)
+  ansible.builtin.apt_repository:
+    repo: "deb https://enterprise.proxmox.com/debian/pve bookworm pve-enterprise"
+    state: absent
+  when: pve_bootstrap_enterprise_repo_remove
+
+- name: Enable no-subscription repository
+  ansible.builtin.apt_repository:
+    repo: "{{ pve_bootstrap_no_subscription_repo_line }}"
+    filename: pve-no-subscription
+    state: present
+  when: pve_bootstrap_no_subscription_repo
+
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install baseline host packages
+  ansible.builtin.apt:
+    name: "{{ pve_bootstrap_extra_packages }}"
+    state: present
+
+- name: Locate Proxmox web UI subscription script
+  ansible.builtin.stat:
+    path: "{{ pve_bootstrap_nag_script }}"
+  register: pve_bootstrap_nag_stat
+
+# PVE >= 8.1 uses:  if (data.status !== 'Active') {
+# Verify pattern against the installed proxmox-widget-toolkit version.
+- name: Patch out subscription popup check
+  ansible.builtin.replace:
+    path: "{{ pve_bootstrap_nag_script }}"
+    regexp: "data\\.status !== 'Active'"
+    replace: "false"
+    backup: true
+  when:
+    - pve_bootstrap_remove_subscription_nag
+    - pve_bootstrap_nag_stat.stat.exists
+  notify: Restart pveproxy
+
+- name: Install prometheus-node-exporter (Debian bookworm repo)
+  ansible.builtin.apt:
+    name: prometheus-node-exporter
+    state: present
+  when: pve_bootstrap_install_monitoring
+
+- name: Create node-exporter textfile directory
+  ansible.builtin.file:
+    path: /var/lib/prometheus/node-exporter
+    state: directory
+    mode: "0755"
+  when: pve_bootstrap_install_monitoring
+
+- name: Configure node exporter
+  ansible.builtin.copy:
+    content: |
+      ARGS="--web.listen-address=:9100 --collector.systemd --collector.textfile.directory=/var/lib/prometheus/node-exporter"
+    dest: /etc/default/prometheus-node-exporter
+    mode: "0644"
+  when: pve_bootstrap_install_monitoring
+  notify: Restart node exporter
+
+- name: Ensure node exporter is running
+  ansible.builtin.systemd_service:
+    name: prometheus-node-exporter
+    state: started
+    enabled: true
+  when: pve_bootstrap_install_monitoring

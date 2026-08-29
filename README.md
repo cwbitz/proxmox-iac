@@ -1,0 +1,83 @@
+# homelab-iac
+
+统一管理个人机房基础设施（Compute / Network / Storage）的 IaC Monorepo。
+
+## 技术分工与边界
+
+| 层 | 工具 | 职责 (Day 0 → Day 2) |
+|----|------|----------------------|
+| 有状态资源 | **OpenTofu** + bpg/proxmox | PVE VM 生命周期：创建/规格调整/静态 IP/销毁 |
+| 无状态收敛 | **Ansible** | PVE 宿主基线、VM 基线、OpenWrt UCI 配置 |
+| 应用栈 | 外部项目 `ansible-docker-stack-deployer` | Docker 运行时与应用；本仓库只交付干净节点 |
+
+## 架构总览
+
+```
+make deploy-all
+  ├── tf-apply      tofu/environments/homelab
+  │     ├── modules/pve_vm (Cloud-Init clone, ZFS disk, guest-agent)
+  │     └── local_file ──► ansible/inventory/hosts.ini   ← 状态移交
+  ├── ans-bootstrap ansible/playbooks/00-pve-bootstrap.yml  (hosts: pve)
+  └── ans-baseline  ansible/playbooks/02-vm-baseline.yml    (hosts: vm_baseline)
+```
+
+核心设计决策：
+- **IPAM 即事实源**：静态 IP 只写在 `terraform.tfvars`，Tofu 同时注入 Cloud-Init
+  并渲染 Ansible 清单，两端永不漂移（备选 Dynamic Inventory 见 docs/runbooks.md）
+- **清单由代码生成**：`hosts.ini` 被 gitignore，`tf-apply` 后自动重建
+- **阶段化 Playbook**：`00-pve-bootstrap → 01-network-openwrt → 02-vm-baseline`，各自幂等可独立执行
+- **敏感信息三层隔离**：terraform.tfvars / ansible-vault / 环境变量
+
+## 目录结构
+
+```
+homelab-iac/
+├── tofu/
+│   ├── environments/homelab/   # 每个环境是一个独立 Tofu root
+│   │   ├── main.tf             # module 调用 + inventory 渲染
+│   │   ├── inventory.tmpl      # 静态清单模板
+│   │   ├── variables.tf / terraform.tfvars.example
+│   │   └── providers.tf        # bpg/proxmox + 可选远程 state
+│   └── modules/pve_vm/         # Cloud-Init 克隆 VM 模块
+├── ansible/
+│   ├── inventory/              # hosts.ini(生成) + group_vars/{pve,vms,openwrt}
+│   ├── playbooks/              # 00-pve-bootstrap / 01-network-openwrt / 02-vm-baseline
+│   ├── roles/                  # pve_bootstrap / vm_baseline / openwrt_config
+│   ├── requirements.yml        # collections
+│   └── ansible.cfg
+├── docs/                       # topology / ipam / runbooks
+├── Makefile                    # 统一调度
+└── README.md
+```
+
+## 快速开始
+
+```bash
+# 前置: PVE 上已准备 Debian 12 genericcloud Cloud-Init 模板 (VMID 9000)
+cp tofu/environments/homelab/terraform.tfvars.example \
+   tofu/environments/homelab/terraform.tfvars      # 填 API token / SSH key / IPAM
+
+make ans-deps        # 安装 collections
+make tf-plan         # 预览
+make deploy-all      # 一键: 建 VM -> 生成清单 -> PVE 基线 -> VM 基线
+```
+
+## Makefile 目标
+
+| 命令 | 作用 |
+|------|------|
+| `make tf-plan/apply/destroy` | Tofu 规划/应用/销毁（apply 自动生成清单） |
+| `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
+| `make ans-bootstrap` | PVE 宿主：免订阅源、去弹窗、node-exporter |
+| `make ans-network` | OpenWrt：UCI batch 接口与防火墙（未来） |
+| `make ans-baseline` | VM：qemu-guest-agent、node-exporter、系统基线 |
+| `make deploy-all` | 端到端 Day0→Day2 流水线 |
+
+## 扩展路径（平滑升级）
+
+- **物理交换机**：新增 `ansible/roles/switch_config`（如 `netbox_*`/`napalm` 或 `raw ssh`），
+  接在 `01-network-*.yml` 之后；VLAN 规划已预留（docs/topology.md）
+- **K8s 节点**：`vms` map 中 `role = "k8s_worker"` 即自动入组 `[k8s_worker]`；
+  后续只需新增 `03-k8s-bootstrap.yml` + `roles/k8s_node`，或引入 Kubespray 外部编排
+- **多环境**：复制 `tofu/environments/homelab` → `environments/dev`，`make deploy-all ENV=dev`
+- **远程 state**：providers.tf 已内置 pg / S3 后端注释，多人协作时启用即可

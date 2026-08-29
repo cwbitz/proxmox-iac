@@ -1,0 +1,4 @@
+---
+- name: Commit uci changes
+  ansible.builtin.command: uci commit
+  changed_when: false

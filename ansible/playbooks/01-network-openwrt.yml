@@ -1,0 +1,10 @@
+---
+# OpenWrt has no Python by default -> raw/command modules + uci batch only.
+# Do NOT set ansible_python_interpreter for the [openwrt] group.
+- name: "01 | Configure network devices (OpenWrt)"
+  hosts: openwrt
+  gather_facts: false
+  become: true
+  roles:
+    - role: openwrt_config
+      tags: [network]

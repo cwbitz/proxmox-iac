@@ -1,0 +1,8 @@
+---
+- name: "00 | Bootstrap Proxmox VE hosts"
+  hosts: pve
+  gather_facts: true
+  become: true
+  roles:
+    - role: pve_bootstrap
+      tags: [pve]

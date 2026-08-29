@@ -1,0 +1,12 @@
+---
+# Aggregator: run with `make ans-site` or `ansible-playbook site.yml`
+# Each phase is independently runnable and idempotent.
+
+- name: "Phase 00 - PVE hypervisor bootstrap"
+  import_playbook: playbooks/00-pve-bootstrap.yml
+
+- name: "Phase 01 - Network devices (OpenWrt / switches)"
+  import_playbook: playbooks/01-network-openwrt.yml
+
+- name: "Phase 02 - Linux VM baseline"
+  import_playbook: playbooks/02-vm-baseline.yml

@@ -1,0 +1,11 @@
+---
+# Time & locale
+timezone: Asia/Shanghai
+
+# APT mirror strategy: "default" | "cn" (TUNA / aliyun mirrors)
+apt_mirror_country: cn
+
+# NTP servers (systemd-timesyncd)
+ntp_servers:
+  - ntp.aliyun.com
+  - time1.cloud.tencent.com

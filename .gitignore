@@ -1,0 +1,55 @@
+# ===== OpenTofu / Terraform =====
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfstate.backup
+**/crash.log
+**/crash.*.log
+**/*_override.tf
+**/*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Sensitive variable files (keep terraform.tfvars.example in git)
+tofu/environments/*/terraform.tfvars
+tofu/environments/*/*.auto.tfvars
+
+# ===== Ansible =====
+ansible/inventory/hosts.ini
+ansible/collections/
+ansible/.cache/
+*.retry
+*.log
+
+# ===== Secrets / keys =====
+*.pem
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+ansible/inventory/group_vars/**/vault.yml
+ansible/inventory/host_vars/**/vault.yml
+**/*vault*.yml
+!**/*.example
+
+# ===== Python / tooling =====
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ===== OS / editor =====
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/

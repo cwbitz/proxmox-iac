@@ -1,0 +1,10 @@
+---
+# PVE hypervisor bootstrap options (role: pve_bootstrap)
+
+pve_bootstrap_enterprise_repo_remove: true
+pve_bootstrap_no_subscription_repo: true
+pve_bootstrap_no_subscription_repo_line: "deb http://download.proxmox.com/debian/pve bookworm pve-no-subscription"
+pve_bootstrap_test_repo: false
+pve_bootstrap_ceph_no_subscription: false
+pve_bootstrap_remove_subscription_nag: true
+pve_bootstrap_install_monitoring: true
