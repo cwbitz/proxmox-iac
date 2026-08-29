@@ -7,7 +7,7 @@
 
 proxmox_endpoint   = "https://pve-01.lan:8006/"
 proxmox_insecure   = true
-proxmox_api_token  = "terraform@pve!homelab=CHANGE_ME_UUID"
+proxmox_api_token  = "terraform@pve!homelab=00000000-0000-0000-0000-000000000000"
 proxmox_ssh_username = "root"
 
 # Cloud-Init template prepared once in PVE:
