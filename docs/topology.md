@@ -1,4 +1,4 @@
-# 网络拓扑 (Network Topology)
+# Network Topology
 
 ```
                             Internet (ISP)
@@ -6,7 +6,7 @@
                           PPPoE / DHCP WAN
                                   │
                         ┌─────────▼─────────┐
-                        │   OpenWrt Router   │  (role=openwrt, 未来)
+                        │   OpenWrt Router   │  (role=openwrt, future)
                         │   10.10.10.1/24    │  firewall: default-deny
                         └─────────┬─────────┘
                                   │ vmbr0 (VLAN aware)
@@ -27,7 +27,8 @@
 └─────────┘ └─────┘ └────────┘ └─────────┘ └───────────┘
 ```
 
-## 设计要点
-- 单一 L3 网段 `10.10.10.0/24`，按用途划分 IP 段（见 docs/ipam.md）
-- VLAN 划分预留：10=mgmt, 20=lan, 30=services, 40=k8s（vmbr0 VLAN aware）
-- Docker 应用栈部署由外部项目 `ansible-docker-stack-deployer` 承担，本仓库只交付标准 Linux 节点
+## Design Notes
+- Single L3 segment `10.10.10.0/24`, IP ranges allocated by purpose (see docs/ipam.md)
+- VLAN reservations: 10=mgmt, 20=lan, 30=services, 40=k8s (vmbr0 is VLAN aware)
+- Docker app stack deployment is owned by the external project
+  `ansible-docker-stack-deployer`; this repo only delivers standardized Linux nodes

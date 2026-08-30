@@ -1,45 +1,46 @@
-# IPAM 分配表 (IP Address Management)
+# IP Address Management (IPAM)
 
-**单一事实源**: `tofu/environments/<env>/terraform.tfvars` 中的 `vms` map。
-Tofu 以此渲染 `ansible/inventory/hosts.ini`，Ansible 不再手工维护 IP。
+**Single source of truth**: the `vms` map in `tofu/environments/<env>/terraform.tfvars`.
+OpenTofu renders `ansible/inventory/hosts.ini` from it, so Ansible never maintains
+IP addresses by hand.
 
-## 网段规划
+## Subnet Plan
 
-| 网络 | CIDR | 网关 | 用途 | VLAN |
-|------|------|------|------|------|
-| LAN  | 10.10.10.0/24 | 10.10.10.1 | 全部主机 | 1 |
-| MGMT | 10.10.9.0/24  | 10.10.9.1  | 带外/IPMI (预留) | 10 |
+| Network | CIDR          | Gateway    | Purpose              | VLAN |
+|---------|---------------|------------|----------------------|------|
+| LAN     | 10.10.10.0/24 | 10.10.10.1 | All hosts            | 1    |
+| MGMT    | 10.10.9.0/24  | 10.10.9.1  | Out-of-band / IPMI (reserved) | 10 |
 
-## IP 段划分 (10.10.10.x)
+## IP Ranges (10.10.10.x)
 
-| 区间 | 用途 |
-|------|------|
-| 1-9   | 网络设备 (路由器/交换机) |
-| 10-19 | PVE 宿主机 |
-| 20-29 | 基础设施服务 (DNS/NTP/CA) |
+| Range | Purpose |
+|-------|---------|
+| 1-9   | Network devices (router/switch) |
+| 10-19 | PVE hypervisors |
+| 20-29 | Infrastructure services (DNS/NTP/CA) |
 | 30-39 | K8s controlplane |
 | 40-49 | K8s worker |
-| 50-59 | Docker 应用节点 |
-| 100+ | 实验/临时 |
+| 50-59 | Docker application nodes |
+| 100+  | Experimental / temporary |
 
-## VM ID 段
+## VM ID Ranges
 
-| 区间 | 用途 |
-|------|------|
-| 9000+ | Cloud-Init 模板 (不入本仓库管理) |
-| 100-199 | 网络设备 (OpenWrt) |
-| 200-299 | 基础设施 |
-| 300-399 | K8s 集群 |
+| Range  | Purpose |
+|--------|---------|
+| 9000+  | Cloud-Init templates (not managed by this repo) |
+| 100-199| Network devices (OpenWrt) |
+| 200-299| Infrastructure |
+| 300-399| K8s cluster |
 
-## 当前分配
+## Current Allocations
 
-| 主机 | IP | VMID | 角色 | 说明 |
-|------|----|------|------|------|
-| router-01 | 10.10.10.1 | 101 | openwrt | 未来主路由 |
-| pve-01 | 10.10.10.10 | - | hypervisor | 手工装机 |
-| pve-02 | 10.10.10.11 | - | hypervisor | 手工装机 |
-| dns-01 | 10.10.10.21 | 201 | infra | AdGuard/Pi-hole |
-| k8s-cp-01 | 10.10.10.31 | 301 | k8s_controlplane | |
-| k8s-w-01 | 10.10.10.41 | 311 | k8s_worker | |
+| Host        | IP          | VMID | Role             | Note              |
+|-------------|-------------|------|------------------|-------------------|
+| router-01   | 10.10.10.1  | 101  | openwrt          | Future main router |
+| pve-01      | 10.10.10.10 | -    | hypervisor       | Installed by hand |
+| pve-02      | 10.10.10.11 | -    | hypervisor       | Installed by hand |
+| dns-01      | 10.10.10.21 | 201  | infra            | AdGuard/Pi-hole    |
+| k8s-cp-01   | 10.10.10.31 | 301  | k8s_controlplane |                    |
+| k8s-w-01    | 10.10.10.41 | 311  | k8s_worker       |                    |
 
-> 新增主机流程：先在此表登记 → 更新 terraform.tfvars → `make tf-apply` → `make ans-baseline`。
+> Adding a host: register it here first -> update `terraform.tfvars` -> `make tf-apply` -> `make ans-baseline`.
