@@ -7,8 +7,8 @@
 #    https://pve.proxmox.com/wiki/Cloud-Init_Support  (VMID 9000 recommended)
 
 # 2) Prepare keys and credentials
-cp tofu/environments/homelab/terraform.tfvars.example \
-   tofu/environments/homelab/terraform.tfvars   # fill in real values
+cp terraform/environments/homelab/terraform.tfvars.example \
+   terraform/environments/homelab/terraform.tfvars   # fill in real values
 
 # 3) Create a PVE API Token: Datacenter -> Permissions -> API Tokens
 #    (privileges: PVEVMAdmin + Datastore.Allocate)

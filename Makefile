@@ -3,7 +3,7 @@ SHELL := /bin/bash
 
 ENV      ?= homelab
 TF       ?= tofu
-TF_DIR   := tofu/environments/$(ENV)
+TF_DIR   := terraform/environments/$(ENV)
 TFVARS   := -var-file=terraform.tfvars
 
 ANS_DIR  := ansible
@@ -29,7 +29,7 @@ help: ## Show available targets
 
 # ---------------------------------------------------------------- Tofu ----
 
-tf-init: ## Init environment (tofu/environments/$(ENV))
+tf-init: ## Init environment (terraform/environments/$(ENV))
 	$(TF) -chdir=$(TF_DIR) init
 
 tf-fmt: ## Format all Tofu code

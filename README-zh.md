@@ -16,7 +16,7 @@
 
 ```
 make deploy-all
-  ├── tf-apply      tofu/environments/homelab
+  ├── tf-apply      terraform/environments/homelab
   │     ├── modules/pve_vm (Cloud-Init clone, ZFS disk, guest-agent)
   │     └── local_file ──► ansible/inventory/hosts.ini   ← 状态移交
   ├── ans-bootstrap ansible/playbooks/00-pve-bootstrap.yml  (hosts: pve)
@@ -37,7 +37,7 @@ make deploy-all
 
 ```
 homelab-iac/
-├── tofu/
+├── terraform/
 │   ├── environments/homelab/   # 每个环境是一个独立 Tofu root
 │   │   ├── main.tf             # module 调用 + inventory 渲染
 │   │   ├── inventory.tmpl      # 静态清单模板
@@ -59,8 +59,8 @@ homelab-iac/
 
 ```bash
 # 前置: PVE 上已准备 Debian 12 genericcloud Cloud-Init 模板 (VMID 9000)
-cp tofu/environments/homelab/terraform.tfvars.example \
-   tofu/environments/homelab/terraform.tfvars      # 填 API token / SSH key / IPAM
+cp terraform/environments/homelab/terraform.tfvars.example \
+   terraform/environments/homelab/terraform.tfvars      # 填 API token / SSH key / IPAM
 
 make ans-deps        # 安装 collections
 make ans-vault-init  # 一次性: 生成 vault 口令 + 加密的 OpenWrt vault（口令记得备份）
@@ -85,5 +85,5 @@ make deploy-all      # 一键: 建 VM -> 生成清单 -> PVE 基线 -> VM 基线
   接在 `01-network-*.yml` 之后；VLAN 规划已预留（docs/topology.md）
 - **K8s 节点**：`vms` map 中 `role = "k8s_worker"` 即自动入组 `[k8s_worker]`；
   后续只需新增 `03-k8s-bootstrap.yml` + `roles/k8s_node`，或引入 Kubespray 外部编排
-- **多环境**：复制 `tofu/environments/homelab` → `environments/dev`，`make deploy-all ENV=dev`
+- **多环境**：复制 `terraform/environments/homelab` → `environments/dev`，`make deploy-all ENV=dev`
 - **远程 state**：providers.tf 已内置 pg / S3 后端注释，多人协作时启用即可

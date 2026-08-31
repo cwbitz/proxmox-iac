@@ -27,7 +27,7 @@ raw/command modules**:
 | M4    | VLAN / bridging tied to physical switch  | `group_vars/openwrt/vlans.yml`    |
 
 ## Integration with OpenTofu
-Declare a VM with `role = "openwrt"` in `tofu/environments/<env>/terraform.tfvars`;
+Declare a VM with `role = "openwrt"` in `terraform/environments/<env>/terraform.tfvars`;
 the generated inventory automatically includes the `[openwrt]` group, and
 `01-network-openwrt.yml` converges it directly.
 

@@ -11,8 +11,8 @@
 terraform.rc
 
 # Sensitive variable files (keep terraform.tfvars.example in git)
-tofu/environments/*/terraform.tfvars
-tofu/environments/*/*.auto.tfvars
+terraform/environments/*/terraform.tfvars
+terraform/environments/*/*.auto.tfvars
 
 # ===== Ansible =====
 ansible/inventory/hosts.ini

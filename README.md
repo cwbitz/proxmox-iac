@@ -17,7 +17,7 @@ in a unified way.
 
 ```
 make deploy-all
-  ├── tf-apply      tofu/environments/homelab
+  ├── tf-apply      terraform/environments/homelab
   │     ├── modules/pve_vm (Cloud-Init clone, ZFS disk, guest-agent)
   │     └── local_file ──► ansible/inventory/hosts.ini   ← state handoff
   ├── ans-bootstrap ansible/playbooks/00-pve-bootstrap.yml  (hosts: pve)
@@ -41,7 +41,7 @@ Core design decisions:
 
 ```
 homelab-iac/
-├── tofu/
+├── terraform/
 │   ├── environments/homelab/   # each environment is its own Tofu root
 │   │   ├── main.tf             # module calls + inventory rendering
 │   │   ├── inventory.tmpl      # static inventory template
@@ -63,8 +63,8 @@ homelab-iac/
 
 ```bash
 # Prerequisite: a Debian 12 genericcloud Cloud-Init template prepared on PVE (VMID 9000)
-cp tofu/environments/homelab/terraform.tfvars.example \
-   tofu/environments/homelab/terraform.tfvars      # fill in API token / SSH key / IPAM
+cp terraform/environments/homelab/terraform.tfvars.example \
+   terraform/environments/homelab/terraform.tfvars      # fill in API token / SSH key / IPAM
 
 make ans-deps        # install collections
 make ans-vault-init  # one-time: vault password + encrypted OpenWrt vault (back up the password)
@@ -90,6 +90,6 @@ make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baselin
 - **K8s nodes**: set `role = "k8s_worker"` in the `vms` map and the host lands in
   `[k8s_worker]` automatically; then add `03-k8s-bootstrap.yml` + `roles/k8s_node`,
   or orchestrate externally with Kubespray
-- **More environments**: copy `tofu/environments/homelab` → `environments/dev`,
+- **More environments**: copy `terraform/environments/homelab` → `environments/dev`,
   then `make deploy-all ENV=dev`
 - **Remote state**: providers.tf ships commented pg / S3 backends; enable them for shared use
