@@ -33,7 +33,9 @@ Core design decisions:
   rebuilt automatically on every `tf-apply`
 - **Phased playbooks**: `00-pve-bootstrap → 01-network-openwrt → 02-vm-baseline`,
   each idempotent and independently runnable
-- **Three-layer secret isolation**: terraform.tfvars / ansible-vault / environment variables
+- **Secret isolation**: terraform.tfvars is gitignored; OpenWrt credentials live
+  in an ansible-vault-encrypted `vault.yml` (committed safely, AES-256 + PBKDF2);
+  the vault password and PVE API token stay outside the repo (env vars / `~/.config/projects/homelab-iac/`)
 
 ## Directory Layout
 
@@ -65,6 +67,7 @@ cp tofu/environments/homelab/terraform.tfvars.example \
    tofu/environments/homelab/terraform.tfvars      # fill in API token / SSH key / IPAM
 
 make ans-deps        # install collections
+make ans-vault-init  # one-time: vault password + encrypted OpenWrt vault (back up the password)
 make tf-plan         # preview
 make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baseline -> VM baseline
 ```

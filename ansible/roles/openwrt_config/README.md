@@ -32,5 +32,10 @@ the generated inventory automatically includes the `[openwrt]` group, and
 `01-network-openwrt.yml` converges it directly.
 
 ## Secrets
-PPPoE credentials etc. live in ansible-vault:
-`inventory/group_vars/openwrt/vault.yml` (gitignored).
+PPPoE credentials live in an ansible-vault-encrypted group_vars file
+`inventory/group_vars/openwrt/vault.yml` (committed encrypted for backup).
+Manage it with the Makefile:
+- `make ans-vault-init` (one-time) / `make ans-vault-edit` / `make ans-vault-view`
+
+The vault password stays OUTSIDE the repo at
+`~/.config/projects/homelab-iac/vault_pass` (chmod 600 — back it up).

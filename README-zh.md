@@ -29,7 +29,9 @@ make deploy-all
 - **清单由代码生成**：`hosts.ini` 被 gitignore，`tf-apply` 后自动重建
 - **阶段化 Playbook**：`00-pve-bootstrap → 01-network-openwrt → 02-vm-baseline`，
   各自幂等、可独立执行
-- **敏感信息三层隔离**：terraform.tfvars / ansible-vault / 环境变量
+- **敏感信息隔离**：terraform.tfvars 被 gitignore；OpenWrt 凭据存放于
+  ansible-vault 加密的 `vault.yml`（AES-256 + PBKDF2，可安全提交）；vault 口令与
+  PVE API token 均留在仓库外（环境变量 / `~/.config/projects/homelab-iac/`）
 
 ## 目录结构
 
@@ -61,6 +63,7 @@ cp tofu/environments/homelab/terraform.tfvars.example \
    tofu/environments/homelab/terraform.tfvars      # 填 API token / SSH key / IPAM
 
 make ans-deps        # 安装 collections
+make ans-vault-init  # 一次性: 生成 vault 口令 + 加密的 OpenWrt vault（口令记得备份）
 make tf-plan         # 预览
 make deploy-all      # 一键: 建 VM -> 生成清单 -> PVE 基线 -> VM 基线
 ```

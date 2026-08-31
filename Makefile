@@ -10,11 +10,17 @@ ANS_DIR  := ansible
 ANS_PLAY := ansible-playbook
 INV      := $(ANS_DIR)/inventory/hosts.ini
 
+# OpenWrt ansible-vault: password file lives OUTSIDE the repo
+VAULT_PASS := $(HOME)/.config/projects/homelab-iac/vault_pass
+VAULT_FILE := $(ANS_DIR)/inventory/group_vars/openwrt/vault.yml
+
 export ANSIBLE_HOST_KEY_CHECKING = False
 export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
+export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
 
 .PHONY: help tf-init tf-fmt tf-plan tf-apply tf-destroy \
         ans-deps ans-lint ans-bootstrap ans-network ans-baseline ans-site \
+        ans-vault-init ans-vault-create ans-vault-edit ans-vault-view \
         deploy-all clean
 
 help: ## Show available targets
@@ -65,6 +71,36 @@ ans-baseline: ## 02: VM baseline (qemu-guest-agent, node-exporter, ...)
 
 ans-site: ## Run all phases via site.yml
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/site.yml
+
+# ------------------------------------------------------------- Vault ----
+
+ans-vault-init: ## One-time: generate vault password (idempotent) + encrypted OpenWrt vault
+	@mkdir -p $(dir $(VAULT_PASS))
+	@if [ ! -s $(VAULT_PASS) ]; then \
+		openssl rand -base64 32 > $(VAULT_PASS); \
+		chmod 600 $(VAULT_PASS); \
+		echo "vault password generated: $(VAULT_PASS) (BACK IT UP in a password manager)"; \
+	else \
+		echo "vault password exists: $(VAULT_PASS)"; \
+	fi
+	@test "$$(wc -c < $(VAULT_PASS))" -ge 44 || { echo "ERROR: vault password too weak"; exit 1; }
+	@if [ ! -s $(VAULT_FILE) ]; then \
+		printf 'vault_openwrt_pppoe_username: ""\nvault_openwrt_pppoe_password: ""\n' > .vault_plain.yml; \
+		ansible-vault encrypt --output=$(VAULT_FILE) .vault_plain.yml; \
+		rm -f .vault_plain.yml; \
+		echo "encrypted vault created: $(VAULT_FILE) (fill via 'make ans-vault-edit')"; \
+	else \
+		echo "vault file exists: $(VAULT_FILE)"; \
+	fi
+
+ans-vault-create: ## Create encrypted OpenWrt vault interactively (skip if exists)
+	@test -s $(VAULT_FILE) || ansible-vault create $(VAULT_FILE)
+
+ans-vault-edit: ## Edit encrypted OpenWrt vault (vi)
+	ansible-vault edit $(VAULT_FILE)
+
+ans-vault-view: ## View decrypted OpenWrt vault (read-only)
+	ansible-vault view $(VAULT_FILE)
 
 # ------------------------------------------------------------ Pipeline ----
 

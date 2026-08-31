@@ -38,6 +38,35 @@ ansible-playbook -i ansible/inventory/hosts.ini \
   ansible/playbooks/02-vm-baseline.yml --limit k8s-w-01 -t baseline
 ```
 
+## OpenWrt Vault (ansible-vault)
+
+OpenWrt PPPoE credentials live in an ansible-vault-encrypted group_vars file,
+safe to commit to git.
+
+- Vault file: `ansible/inventory/group_vars/openwrt/vault.yml` (encrypted, committed)
+- Vault password: `~/.config/projects/homelab-iac/vault_pass` (**outside the repo**, chmod 600)
+- Decryption is automatic via `ANSIBLE_VAULT_PASSWORD_FILE` (exported by the Makefile)
+
+First-time setup:
+```bash
+make ans-vault-init   # generates a random 256-bit vault password + encrypted vault
+# BACK UP the password:  cat ~/.config/projects/homelab-iac/vault_pass  -> password manager
+make ans-vault-edit   # fill in vault_openwrt_pppoe_username / vault_openwrt_pppoe_password
+```
+
+Day-to-day:
+```bash
+make ans-vault-edit    # edit credentials (vi)
+make ans-vault-view    # read-only peek
+# direct ansible: ansible-playbook --vault-password-file ~/.config/projects/homelab-iac/vault_pass ...
+```
+
+Safety notes:
+- NEVER commit the password file or plaintext values.
+- `vault.yml` is safe to commit: AES-256 + PBKDF2, and with the auto-generated
+  256-bit password offline brute force is infeasible.
+- Losing the password file loses the vault: keep a backup in a password manager.
+
 ## Alternative State Handoff (Dynamic Inventory)
 
 Default: OpenTofu renders a static inventory via `local_file`

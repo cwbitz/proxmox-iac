@@ -1,8 +1,11 @@
 # ============================================================
 # terraform.tfvars.example
 # Copy to terraform.tfvars (gitignored) and fill in real values.
-# Secrets may also come from env vars:
-#   PROXMOX_VE_ENDPOINT / PROXMOX_VE_API_TOKEN / PROXMOX_VE_USERNAME
+#
+# Credentials may be provided EITHER here OR via environment
+# variables (empty value in tfvars -> env fallback):
+#   PROXMOX_VE_ENDPOINT / PROXMOX_VE_API_TOKEN
+# Recommended: keep secrets out of files, export them in your shell.
 # ============================================================
 
 proxmox_endpoint   = "https://pve-01.lan:8006/"

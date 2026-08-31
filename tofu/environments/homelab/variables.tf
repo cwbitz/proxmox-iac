@@ -1,9 +1,9 @@
 # --- Provider credentials (never commit real values; see terraform.tfvars.example) ---
 
 variable "proxmox_endpoint" {
-  description = "PVE API endpoint"
+  description = "PVE API endpoint (falls back to env PROXMOX_VE_ENDPOINT when empty)"
   type        = string
-  # Fallback to env: PROXMOX_VE_ENDPOINT
+  default     = ""
 }
 
 variable "proxmox_insecure" {
@@ -13,9 +13,10 @@ variable "proxmox_insecure" {
 }
 
 variable "proxmox_api_token" {
-  description = "PVE API token 'user@realm!tokenid=uuid' (env: PROXMOX_VE_API_TOKEN)"
+  description = "PVE API token 'user@realm!tokenid=uuid' (falls back to env PROXMOX_VE_API_TOKEN when empty)"
   type        = string
   sensitive   = true
+  default     = ""
 }
 
 variable "proxmox_ssh_username" {
