@@ -1,7 +1,57 @@
 ---
-- name: Remove PVE enterprise repository (subscription only)
-  ansible.builtin.apt_repository:
-    repo: "deb https://enterprise.proxmox.com/debian/pve bookworm pve-enterprise"
+# --- Version detection ----------------------------------------------------
+
+- name: Detect PVE Debian codename from OS facts
+  ansible.builtin.set_fact:
+    pve_bootstrap_debian_codename: "{{ ansible_facts.distribution_release | lower }}"
+  when: ansible_facts.distribution_release is defined
+
+- name: Assert PVE Debian codename is supported
+  ansible.builtin.assert:
+    that:
+      - pve_bootstrap_debian_codename | default('') in pve_bootstrap_repo_profiles
+    fail_msg: >-
+      Could not determine a supported PVE/Debian release
+      (detected: '{{ pve_bootstrap_debian_codename | default('') }}').
+      Supported codenames: {{ pve_bootstrap_repo_profiles.keys() | sort | join(', ') }}.
+      Either gathering facts failed (distribution_release missing) or the release
+      is unsupported (PVE 1.x/2.x predate the apt enterprise model).
+      Append a new entry to pve_bootstrap_repo_profiles (role defaults) to extend support.
+
+- name: Resolve repository profile for the detected codename
+  ansible.builtin.set_fact:
+    pve_bootstrap_repo: "{{ pve_bootstrap_repo_profiles[pve_bootstrap_debian_codename] }}"
+
+- name: Compose PVE no-subscription repo line for the detected release
+  ansible.builtin.set_fact:
+    pve_bootstrap_no_subscription_repo_line: >-
+      deb http://{{ pve_bootstrap_repo.download }}/{{ pve_bootstrap_repo.path }}
+      {{ pve_bootstrap_debian_codename }} pve-no-subscription
+
+# --- Repositories --------------------------------------------------------
+# The enterprise repository has used several formats across PVE history:
+#   - one-line .list  (pve-enterprise.list,  PVE 3-8)
+#   - deb822 .sources (pve-enterprise.sources, PVE 9+)
+#   - a legacy line inside /etc/apt/sources.list (early PVE 3 installs)
+# File-level removal is format-agnostic and idempotent, so all historical
+# versions are covered regardless of the running format.
+
+- name: Remove PVE enterprise repository (one-line .list, PVE 3-8)
+  ansible.builtin.file:
+    path: /etc/apt/sources.list.d/pve-enterprise.list
+    state: absent
+  when: pve_bootstrap_enterprise_repo_remove
+
+- name: Remove PVE enterprise repository (deb822 .sources, PVE 9+)
+  ansible.builtin.file:
+    path: /etc/apt/sources.list.d/pve-enterprise.sources
+    state: absent
+  when: pve_bootstrap_enterprise_repo_remove
+
+- name: Remove legacy PVE enterprise line from /etc/apt/sources.list
+  ansible.builtin.lineinfile:
+    path: /etc/apt/sources.list
+    regexp: '^deb\s+https://(enterprise|archive)\.proxmox\.com/debian(?:/pve)?\s+\S+\s+pve-enterprise\s*$'
     state: absent
   when: pve_bootstrap_enterprise_repo_remove
 
@@ -22,25 +72,48 @@
     name: "{{ pve_bootstrap_extra_packages }}"
     state: present
 
-- name: Locate Proxmox web UI subscription script
-  ansible.builtin.stat:
-    path: "{{ pve_bootstrap_nag_script }}"
-  register: pve_bootstrap_nag_stat
+# --- Subscription popup (version-proof: locate by content, then patch) ---
 
-# PVE >= 8.1 uses:  if (data.status !== 'Active') {
-# Verify pattern against the installed proxmox-widget-toolkit version.
-- name: Patch out subscription popup check
+- name: Locate Proxmox subscription-check script(s) by content fingerprint
+  ansible.builtin.command: >-
+    grep -rls --include="*.js"
+    "{{ pve_bootstrap_nag_fingerprint }}" {{ pve_bootstrap_nag_scan_dir }}
+  register: pve_bootstrap_nag_files
+  changed_when: false
+  failed_when: pve_bootstrap_nag_files.rc > 1
+  when: pve_bootstrap_remove_subscription_nag
+
+# The nag check string differs across versions:
+#   PVE <= 8.0 : res.data.status.toLowerCase() !== 'active'
+#   PVE >= 8.1 : data.status !== 'Active'   (also used by PVE 9.x)
+# In the real files these expressions are often wrapped across lines
+# (e.g. "res\n    .data.status..."), so the regexps use \s* to bridge
+# line breaks. replace() is a no-op when the pattern is absent, so running
+# both keeps the role version-proof regardless of which pattern is present.
+
+- name: Patch subscription popup check (older pattern)
   ansible.builtin.replace:
-    path: "{{ pve_bootstrap_nag_script }}"
-    regexp: "data\\.status !== 'Active'"
+    path: "{{ item }}"
+    regexp: "res\\s*\\.data\\.status\\.toLowerCase\\(\\) !== 'active'"
     replace: "false"
     backup: true
-  when:
-    - pve_bootstrap_remove_subscription_nag
-    - pve_bootstrap_nag_stat.stat.exists
+  loop: "{{ pve_bootstrap_nag_files.stdout_lines }}"
+  when: pve_bootstrap_remove_subscription_nag
   notify: Restart pveproxy
 
-- name: Install prometheus-node-exporter (Debian bookworm repo)
+- name: Patch subscription popup check (PVE >= 8.1 pattern)
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: "data\\s*\\.status !== 'Active'"
+    replace: "false"
+    backup: true
+  loop: "{{ pve_bootstrap_nag_files.stdout_lines }}"
+  when: pve_bootstrap_remove_subscription_nag
+  notify: Restart pveproxy
+
+# --- Monitoring ----------------------------------------------------------
+
+- name: Install prometheus-node-exporter
   ansible.builtin.apt:
     name: prometheus-node-exporter
     state: present
