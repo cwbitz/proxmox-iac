@@ -20,14 +20,14 @@ make deploy-all
   │     ├── modules/pve_vm (Cloud-Init clone, ZFS disk, guest-agent)
   │     └── local_file ──► ansible/inventory/hosts.ini   ← 状态移交
   ├── ans-bootstrap ansible/playbooks/00-pve-bootstrap.yml  (hosts: pve)
-  └── ans-baseline  ansible/playbooks/02-vm-baseline.yml    (hosts: vm_baseline)
+  └── ans-baseline  ansible/playbooks/03-vm-baseline.yml    (hosts: vm_baseline)
 ```
 
 核心设计决策：
 - **IPAM 即事实源**：静态 IP 只写在 `terraform.tfvars`，Tofu 同时注入 Cloud-Init
   并渲染 Ansible 清单，两端永不漂移（备选 Dynamic Inventory 见 docs/runbooks.md）
 - **清单由代码生成**：`hosts.ini` 被 gitignore，`tf-apply` 后自动重建
-- **阶段化 Playbook**：`00-pve-bootstrap → 01-network-openwrt → 02-vm-baseline`，
+- **阶段化 Playbook**：`00-pve-bootstrap → 01-pve-upgrade → 02-network-openwrt → 03-vm-baseline`，
   各自幂等、可独立执行
 - **敏感信息隔离**：terraform.tfvars 被 gitignore；OpenWrt 凭据存放于
   ansible-vault 加密的 `vault.yml`（AES-256 + PBKDF2，可安全提交）；vault 口令与
@@ -46,7 +46,7 @@ homelab-iac/
 │   └── modules/pve_vm/         # Cloud-Init 克隆 VM 模块
 ├── ansible/
 │   ├── inventory/              # hosts.ini(生成) + group_vars/{pve,vms,openwrt}
-│   ├── playbooks/              # 00-pve-bootstrap / 01-network-openwrt / 02-vm-baseline
+│   ├── playbooks/              # 00-pve-bootstrap / 01-pve-upgrade / 02-network-openwrt / 03-vm-baseline
 │   ├── roles/                  # pve_bootstrap / vm_baseline / openwrt_config
 │   ├── requirements.yml        # collections
 │   └── ansible.cfg
@@ -68,6 +68,10 @@ make tf-plan         # 预览
 make deploy-all      # 一键: 建 VM -> 生成清单 -> PVE 基线 -> VM 基线
 ```
 
+> 全新装机?PVE 安装后、创建 VM 前，先 `make ans-site`：引导源 + 受守卫的
+> `01-pve-upgrade`（dist-upgrade + 内核重启）。后期生产升级用 `make ans-upgrade`
+> （会先给出风险提示）。
+
 ## Makefile 目标
 
 | 命令 | 作用 |
@@ -75,6 +79,7 @@ make deploy-all      # 一键: 建 VM -> 生成清单 -> PVE 基线 -> VM 基线
 | `make tf-plan/apply/destroy` | Tofu 规划 / 应用 / 销毁（apply 自动生成清单） |
 | `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
 | `make ans-bootstrap` | PVE 宿主：免订阅源、去弹窗、node-exporter |
+| `make ans-upgrade` | PVE 在线 dist-upgrade（强制；重启会中断运行中 VM） |
 | `make ans-network` | OpenWrt：UCI batch 接口与防火墙（未来） |
 | `make ans-baseline` | VM：qemu-guest-agent、node-exporter、系统基线 |
 | `make deploy-all` | 端到端 Day0→Day2 流水线 |
@@ -82,8 +87,8 @@ make deploy-all      # 一键: 建 VM -> 生成清单 -> PVE 基线 -> VM 基线
 ## 扩展路径（平滑升级）
 
 - **物理交换机**：新增 `ansible/roles/switch_config`（如 `netbox_*`/`napalm` 或 `raw ssh`），
-  接在 `01-network-*.yml` 之后；VLAN 规划已预留（docs/topology.md）
+  接在 `02-network-*.yml` 之后；VLAN 规划已预留（docs/topology.md）
 - **K8s 节点**：`vms` map 中 `role = "k8s_worker"` 即自动入组 `[k8s_worker]`；
-  后续只需新增 `03-k8s-bootstrap.yml` + `roles/k8s_node`，或引入 Kubespray 外部编排
+  后续只需新增 `04-k8s-bootstrap.yml` + `roles/k8s_node`，或引入 Kubespray 外部编排
 - **多环境**：复制 `terraform/environments/homelab` → `environments/dev`，`make deploy-all ENV=dev`
 - **远程 state**：providers.tf 已内置 pg / S3 后端注释，多人协作时启用即可

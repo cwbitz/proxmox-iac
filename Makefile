@@ -19,7 +19,7 @@ export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
 
 .PHONY: help tf-init tf-fmt tf-plan tf-apply tf-destroy \
-        ans-deps ans-lint ans-bootstrap ans-network ans-baseline ans-site \
+        ans-deps ans-lint ans-bootstrap ans-upgrade ans-network ans-baseline ans-site \
         ans-vault-init ans-vault-create ans-vault-edit ans-vault-view \
         deploy-all clean
 
@@ -63,11 +63,20 @@ ans-lint: ans-deps ## Syntax check + ansible-lint
 ans-bootstrap: ## 00: PVE host bootstrap (repos, nag removal, monitoring)
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/00-pve-bootstrap.yml
 
-ans-network: ## 01: OpenWrt UCI config (interfaces + firewall)
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/01-network-openwrt.yml
+ans-upgrade: ## 01: PVE online dist-upgrade (forced; reboots interrupt running VMs)
+	@echo ""
+	@echo "!! WARNING: 'make ans-upgrade' FORCES dist-upgrade on the target nodes."
+	@echo "!!          Nodes with running VMs will be REBOOTED and those VMs interrupted."
+	@echo "!!          Recommended: run on a fresh install BEFORE creating VMs."
+	@echo "!!          For production, target one node at a time: --limit <host>"
+	@echo ""
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/01-pve-upgrade.yml -e pve_upgrade_require_fresh_install=false
 
-ans-baseline: ## 02: VM baseline (qemu-guest-agent, node-exporter, ...)
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/02-vm-baseline.yml
+ans-network: ## 02: OpenWrt UCI config (interfaces + firewall)
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/02-network-openwrt.yml
+
+ans-baseline: ## 03: VM baseline (qemu-guest-agent, node-exporter, ...)
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/03-vm-baseline.yml
 
 ans-site: ## Run all phases via site.yml
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/site.yml

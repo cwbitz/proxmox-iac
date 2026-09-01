@@ -29,7 +29,7 @@ raw/command modules**:
 ## Integration with OpenTofu
 Declare a VM with `role = "openwrt"` in `terraform/environments/<env>/terraform.tfvars`;
 the generated inventory automatically includes the `[openwrt]` group, and
-`01-network-openwrt.yml` converges it directly.
+`02-network-openwrt.yml` converges it directly.
 
 ## Secrets
 PPPoE credentials live in an ansible-vault-encrypted group_vars file

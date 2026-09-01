@@ -1,0 +1,8 @@
+---
+- name: "01 | PVE online upgrade (dist-upgrade + kernel reboot)"
+  hosts: pve
+  gather_facts: true
+  become: true
+  roles:
+    - role: pve_upgrade
+      tags: [upgrade]

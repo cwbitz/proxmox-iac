@@ -35,7 +35,7 @@ Edit `cores` / `memory_mb` / `disk_size_gb`, then preview with `make tf-plan`:
 ```bash
 make ans-baseline                              # full baseline
 ansible-playbook -i ansible/inventory/hosts.ini \
-  ansible/playbooks/02-vm-baseline.yml --limit k8s-w-01 -t baseline
+  ansible/playbooks/03-vm-baseline.yml --limit k8s-w-01 -t baseline
 ```
 
 ## OpenWrt Vault (ansible-vault)
@@ -66,6 +66,50 @@ Safety notes:
 - `vault.yml` is safe to commit: AES-256 + PBKDF2, and with the auto-generated
   256-bit password offline brute force is infeasible.
 - Losing the password file loses the vault: keep a backup in a password manager.
+
+## PVE Online Upgrade (minor version, dist-upgrade)
+
+Proxmox minor-version upgrades are performed with `apt dist-upgrade` (never
+plain `apt upgrade`), followed by a reboot when a new kernel was installed.
+This repo provides a dedicated playbook for it:
+
+- Playbook: `ansible/playbooks/01-pve-upgrade.yml` (hosts: `pve`)
+- Role: `ansible/roles/pve_upgrade`
+
+Recommended timing — **fresh install, before creating any VM**:
+
+```bash
+# 1) right after PVE installation: bootstrap repos, then upgrade everything
+make ans-site          # 00 bootstrap -> 01 upgrade (guarded) -> 02 network -> 03 baseline
+```
+
+The upgrade step is gated by a **fresh-install guard** (default on in
+`site.yml`): if the node has any RUNNING guests it is skipped, so running
+`ans-site` on a node that already hosts VMs is safe.
+
+On-demand upgrade of existing (production) nodes:
+
+```bash
+make ans-upgrade                 # FORCED; prints a risk warning first
+# or target a single node to limit blast radius:
+ansible-playbook -i ansible/inventory/hosts.ini \
+  ansible/playbooks/01-pve-upgrade.yml --limit pve-02 -e pve_upgrade_require_fresh_install=false
+```
+
+> **Risk**: rebooting a node with running VMs interrupts those VMs. `make
+> ans-upgrade` forces the run and only prints a warning — it does not stop
+> guests for you. Prefer the fresh-install flow, or `--limit` one node at a
+> time on production.
+
+Behavior:
+- `apt update && apt dist-upgrade -y` (equivalent: `ansible.builtin.apt upgrade: dist`, non-interactive `force-confold/confdef`)
+- Optionally `apt autoremove` orphaned packages
+- Detects kernel change by comparing the newest `/boot/vmlinuz-*` image with the
+  running kernel (`uname`); reboots automatically when they differ
+  (`pve_upgrade_reboot_on_kernel: true`)
+- Prints `pveversion -v` at the end
+- Guard variable `pve_upgrade_require_fresh_install` (default `true`) toggles
+  the fresh-install check; `make ans-upgrade` sets it to `false`
 
 ## Alternative State Handoff (Dynamic Inventory)
 

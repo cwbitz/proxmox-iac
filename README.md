@@ -21,7 +21,7 @@ make deploy-all
   │     ├── modules/pve_vm (Cloud-Init clone, ZFS disk, guest-agent)
   │     └── local_file ──► ansible/inventory/hosts.ini   ← state handoff
   ├── ans-bootstrap ansible/playbooks/00-pve-bootstrap.yml  (hosts: pve)
-  └── ans-baseline  ansible/playbooks/02-vm-baseline.yml    (hosts: vm_baseline)
+  └── ans-baseline  ansible/playbooks/03-vm-baseline.yml    (hosts: vm_baseline)
 ```
 
 Core design decisions:
@@ -31,7 +31,7 @@ Core design decisions:
   (Dynamic Inventory alternative: docs/runbooks.md)
 - **Inventory is generated, not maintained**: `hosts.ini` is gitignored and
   rebuilt automatically on every `tf-apply`
-- **Phased playbooks**: `00-pve-bootstrap → 01-network-openwrt → 02-vm-baseline`,
+- **Phased playbooks**: `00-pve-bootstrap → 01-pve-upgrade → 02-network-openwrt → 03-vm-baseline`,
   each idempotent and independently runnable
 - **Secret isolation**: terraform.tfvars is gitignored; OpenWrt credentials live
   in an ansible-vault-encrypted `vault.yml` (committed safely, AES-256 + PBKDF2);
@@ -50,7 +50,7 @@ homelab-iac/
 │   └── modules/pve_vm/         # Cloud-Init VM clone module
 ├── ansible/
 │   ├── inventory/              # hosts.ini (generated) + group_vars/{pve,vms,openwrt}
-│   ├── playbooks/              # 00-pve-bootstrap / 01-network-openwrt / 02-vm-baseline
+│   ├── playbooks/              # 00-pve-bootstrap / 01-pve-upgrade / 02-network-openwrt / 03-vm-baseline
 │   ├── roles/                  # pve_bootstrap / vm_baseline / openwrt_config
 │   ├── requirements.yml        # collections
 │   └── ansible.cfg
@@ -72,6 +72,10 @@ make tf-plan         # preview
 make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baseline -> VM baseline
 ```
 
+> Fresh install first? After installing PVE, run `make ans-site` BEFORE creating
+> VMs: it bootstraps repos and runs the guarded `01-pve-upgrade` (dist-upgrade +
+> kernel reboot). Later production upgrades: `make ans-upgrade` (warns first).
+
 ## Makefile Targets
 
 | Command | Purpose |
@@ -79,6 +83,7 @@ make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baselin
 | `make tf-plan/apply/destroy` | Tofu plan / apply / destroy (apply regenerates the inventory) |
 | `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
 | `make ans-bootstrap` | PVE hosts: no-subscription repo, nag removal, node-exporter |
+| `make ans-upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
 | `make ans-network` | OpenWrt: UCI batch interfaces + firewall (future) |
 | `make ans-baseline` | VMs: qemu-guest-agent, node-exporter, system baseline |
 | `make deploy-all` | End-to-end Day0→Day2 pipeline |
@@ -86,9 +91,9 @@ make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baselin
 ## Growth Path (smooth scaling)
 
 - **Physical switches**: add `ansible/roles/switch_config` (e.g. `netbox_*`/`napalm`
-  or `raw ssh`), chained after `01-network-*.yml`; VLAN plan is reserved in docs/topology.md
+  or `raw ssh`), chained after `02-network-*.yml`; VLAN plan is reserved in docs/topology.md
 - **K8s nodes**: set `role = "k8s_worker"` in the `vms` map and the host lands in
-  `[k8s_worker]` automatically; then add `03-k8s-bootstrap.yml` + `roles/k8s_node`,
+  `[k8s_worker]` automatically; then add `04-k8s-bootstrap.yml` + `roles/k8s_node`,
   or orchestrate externally with Kubespray
 - **More environments**: copy `terraform/environments/homelab` → `environments/dev`,
   then `make deploy-all ENV=dev`
