@@ -1,0 +1,17 @@
+---
+vm_apt_cache_valid: 3600
+vm_install_qemu_agent: true
+vm_install_node_exporter: true
+
+vm_node_exporter_args: "--web.listen-address=:9100 --collector.systemd --collector.textfile.directory=/var/lib/prometheus/node-exporter"
+
+vm_packages:
+  - ca-certificates
+  - curl
+  - git
+  - gnupg
+  - htop
+  - lsof
+  - rsync
+  - tmux
+  - vim

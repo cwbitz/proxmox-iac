@@ -1,0 +1,7 @@
+---
+- name: "OpenWrt network config (interfaces + firewall)"
+  hosts: openwrt
+  gather_facts: false
+  become: true
+  roles:
+    - role: openwrt

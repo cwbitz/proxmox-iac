@@ -9,7 +9,7 @@ in a unified way.
 
 | Layer            | Tool                   | Responsibility (Day 0 → Day 2)                         |
 |------------------|------------------------|--------------------------------------------------------|
-| Stateful resources | **OpenTofu** + bpg/proxmox | PVE VM lifecycle: create / resize / static IP / destroy |
+| Stateful resources | **Terraform** + bpg/proxmox | PVE VM lifecycle: create / resize / static IP / destroy |
 | Stateless convergence | **Ansible**          | PVE host baseline, VM baseline, OpenWrt UCI config      |
 | App stack        | External project `ansible-docker-stack-deployer` | Docker runtime & apps; this repo only delivers clean nodes |
 
@@ -20,19 +20,21 @@ make deploy-all
   ├── tf-apply      terraform/environments/homelab
   │     ├── modules/pve_vm (Cloud-Init clone, ZFS disk, guest-agent)
   │     └── local_file ──► ansible/inventory/hosts.ini   ← state handoff
-  ├── ans-bootstrap ansible/playbooks/00-pve-bootstrap.yml  (hosts: pve)
-  └── ans-baseline  ansible/playbooks/03-vm-baseline.yml    (hosts: vm_baseline)
+  ├── ans-bootstrap ansible/playbooks/pve-bootstrap.yml  (hosts: pve)
+  └── ans-baseline  ansible/playbooks/pve-vm-baseline.yml (hosts: vm_baseline)
 ```
 
 Core design decisions:
 - **IPAM is the source of truth**: static IPs are declared only in
-  `terraform.tfvars`; Tofu injects them via Cloud-Init and renders the Ansible
+  `terraform.tfvars`; Terraform injects them via Cloud-Init and renders the Ansible
   inventory from the same data, so the two sides never drift
   (Dynamic Inventory alternative: docs/runbooks.md)
 - **Inventory is generated, not maintained**: `hosts.ini` is gitignored and
   rebuilt automatically on every `tf-apply`
-- **Phased playbooks**: `00-pve-bootstrap → 01-pve-upgrade → 02-network-openwrt → 03-vm-baseline`,
-  each idempotent and independently runnable
+- **Phased playbooks**: `pve-bootstrap → pve-pbs → pbs-standalone →
+  pve-upgrade → pve-nut-master → openwrt-network → pve-vm-baseline`,
+  each idempotent and independently runnable (execution order is defined only
+  by site.yml)
 - **Secret isolation**: terraform.tfvars is gitignored; OpenWrt credentials live
   in an ansible-vault-encrypted `vault.yml` (committed safely, AES-256 + PBKDF2);
   the vault password and PVE API token stay outside the repo (env vars / `~/.config/projects/homelab-iac/`)
@@ -42,16 +44,16 @@ Core design decisions:
 ```
 homelab-iac/
 ├── terraform/
-│   ├── environments/homelab/   # each environment is its own Tofu root
+│   ├── environments/homelab/   # each environment is its own Terraform root
 │   │   ├── main.tf             # module calls + inventory rendering
 │   │   ├── inventory.tmpl      # static inventory template
 │   │   ├── variables.tf / terraform.tfvars.example
 │   │   └── providers.tf        # bpg/proxmox + optional remote state
 │   └── modules/pve_vm/         # Cloud-Init VM clone module
 ├── ansible/
-│   ├── inventory/              # hosts.ini (generated) + group_vars/{pve,vms,openwrt}
-│   ├── playbooks/              # 00-pve-bootstrap / 01-pve-upgrade / 02-network-openwrt / 03-vm-baseline
-│   ├── roles/                  # pve_bootstrap / vm_baseline / openwrt_config
+│   ├── inventory/              # hosts.ini (generated) + bare_metal.yml + group_vars/{all,pve,pbs,vms,openwrt}
+│   ├── playbooks/              # pve-bootstrap / pve-pbs / pbs-standalone / pve-upgrade / pve-nut-master / openwrt-network / pve-vm-baseline
+│   ├── roles/                  # pve / pbs / openwrt / vm / common (device-as-role)
 │   ├── requirements.yml        # collections
 │   └── ansible.cfg
 ├── docs/                       # topology / ipam / runbooks
@@ -80,10 +82,13 @@ make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baselin
 
 | Command | Purpose |
 |---------|---------|
-| `make tf-plan/apply/destroy` | Tofu plan / apply / destroy (apply regenerates the inventory) |
+| `make tf-plan/apply/destroy` | Terraform plan / apply / destroy (apply regenerates the inventory) |
 | `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
 | `make ans-bootstrap` | PVE hosts: no-subscription repo, nag removal, node-exporter |
 | `make ans-upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
+| `make ans-nut-master` | PVE NUT master (UPS netserver; auto-generates NUT passwords) |
+| `make ans-pbs` | PVE Proxmox Backup Server (local; skipped unless pbs_datastore_device set) |
+| `make ans-pbs-standalone` | Standalone PBS on a bare metal PBS ISO machine (hosts: [pbs]) |
 | `make ans-network` | OpenWrt: UCI batch interfaces + firewall (future) |
 | `make ans-baseline` | VMs: qemu-guest-agent, node-exporter, system baseline |
 | `make deploy-all` | End-to-end Day0→Day2 pipeline |
@@ -91,9 +96,9 @@ make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baselin
 ## Growth Path (smooth scaling)
 
 - **Physical switches**: add `ansible/roles/switch_config` (e.g. `netbox_*`/`napalm`
-  or `raw ssh`), chained after `02-network-*.yml`; VLAN plan is reserved in docs/topology.md
+  or `raw ssh`), chained after `openwrt-*.yml`; VLAN plan is reserved in docs/topology.md
 - **K8s nodes**: set `role = "k8s_worker"` in the `vms` map and the host lands in
-  `[k8s_worker]` automatically; then add `04-k8s-bootstrap.yml` + `roles/k8s_node`,
+  `[k8s_worker]` automatically; then add `pve-k8s-bootstrap.yml` + `roles/k8s_node`,
   or orchestrate externally with Kubespray
 - **More environments**: copy `terraform/environments/homelab` → `environments/dev`,
   then `make deploy-all ENV=dev`

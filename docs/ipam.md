@@ -1,7 +1,7 @@
 # IP Address Management (IPAM)
 
 **Single source of truth**: the `vms` map in `terraform/environments/<env>/terraform.tfvars`.
-OpenTofu renders `ansible/inventory/hosts.ini` from it, so Ansible never maintains
+Terraform renders `ansible/inventory/hosts.ini` from it, so Ansible never maintains
 IP addresses by hand.
 
 ## Subnet Plan

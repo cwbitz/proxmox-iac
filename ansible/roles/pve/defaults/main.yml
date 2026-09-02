@@ -1,0 +1,97 @@
+---
+# PVE host role: device-as-role for the PVE hypervisor.
+# Task files are dispatched from tasks/main.yml by tags:
+#   bootstrap / upgrade / nut / pbs
+
+# Slice selector: bootstrap | upgrade | nut | pbs | all
+pve_slice: all
+
+# --- bootstrap -------------------------------------------------------------
+pve_bootstrap_enterprise_repo_remove: true
+pve_bootstrap_no_subscription_repo: true
+pve_bootstrap_remove_subscription_nag: true
+pve_bootstrap_install_monitoring: true
+
+# Subscription popup removal is version-proof: the nag JS file location has
+# changed across PVE history (pvemanagerlib.js -> proxmoxlib.js, and it may
+# move again), so the file is LOCATED by a content fingerprint at runtime
+# instead of relying on a hardcoded path.
+pve_bootstrap_nag_scan_dir: "/usr/share/"
+pve_bootstrap_nag_fingerprint: "checked_command:\\s*function\\s*(orig_cmd)"
+
+# Per-release repository profile:
+#   enterprise: host of the enterprise repo (removal patterns)
+#   download:   host of the no-subscription repo
+#   path:       URI path (debian for PVE <= 4, debian/pve for PVE >= 5)
+# Archived releases (PVE <= 6) use archive.proxmox.com per upstream docs.
+pve_bootstrap_repo_profiles:
+  wheezy:
+    enterprise: archive.proxmox.com
+    download: archive.proxmox.com
+    path: debian
+  jessie:
+    enterprise: archive.proxmox.com
+    download: archive.proxmox.com
+    path: debian
+  stretch:
+    enterprise: archive.proxmox.com
+    download: archive.proxmox.com
+    path: debian/pve
+  buster:
+    enterprise: archive.proxmox.com
+    download: archive.proxmox.com
+    path: debian/pve
+  bullseye:
+    enterprise: enterprise.proxmox.com
+    download: download.proxmox.com
+    path: debian/pve
+  bookworm:
+    enterprise: enterprise.proxmox.com
+    download: download.proxmox.com
+    path: debian/pve
+  trixie:
+    enterprise: enterprise.proxmox.com
+    download: download.proxmox.com
+    path: debian/pve
+
+pve_bootstrap_extra_packages:
+  - curl
+  - git
+  - htop
+  - iotop
+  - lsof
+  - rsync
+  - tmux
+  - vim
+
+# --- upgrade ---------------------------------------------------------------
+pve_upgrade_dist_upgrade: true
+pve_upgrade_autoremove: true
+pve_upgrade_reboot_on_kernel: true
+pve_upgrade_require_fresh_install: true
+pve_upgrade_reboot_timeout: 600
+pve_upgrade_show_pveversion: true
+
+# --- NUT master -------------------------------------------------------------
+pve_nut_install_packages: true
+pve_nut_ups_name: ups
+pve_nut_ups_port: auto
+pve_nut_desc: "HomeLab Central UPS"
+pve_nut_driver: "" # empty => auto-detected via nut-scanner (e.g. usbhid-ups)
+pve_nut_battery_charge_low: 30
+pve_nut_listen_ips:
+  - 127.0.0.1
+
+# Paths of the encrypted vault files on the controller.
+pve_nut_vault_all_file: "{{ playbook_dir }}/../inventory/group_vars/all/vault.yml"
+pve_nut_vault_pve_file: "{{ playbook_dir }}/../inventory/group_vars/pve/vault.yml"
+pve_nut_config_group: nut
+
+# --- PBS local (shared logic in the `common` role) ---------------------------
+# NOTE: pbs_datastore_* variables use the project-level namespace,
+# hence the var-naming noqa.
+pbs_datastore_device: "" # noqa: var-naming[no-role-prefix]
+pbs_datastore_path: /mnt/pbs_datastore # noqa: var-naming[no-role-prefix]
+pbs_datastore_name: local # noqa: var-naming[no-role-prefix]
+pbs_datastore_fs: ext4 # noqa: var-naming[no-role-prefix]
+pbs_datastore_mount_opts: defaults,noatime,nofail # noqa: var-naming[no-role-prefix]

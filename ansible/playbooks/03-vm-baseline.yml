@@ -1,8 +1,0 @@
----
-- name: "02 | Baseline Linux VMs"
-  hosts: vm_baseline
-  gather_facts: true
-  become: true
-  roles:
-    - role: vm_baseline
-      tags: [baseline]

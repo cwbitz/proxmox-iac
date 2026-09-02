@@ -2,7 +2,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 ENV      ?= homelab
-TF       ?= tofu
+TF       ?= terraform
 TF_DIR   := terraform/environments/$(ENV)
 TFVARS   := -var-file=terraform.tfvars
 
@@ -19,7 +19,8 @@ export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
 
 .PHONY: help tf-init tf-fmt tf-plan tf-apply tf-destroy \
-        ans-deps ans-lint ans-bootstrap ans-upgrade ans-network ans-baseline ans-site \
+        ans-deps ans-lint ans-bootstrap ans-upgrade ans-nut-master ans-pbs \
+        ans-pbs-standalone ans-network ans-baseline ans-site \
         ans-vault-init ans-vault-create ans-vault-edit ans-vault-view \
         deploy-all clean
 
@@ -27,12 +28,12 @@ help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-# ---------------------------------------------------------------- Tofu ----
+# ------------------------------------------------------------- Terraform ----
 
 tf-init: ## Init environment (terraform/environments/$(ENV))
 	$(TF) -chdir=$(TF_DIR) init
 
-tf-fmt: ## Format all Tofu code
+tf-fmt: ## Format all Terraform code
 	$(TF) fmt -recursive
 
 tf-plan: tf-init ## Plan changes (does not touch anything)
@@ -60,23 +61,32 @@ ans-lint: ans-deps ## Syntax check + ansible-lint
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
 
-ans-bootstrap: ## 00: PVE host bootstrap (repos, nag removal, monitoring)
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/00-pve-bootstrap.yml
+ans-bootstrap: ## PVE host baseline (baseline packages, nag removal, monitoring)
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve-bootstrap.yml
 
-ans-upgrade: ## 01: PVE online dist-upgrade (forced; reboots interrupt running VMs)
+ans-upgrade: ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
 	@echo ""
 	@echo "!! WARNING: 'make ans-upgrade' FORCES dist-upgrade on the target nodes."
 	@echo "!!          Nodes with running VMs will be REBOOTED and those VMs interrupted."
 	@echo "!!          Recommended: run on a fresh install BEFORE creating VMs."
 	@echo "!!          For production, target one node at a time: --limit <host>"
 	@echo ""
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/01-pve-upgrade.yml -e pve_upgrade_require_fresh_install=false
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve-upgrade.yml -e pve_upgrade_require_fresh_install=false
 
-ans-network: ## 02: OpenWrt UCI config (interfaces + firewall)
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/02-network-openwrt.yml
+ans-nut-master: ## PVE NUT master (UPS netserver; auto-generates NUT passwords)
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve-nut-master.yml
 
-ans-baseline: ## 03: VM baseline (qemu-guest-agent, node-exporter, ...)
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/03-vm-baseline.yml
+ans-pbs: ## PVE Proxmox Backup Server (local; skipped unless pbs_datastore_device is set)
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve-pbs.yml
+
+ans-pbs-standalone: ## Standalone PBS on a bare metal PBS ISO machine (hosts: [pbs])
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pbs-standalone.yml
+
+ans-network: ## OpenWrt UCI config (interfaces + firewall)
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/openwrt-network.yml
+
+ans-baseline: ## VM baseline (qemu-guest-agent, node-exporter, ...)
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve-vm-baseline.yml
 
 ans-site: ## Run all phases via site.yml
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/site.yml
@@ -113,7 +123,7 @@ ans-vault-view: ## View decrypted OpenWrt vault (read-only)
 
 # ------------------------------------------------------------ Pipeline ----
 
-deploy-all: tf-apply ans-bootstrap ans-baseline ## Day0->Day2: Tofu create -> inventory -> Ansible converge
+deploy-all: tf-apply ans-bootstrap ans-baseline ## Day0->Day2: Terraform create -> inventory -> Ansible converge
 	@echo "deploy-all done: $(ENV) provisioned and converged"
 
 clean: ## Remove generated inventory, caches, collections

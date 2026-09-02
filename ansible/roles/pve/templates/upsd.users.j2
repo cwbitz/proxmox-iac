@@ -1,0 +1,10 @@
+# Privileged local account (upsmon primary + all hardware commands)
+[admin]
+    password = {{ nut_admin_password }}
+    upsmon primary
+    instcmds = ALL
+
+# Low-privilege read-only account for network slaves / consumers
+[slave]
+    password = {{ nut_slave_password }}
+    upsmon secondary

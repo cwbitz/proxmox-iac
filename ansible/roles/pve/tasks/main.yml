@@ -1,0 +1,25 @@
+---
+# Device-as-role dispatcher for the PVE host. Slices are selected by the
+# `pve_slice` variable (playbooks set it); static import_tasks + when inherit
+# the condition to every task in the imported file. Tags are kept for optional
+# CLI selection (--tags bootstrap ...).
+
+- name: Include PVE bootstrap tasks (repos + baseline + nag + monitoring)
+  ansible.builtin.import_tasks: bootstrap.yml
+  when: pve_slice | default('all') in ['bootstrap', 'all']
+  tags: [bootstrap]
+
+- name: Include PVE upgrade tasks (dist-upgrade + kernel reboot)
+  ansible.builtin.import_tasks: upgrade.yml
+  when: pve_slice | default('all') in ['upgrade', 'all']
+  tags: [upgrade]
+
+- name: Include PVE NUT master tasks (UPS server)
+  ansible.builtin.import_tasks: nut.yml
+  when: pve_slice | default('all') in ['nut', 'all']
+  tags: [nut]
+
+- name: Include PVE PBS tasks (local backup server)
+  ansible.builtin.import_tasks: pbs.yml
+  when: pve_slice | default('all') in ['pbs', 'all']
+  tags: [pbs]

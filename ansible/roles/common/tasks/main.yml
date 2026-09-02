@@ -1,0 +1,57 @@
+---
+- name: Determine whether PBS is configured
+  ansible.builtin.set_fact:
+    common_configured: "{{ pbs_datastore_device | default('') != '' }}"
+
+- name: Skip PBS (no datastore device configured)
+  ansible.builtin.debug:
+    msg: >-
+      PBS skipped: set pbs_datastore_device (e.g. UUID=...) to enable.
+      Datastore path defaults to {{ pbs_datastore_path }}. Prefer a
+      dedicated internal disk or external PSSD over the system disk.
+  when: not common_configured
+
+- name: Configure PBS datastore and services
+  when: common_configured
+  block:
+    - name: Create datastore mount point
+      ansible.builtin.file:
+        path: "{{ pbs_datastore_path }}"
+        state: directory
+        mode: "0755"
+
+    - name: Mount datastore device via fstab
+      ansible.posix.mount:
+        path: "{{ pbs_datastore_path }}"
+        src: "{{ pbs_datastore_device }}"
+        fstype: "{{ pbs_datastore_fs }}"
+        opts: "{{ pbs_datastore_mount_opts }}"
+        state: mounted
+
+    - name: Check if datastore is already registered
+      ansible.builtin.shell: >-
+        grep -q '^\s*\[{{ pbs_datastore_name }}\]'
+        /etc/proxmox-backup/datastore.cfg 2>/dev/null
+      changed_when: false
+      failed_when: false
+      register: common_datastore_registered
+
+    - name: Create PBS datastore
+      ansible.builtin.command: "proxmox-backup-manager datastore create {{ pbs_datastore_name }} {{ pbs_datastore_path }}"
+      changed_when: true
+      when: common_datastore_registered.rc != 0
+
+    - name: Enable and start PBS services
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - proxmox-backup
+        - proxmox-backup-verify
+        - proxmox-backup-gc
+        - proxmox-backup-daily-update
+
+    - name: List registered datastores
+      ansible.builtin.command: proxmox-backup-manager datastore list
+      changed_when: false

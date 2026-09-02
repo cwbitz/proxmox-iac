@@ -1,0 +1,24 @@
+# UCI batch for firewall — default-deny inter-zone policy + WAN masquerade
+set firewall.@defaults[0].input='ACCEPT'
+set firewall.@defaults[0].output='ACCEPT'
+set firewall.@defaults[0].forward='{{ openwrt_firewall_default_policy }}'
+
+set firewall.@zone[0]=zone
+set firewall.@zone[0].name='lan'
+set firewall.@zone[0].network='lan'
+set firewall.@zone[0].input='ACCEPT'
+set firewall.@zone[0].output='ACCEPT'
+set firewall.@zone[0].forward='ACCEPT'
+
+set firewall.@zone[1]=zone
+set firewall.@zone[1].name='wan'
+set firewall.@zone[1].network='wan'
+set firewall.@zone[1].input='REJECT'
+set firewall.@zone[1].output='ACCEPT'
+set firewall.@zone[1].forward='REJECT'
+set firewall.@zone[1].masq='1'
+set firewall.@zone[1].mtu_fix='1'
+
+set firewall.@forwarding[0]=forwarding
+set firewall.@forwarding[0].src='lan'
+set firewall.@forwarding[0].dest='wan'

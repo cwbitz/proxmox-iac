@@ -1,0 +1,4 @@
+---
+- name: Configure standalone PBS (PBS ISO appliance)
+  ansible.builtin.include_role:
+    name: common

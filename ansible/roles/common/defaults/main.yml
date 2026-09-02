@@ -1,0 +1,9 @@
+---
+# Cross-device shared role: PBS datastore/mount/service logic, used by the pve
+# and pbs device roles. NOTE: pbs_datastore_* variables use the project-level
+# namespace (user convention), hence the var-naming noqa.
+pbs_datastore_device: "" # noqa: var-naming[no-role-prefix]
+pbs_datastore_path: /mnt/pbs_datastore # noqa: var-naming[no-role-prefix]
+pbs_datastore_name: local # noqa: var-naming[no-role-prefix]
+pbs_datastore_fs: ext4 # noqa: var-naming[no-role-prefix]
+pbs_datastore_mount_opts: defaults,noatime,nofail # noqa: var-naming[no-role-prefix]

@@ -1,0 +1,7 @@
+---
+- name: "Standalone Proxmox Backup Server (bare metal PBS ISO machine)"
+  hosts: pbs
+  gather_facts: true
+  become: true
+  roles:
+    - role: pbs

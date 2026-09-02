@@ -1,11 +1,23 @@
 ---
-# PVE hypervisor bootstrap options (role: pve_bootstrap)
-# NOTE: the repo codename is detected at runtime from OS facts, so there is
-# no hardcoded pve_bootstrap_no_subscription_repo_line here.
+# PVE host configuration shared across the pve role slices.
 
+# bootstrap slice (host baseline; owns the PVE apt sources)
 pve_bootstrap_enterprise_repo_remove: true
 pve_bootstrap_no_subscription_repo: true
-pve_bootstrap_test_repo: false
-pve_bootstrap_ceph_no_subscription: false
 pve_bootstrap_remove_subscription_nag: true
 pve_bootstrap_install_monitoring: true
+
+# --- NUT master (role: pve, slice nut) --------------------------------------
+# The PVE host is the only NUT master (netserver) for the single home-lab UPS.
+# Slaves (HAOS, TrueNAS, RPi) are SELF-MANAGED and connect via TCP 3493 using
+# the low-privilege 'slave' account. Passwords are auto-generated into the
+# encrypted vaults (all/vault.yml + pve/vault.yml) and printed at run end.
+pve_nut_ups_name: ups
+pve_nut_driver: "" # "" => auto-detected by nut-scanner (usbhid-ups etc.)
+pve_nut_battery_charge_low: 30
+
+# --- PBS on this PVE host (role: pve, slice pbs -> common role) --------------
+# Criterion A: PBS runs only when pbs_datastore_device is explicitly set.
+# Prefer a dedicated internal disk or an external PSSD over the system disk.
+pbs_datastore_device: "" # e.g. "UUID=..." ; empty => PBS skipped
+pbs_datastore_path: /mnt/pbs_datastore

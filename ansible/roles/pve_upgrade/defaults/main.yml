@@ -1,7 +1,0 @@
----
-pve_upgrade_dist_upgrade: true
-pve_upgrade_autoremove: true
-pve_upgrade_reboot_on_kernel: true
-pve_upgrade_require_fresh_install: true
-pve_upgrade_reboot_timeout: 600
-pve_upgrade_show_pveversion: true

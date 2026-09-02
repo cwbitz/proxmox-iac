@@ -35,7 +35,7 @@ Edit `cores` / `memory_mb` / `disk_size_gb`, then preview with `make tf-plan`:
 ```bash
 make ans-baseline                              # full baseline
 ansible-playbook -i ansible/inventory/hosts.ini \
-  ansible/playbooks/03-vm-baseline.yml --limit k8s-w-01 -t baseline
+  ansible/playbooks/pve-vm-baseline.yml --limit k8s-w-01 -t baseline
 ```
 
 ## OpenWrt Vault (ansible-vault)
@@ -73,14 +73,14 @@ Proxmox minor-version upgrades are performed with `apt dist-upgrade` (never
 plain `apt upgrade`), followed by a reboot when a new kernel was installed.
 This repo provides a dedicated playbook for it:
 
-- Playbook: `ansible/playbooks/01-pve-upgrade.yml` (hosts: `pve`)
-- Role: `ansible/roles/pve_upgrade`
+- Playbook: `ansible/playbooks/pve-upgrade.yml` (hosts: `pve`)
+- Role: `ansible/roles/pve` (upgrade slice)
 
 Recommended timing — **fresh install, before creating any VM**:
 
 ```bash
 # 1) right after PVE installation: bootstrap repos, then upgrade everything
-make ans-site          # 00 bootstrap -> 01 upgrade (guarded) -> 02 network -> 03 baseline
+make ans-site          # 00 -> 01 -> 02 (NUT) -> 03 (PBS) -> 04 -> 05
 ```
 
 The upgrade step is gated by a **fresh-install guard** (default on in
@@ -93,7 +93,7 @@ On-demand upgrade of existing (production) nodes:
 make ans-upgrade                 # FORCED; prints a risk warning first
 # or target a single node to limit blast radius:
 ansible-playbook -i ansible/inventory/hosts.ini \
-  ansible/playbooks/01-pve-upgrade.yml --limit pve-02 -e pve_upgrade_require_fresh_install=false
+  ansible/playbooks/pve-upgrade.yml --limit pve-02 -e pve_upgrade_require_fresh_install=false
 ```
 
 > **Risk**: rebooting a node with running VMs interrupts those VMs. `make
@@ -111,9 +111,70 @@ Behavior:
 - Guard variable `pve_upgrade_require_fresh_install` (default `true`) toggles
   the fresh-install check; `make ans-upgrade` sets it to `false`
 
+## NUT (UPS power) — master only
+
+Playbook: `ansible/playbooks/pve-nut-master.yml` (hosts: `pve`).
+Role: `ansible/roles/pve` (nut slice).
+
+- The **PVE host is the only NUT master** (netserver) for the single UPS
+  (e.g. APC Back-UPS via `usbhid-ups`).
+- **Hardware pre-detection**: `nut-scanner` probes the USB bus; if no supported
+  UPS is found the UPS configuration is skipped (no failure). The recommended
+  driver is adopted automatically unless `nut_master_driver` is set explicitly.
+- **Passwords**: `nut_admin_password` and `nut_slave_password` are
+  auto-generated (unless present) into the encrypted vaults
+  (`all/vault.yml`, `pve/vault.yml`) and **printed at the end of the run**.
+- **Slaves are SELF-MANAGED** — this repo does NOT run a `nut_slave` role.
+  Every protected machine configures itself and connects to the master:
+
+  | Device | How it consumes the master |
+  |--------|----------------------------|
+  | Raspberry Pi (RPi OS/Debian) | manual `nut-client` (netclient) or monitoring script |
+  | Home Assistant OS | built-in NUT integration (read-only + automations) or a community add-on |
+  | TrueNAS Core/SCALE | Services → UPS → Mode: **Slave** (its own UI/API) |
+
+  Connection recipe for all slaves:
+  `ups@<pve-ip>` on TCP `3493`, account **`slave`**, password =
+  `nut_slave_password` (printed at run end / readable from the vault).
+  TrueNAS SCALE can additionally be automated via its REST API
+  (api key + `ansible.builtin.uri`), which is out of scope for this repo.
+
+## PBS (backup) — two deployment modes
+
+PBS is deployed in two modes; both share the `common` role for the
+datastore/mount/service logic (single source of truth).
+
+**Mode 1 — local on the PVE host** (`make ans-pbs`)
+
+- Playbook: `ansible/playbooks/pve-pbs.yml` (hosts: `pve`).
+- Role: `ansible/roles/pve` (pbs slice: `apt install proxmox-backup-server` —
+  the PVE apt sources are owned by the same role's bootstrap slice, which also
+  supplies the package from the `pve-no-subscription` repo; datastore logic
+  lives in the `common` role).
+- **Criterion A**: the role runs **only** when `pbs_datastore_device` is
+  explicitly set (e.g. `UUID=...` of a dedicated disk or PSSD); otherwise it
+  skips. Datastore path defaults to `/mnt/pbs_datastore` and is mounted with
+  `defaults,noatime,nofail`.
+- **Recommended repository**: a dedicated internal disk or an external PSSD,
+  **never the system disk** (system-disk failure would destroy the backups).
+  Manual one-time prep: attach disk → `lsblk -f` → `mkfs.ext4` → `blkid` for
+  the UUID → set `pbs_datastore_device` in `group_vars/pve/vars.yml`.
+- Sizing: PBS deduplicates at block level, so the repository needs roughly
+  `1.5-2x` the **total used** VM data; run `verify` + `gc` periodically.
+
+**Mode 2 — standalone bare metal PBS machine** (`make ans-pbs-standalone`)
+
+- Playbook: `ansible/playbooks/pbs-standalone.yml` (hosts: `pbs`).
+- Role: `ansible/roles/pbs` (thin wrapper over `common`).
+- Target machine: a dedicated bare metal box installed from the **PBS ISO**
+  (server pre-installed; no package/repo setup needed here).
+- Register the machine in `ansible/inventory/bare_metal.yml` under `[pbs]`
+  and configure `group_vars/pbs/vars.yml` (datastore device/path). Same
+  criterion A and mount options as Mode 1.
+
 ## Alternative State Handoff (Dynamic Inventory)
 
-Default: OpenTofu renders a static inventory via `local_file`
+Default: Terraform renders a static inventory via `local_file`
 (deterministic, diffable, no extra dependency).
 
 Alternative (community plugin `community.general.proxmox` + constructed groups):

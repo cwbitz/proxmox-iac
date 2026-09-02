@@ -1,14 +1,14 @@
 ---
-# OpenWrt (role: openwrt_config)
+# OpenWrt (role: openwrt)
 # Secrets belong in ansible-vault (vault.yml, gitignored):
 #   ansible-vault create inventory/group_vars/openwrt/vault.yml
 # Referenced here as vault_* variables.
 
-# UCI network plan — see roles/openwrt_config/README.md
-openwrt_config_lan_ip: 10.10.10.1/24
-openwrt_config_wan_proto: pppoe          # pppoe | dhcp | static
-openwrt_config_pppoe_username: "{{ vault_openwrt_pppoe_username | default('') }}"
-openwrt_config_pppoe_password: "{{ vault_openwrt_pppoe_password | default('') }}"
+# UCI network plan — see roles/openwrt/README.md
+openwrt_lan_ip: 10.10.10.1/24
+openwrt_wan_proto: pppoe          # pppoe | dhcp | static
+openwrt_pppoe_username: "{{ vault_openwrt_pppoe_username | default('') }}"
+openwrt_pppoe_password: "{{ vault_openwrt_pppoe_password | default('') }}"
 
 # Firewall: default deny WAN->LAN, allow established, allow LAN->WAN
-openwrt_config_firewall_default_policy: reject
+openwrt_firewall_default_policy: reject

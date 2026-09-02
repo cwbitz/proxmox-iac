@@ -1,11 +1,16 @@
 ---
-vm_baseline_apt_cache_valid: 3600
-vm_baseline_install_qemu_agent: true
-vm_baseline_install_node_exporter: true
+# VM baseline settings (role: vm)
+# NOTE: Docker runtime deployment is owned by the external project
+# ansible-docker-stack-deployer — this repo only delivers clean,
+# statically-addressed Linux nodes.
 
-vm_baseline_node_exporter_args: "--web.listen-address=:9100 --collector.systemd --collector.textfile.directory=/var/lib/prometheus/node-exporter"
+vm_apt_cache_valid: 3600
+vm_install_qemu_agent: true
+vm_install_node_exporter: true
 
-vm_baseline_packages:
+vm_node_exporter_args: "--web.listen-address=:9100 --collector.systemd --collector.textfile.directory=/var/lib/prometheus/node-exporter"
+
+vm_packages:
   - ca-certificates
   - curl
   - git

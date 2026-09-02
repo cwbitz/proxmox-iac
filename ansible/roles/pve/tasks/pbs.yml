@@ -1,0 +1,11 @@
+---
+- name: Install proxmox-backup-server
+  ansible.builtin.apt:
+    name: proxmox-backup-server
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configure PBS datastore and services (shared common role)
+  ansible.builtin.include_role:
+    name: common
