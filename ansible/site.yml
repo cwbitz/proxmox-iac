@@ -4,7 +4,8 @@
 # site.yml is the SINGLE source of execution order (playbooks are not
 # numerically prefixed):
 #   bootstrap (repos + baseline) -> upgrade (guarded, fresh install only)
-#   -> NUT master -> PBS (local/standalone) -> network -> VM baseline
+#   -> NUT master -> PBS (local/standalone) -> backup jobs -> network
+#   -> VM baseline
 
 - name: "Phase 1 - PVE hypervisor bootstrap (repos + baseline)"
   import_playbook: playbooks/pve-bootstrap.yml
@@ -21,8 +22,11 @@
 - name: "Phase 5 - Standalone Proxmox Backup Server (bare metal)"
   import_playbook: playbooks/pbs-standalone.yml
 
-- name: "Phase 6 - Network devices (OpenWrt / switches)"
+- name: "Phase 6 - PVE backup jobs (PBS schedules)"
+  import_playbook: playbooks/pve-backup.yml
+
+- name: "Phase 7 - Network devices (OpenWrt / switches)"
   import_playbook: playbooks/openwrt-network.yml
 
-- name: "Phase 7 - Linux VM baseline (PVE)"
+- name: "Phase 8 - Linux VM baseline (PVE)"
   import_playbook: playbooks/pve-vm-baseline.yml

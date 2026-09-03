@@ -86,3 +86,17 @@ converged convention is decided.
     `/mnt/pbs_datastore`; mounts use `defaults,noatime,nofail`. Repositories
     should live on a dedicated internal disk or external PSSD — never on the
     system disk by default.
+  - Both modes can run **simultaneously** (different host groups) so different
+    backup jobs can target different repositories.
+  - The dedicated **`pbs-backup@pbs`** user (DatastoreBackup ACL on the
+    datastore) is created by the `common` role; its password is auto-generated
+    into `all/vault.yml` (`pbs_backup_password`) and printed at run end.
+  - **PVE-side storage registration is declarative (Terraform)**: one
+    `proxmox_storage_pbs` resource per entry from the `pbs_storage_entries`
+    tfvars list. The password must mirror the vault `pbs_backup_password`;
+    the fingerprint comes from each PBS dashboard.
+  - **Backup jobs are managed by Ansible** (`pve` role's backup slice,
+    `pvesh create /cluster/backup`): `pbs_backup_jobs` list in
+    `group_vars/pve/vars.yml`. Defaults: all VMs, nightly `0 2 * * *`,
+    snapshot/zstd, GFS retention (`keep_daily=7`, `keep_weekly=4`,
+    `keep_monthly=3`).

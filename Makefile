@@ -20,7 +20,7 @@ export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
 
 .PHONY: help tf-init tf-fmt tf-plan tf-apply tf-destroy \
         ans-deps ans-lint ans-bootstrap ans-upgrade ans-nut-master ans-pbs \
-        ans-pbs-standalone ans-network ans-baseline ans-site \
+        ans-pbs-standalone ans-backup ans-network ans-baseline ans-site \
         ans-vault-init ans-vault-create ans-vault-edit ans-vault-view \
         deploy-all clean
 
@@ -81,6 +81,9 @@ ans-pbs: ## PVE Proxmox Backup Server (local; skipped unless pbs_datastore_devic
 
 ans-pbs-standalone: ## Standalone PBS on a bare metal PBS ISO machine (hosts: [pbs])
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pbs-standalone.yml
+
+ans-backup: ## PVE backup jobs (PBS schedules; all VMs, nightly, GFS retention)
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve-backup.yml
 
 ans-network: ## OpenWrt UCI config (interfaces + firewall)
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/openwrt-network.yml

@@ -1,4 +1,7 @@
 terraform {
+  # required_version is evaluated against the RUNNING binary (terraform OR
+  # tofu), so this one constraint covers both tools. OpenTofu has its own
+  # `tofu {}` block, but adding one would break Terraform compatibility.
   required_version = ">= 1.8.0"
 
   required_providers {
@@ -15,17 +18,17 @@ terraform {
   # --- Remote state (recommended for team/shared control plane) ---
   # Option A: PostgreSQL (also used by PVE itself)
   # backend "pg" {
-  #   conn_str = "postgres://tofu:PASSWORD@pve-db.lan:5432/tofu_state?sslmode=require"
+  #   conn_str = "postgres://terraform:PASSWORD@pve-db.lan:5432/terraform_state?sslmode=require"
   # }
   #
   # Option B: S3-compatible (MinIO / any NAS gateway)
   # backend "s3" {
   #   endpoints = { s3 = "https://minio.lan:9000" }
-  #   bucket                      = "tofu-state"
+  #   bucket                      = "terraform-state"
   #   key                         = "homelab/prod.tfstate"
   #   region                      = "main"
-  #   access_key                  = "TOFU_S3_ACCESS_KEY"
-  #   secret_key                  = "TOFU_S3_SECRET_KEY"
+  #   access_key                  = "TF_S3_ACCESS_KEY"
+  #   secret_key                  = "TF_S3_SECRET_KEY"
   #   skip_credentials_validation = true
   #   skip_requesting_account_id  = true
   #   skip_metadata_api_check     = true

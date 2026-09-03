@@ -27,8 +27,8 @@ make deploy-all
 - **IPAM 即事实源**：静态 IP 只写在 `terraform.tfvars`，Terraform 同时注入 Cloud-Init
   并渲染 Ansible 清单，两端永不漂移（备选 Dynamic Inventory 见 docs/runbooks.md）
 - **清单由代码生成**：`hosts.ini` 被 gitignore，`tf-apply` 后自动重建
-- **阶段化 Playbook**：`pve-bootstrap → pve-pbs → pbs-standalone →
-  pve-upgrade → pve-nut-master → openwrt-network → pve-vm-baseline`，
+- **阶段化 Playbook**：`pve-bootstrap → pve-upgrade → pve-nut-master →
+  pve-pbs → pbs-standalone → pve-backup → openwrt-network → pve-vm-baseline`，
   各自幂等、可独立执行（执行顺序仅由 site.yml 定义）
   各自幂等、可独立执行
 - **敏感信息隔离**：terraform.tfvars 被 gitignore；OpenWrt 凭据存放于
@@ -48,7 +48,7 @@ homelab-iac/
 │   └── modules/pve_vm/         # Cloud-Init 克隆 VM 模块
 ├── ansible/
 │   ├── inventory/              # hosts.ini(生成) + bare_metal.yml + group_vars/{all,pve,pbs,vms,openwrt}
-│   ├── playbooks/              # pve-bootstrap / pve-pbs / pbs-standalone / pve-upgrade / pve-nut-master / openwrt-network / pve-vm-baseline
+│   ├── playbooks/              # pve-bootstrap / pve-upgrade / pve-nut-master / pve-pbs / pbs-standalone / pve-backup / openwrt-network / pve-vm-baseline
 │   ├── roles/                  # pve / pbs / openwrt / vm / common (device-as-role)
 │   ├── requirements.yml        # collections
 │   └── ansible.cfg
@@ -85,6 +85,7 @@ make deploy-all      # 一键: 建 VM -> 生成清单 -> PVE 基线 -> VM 基线
 | `make ans-nut-master` | PVE NUT Master（UPS netserver；自动生成 NUT 口令） |
 | `make ans-pbs` | PVE Proxmox Backup Server（本机；未设置 pbs_datastore_device 则跳过） |
 | `make ans-pbs-standalone` | 独立 PBS 物理机（PBS ISO；hosts: [pbs]） |
+| `make ans-backup` | PVE 备份任务（PBS 调度；全 VM、夜间、GFS 保留） |
 | `make ans-network` | OpenWrt：UCI batch 接口与防火墙（未来） |
 | `make ans-baseline` | VM：qemu-guest-agent、node-exporter、系统基线 |
 | `make deploy-all` | 端到端 Day0→Day2 流水线 |

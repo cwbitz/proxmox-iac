@@ -37,7 +37,7 @@ module "vms" {
   startup_order = each.value.startup_order
 }
 
-# --- State handoff: Tofu -> Ansible -------------------------------
+# --- State handoff: Terraform -> Ansible -------------------------------
 # Deterministic static inventory rendered from IPAM variables.
 # (Alternative: community.general.proxmox dynamic inventory + constructed
 #  groups — see docs/runbooks.md for the trade-off discussion.)
@@ -64,8 +64,25 @@ resource "local_file" "ansible_inventory" {
     groups      = local.groups
     ci_username = var.ci_username
   })
-  # NOTE: assumes Tofu is run from the repo root (Makefile) or via -chdir from repo root
+  # NOTE: assumes Terraform is run from the repo root (Makefile) or via -chdir from repo root
   filename             = abspath("${path.root}/../../../ansible/inventory/hosts.ini")
   file_permission      = "0644"
   directory_permission = "0755"
+}
+
+# --- Day 2: PBS storage registration (declarative) ------------------------
+# Registers each configured PBS repository as PVE storage (the Ansible
+# pbs/backup slices create the datastore + pbs-backup@pbs user on the PBS
+# side; this resource wires that repository into PVE).
+
+resource "proxmox_storage_pbs" "this" {
+  for_each = { for e in var.pbs_storage_entries : e.id => e }
+
+  id          = each.value.id
+  server      = each.value.server
+  datastore   = each.value.datastore
+  username    = each.value.username
+  password    = each.value.password
+  fingerprint = each.value.fingerprint
+  content     = ["backup"]
 }

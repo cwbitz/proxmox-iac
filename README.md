@@ -31,8 +31,8 @@ Core design decisions:
   (Dynamic Inventory alternative: docs/runbooks.md)
 - **Inventory is generated, not maintained**: `hosts.ini` is gitignored and
   rebuilt automatically on every `tf-apply`
-- **Phased playbooks**: `pve-bootstrap → pve-pbs → pbs-standalone →
-  pve-upgrade → pve-nut-master → openwrt-network → pve-vm-baseline`,
+- **Phased playbooks**: `pve-bootstrap → pve-upgrade → pve-nut-master →
+  pve-pbs → pbs-standalone → pve-backup → openwrt-network → pve-vm-baseline`,
   each idempotent and independently runnable (execution order is defined only
   by site.yml)
 - **Secret isolation**: terraform.tfvars is gitignored; OpenWrt credentials live
@@ -52,7 +52,7 @@ homelab-iac/
 │   └── modules/pve_vm/         # Cloud-Init VM clone module
 ├── ansible/
 │   ├── inventory/              # hosts.ini (generated) + bare_metal.yml + group_vars/{all,pve,pbs,vms,openwrt}
-│   ├── playbooks/              # pve-bootstrap / pve-pbs / pbs-standalone / pve-upgrade / pve-nut-master / openwrt-network / pve-vm-baseline
+│   ├── playbooks/              # pve-bootstrap / pve-upgrade / pve-nut-master / pve-pbs / pbs-standalone / pve-backup / openwrt-network / pve-vm-baseline
 │   ├── roles/                  # pve / pbs / openwrt / vm / common (device-as-role)
 │   ├── requirements.yml        # collections
 │   └── ansible.cfg
@@ -89,6 +89,7 @@ make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baselin
 | `make ans-nut-master` | PVE NUT master (UPS netserver; auto-generates NUT passwords) |
 | `make ans-pbs` | PVE Proxmox Backup Server (local; skipped unless pbs_datastore_device set) |
 | `make ans-pbs-standalone` | Standalone PBS on a bare metal PBS ISO machine (hosts: [pbs]) |
+| `make ans-backup` | PVE backup jobs (PBS schedules; all VMs, nightly, GFS retention) |
 | `make ans-network` | OpenWrt: UCI batch interfaces + firewall (future) |
 | `make ans-baseline` | VMs: qemu-guest-agent, node-exporter, system baseline |
 | `make deploy-all` | End-to-end Day0→Day2 pipeline |

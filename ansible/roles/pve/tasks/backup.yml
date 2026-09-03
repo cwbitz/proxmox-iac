@@ -1,0 +1,28 @@
+---
+# PVE-side backup jobs (Datacenter -> Backup). Requires the target storage to
+# be registered first (proxmox_storage_pbs in Terraform / pvesm add pbs).
+# Defaults: all VMs, nightly 02:00, GFS retention (7 daily + 4 weekly +
+# 3 monthly).
+
+- name: List existing backup jobs
+  ansible.builtin.command: pvesh get /cluster/backup --output-format json
+  changed_when: false
+  register: pve_backup_existing
+  when: pbs_backup_jobs | length > 0
+
+- name: Create PVE backup jobs
+  ansible.builtin.command: >-
+    pvesh create /cluster/backup --schedule '{{ item.schedule }}'
+    {% if item.vmid is defined %}--vmid {{ item.vmid }}
+    {% else %}--all 1{% endif %}
+    --storage {{ item.storage }}
+    --mode {{ item.mode | default('snapshot') }}
+    --compress {{ item.compress | default('zstd') }}
+    --keep-daily {{ item.keep_daily | default(7) }}
+    --keep-weekly {{ item.keep_weekly | default(4) }}
+    --keep-monthly {{ item.keep_monthly | default(3) }}
+  loop: "{{ pbs_backup_jobs }}"
+  changed_when: true
+  when:
+    - pbs_backup_jobs | length > 0
+    - item.storage not in pve_backup_existing.stdout

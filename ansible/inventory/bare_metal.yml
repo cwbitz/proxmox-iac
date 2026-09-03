@@ -1,6 +1,6 @@
 ---
 # Static inventory for bare metal machines that are NOT managed by
-# Tofu. Add machines explicitly here; never invent defaults.
+# Terraform. Add machines explicitly here; never invent defaults.
 # Appliance OSes (HAOS, TrueNAS, ...) must NOT join apt-based groups.
 # Example:
 #   pbs:

@@ -1,0 +1,9 @@
+---
+- name: "PVE backup jobs (PBS schedules)"
+  hosts: pve
+  gather_facts: true
+  become: true
+  roles:
+    - role: pve
+      vars:
+        pve_slice: backup

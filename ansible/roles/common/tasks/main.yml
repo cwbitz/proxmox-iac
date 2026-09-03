@@ -11,9 +11,58 @@
       dedicated internal disk or external PSSD over the system disk.
   when: not common_configured
 
-- name: Configure PBS datastore and services
+- name: Configure PBS
   when: common_configured
   block:
+    # --- Secrets: dedicated backup user password (auto-generated) -----------
+    - name: Ensure pbs_backup_password exists in the encrypted vault (controller)
+      delegate_to: localhost
+      run_once: true
+      block:
+        - name: Read all vault (decrypted)
+          ansible.builtin.shell: "ansible-vault view {{ common_vault_all_file }} 2>/dev/null || true"
+          changed_when: false
+          register: common_all_vault
+
+        - name: Check pbs_backup_password presence
+          ansible.builtin.set_fact:
+            common_pbs_password_missing: "{{ 'pbs_backup_password:' not in common_all_vault.stdout }}"
+
+        - name: Generate pbs_backup_password
+          ansible.builtin.set_fact:
+            common_new_pbs_password: "{{ lookup('password', '/dev/null chars=ascii_letters,digits length=24') }}"
+          no_log: true
+          when: common_pbs_password_missing
+
+        - name: Write pbs_backup_password into all vault
+          ansible.builtin.shell: |
+            set -eu
+            tmp=$(mktemp)
+            if [ -s {{ common_vault_all_file }} ]; then
+              ansible-vault view {{ common_vault_all_file }} > "$tmp"
+            else
+              printf -- '---\n' > "$tmp"
+            fi
+            printf 'pbs_backup_password: "%s"\n' '{{ common_new_pbs_password }}' >> "$tmp"
+            ansible-vault encrypt --output {{ common_vault_all_file }} "$tmp"
+            rm -f "$tmp"
+          no_log: true
+          changed_when: true
+          when: common_pbs_password_missing
+
+        - name: Record pbs_backup_password generation
+          ansible.builtin.set_fact:
+            common_generated_secrets: >-
+              {{ (common_generated_secrets | default([])) +
+                 [{'name': 'pbs_backup_password', 'value': common_new_pbs_password}] }}
+          when: common_pbs_password_missing
+
+    - name: Load PBS backup password from vault
+      ansible.builtin.include_vars:
+        file: "{{ common_vault_all_file }}"
+      no_log: true
+
+    # --- Datastore ----------------------------------------------------------
     - name: Create datastore mount point
       ansible.builtin.file:
         path: "{{ pbs_datastore_path }}"
@@ -52,6 +101,37 @@
         - proxmox-backup-gc
         - proxmox-backup-daily-update
 
+    # --- Dedicated backup user + ACL (least privilege) -----------------------
+    - name: List PBS users
+      ansible.builtin.command: proxmox-backup-manager user list --output-format json
+      changed_when: false
+      register: common_pbs_users
+
+    - name: Create dedicated PBS backup user
+      ansible.builtin.command: >-
+        proxmox-backup-manager user create {{ common_pbs_backup_user }}
+        --password {{ pbs_backup_password }}
+      changed_when: true
+      when: "common_pbs_backup_user not in common_pbs_users.stdout"
+
+    - name: Grant datastore ACL to the backup user
+      ansible.builtin.command: >-
+        proxmox-backup-manager acl update /datastore.{{ pbs_datastore_name }}
+        --auth-id {{ common_pbs_backup_user }} --role {{ common_pbs_backup_role }} --enable
+      changed_when: false
+
     - name: List registered datastores
       ansible.builtin.command: proxmox-backup-manager datastore list
       changed_when: false
+
+- name: Print auto-generated secrets
+  delegate_to: localhost
+  run_once: true
+  ansible.builtin.debug:
+    msg: |
+      Auto-generated secrets (stored in encrypted vault, committed in repo):
+      {% for s in common_generated_secrets | default([]) %}- {{ s.name }} = {{ s.value }}
+      {% endfor %}Vault password file: ~/.config/projects/homelab-iac/vault_pass
+      Mirror pbs_backup_password into terraform.tfvars -> pbs_storage_entries[].password
+      so the PVE-side storage registration uses the same value.
+  when: common_generated_secrets | default([]) | length > 0

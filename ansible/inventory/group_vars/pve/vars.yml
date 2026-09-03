@@ -21,3 +21,12 @@ pve_nut_battery_charge_low: 30
 # Prefer a dedicated internal disk or an external PSSD over the system disk.
 pbs_datastore_device: "" # e.g. "UUID=..." ; empty => PBS skipped
 pbs_datastore_path: /mnt/pbs_datastore
+
+# --- Backup jobs (role: pve, slice backup) -----------------------------------
+# One job per entry; storage must match a pbs_storage_entries id (Terraform).
+# Defaults: all VMs, nightly 02:00, GFS retention (7 daily + 4 weekly +
+# 3 monthly). Example:
+# pbs_backup_jobs:
+#   - { storage: pbs-local,      schedule: "0 2 * * *" }
+#   - { storage: pbs-standalone, schedule: "0 3 * * *", keep_daily: 14, keep_weekly: 8 }
+pbs_backup_jobs: []

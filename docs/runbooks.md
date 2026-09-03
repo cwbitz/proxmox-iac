@@ -139,10 +139,12 @@ Role: `ansible/roles/pve` (nut slice).
   TrueNAS SCALE can additionally be automated via its REST API
   (api key + `ansible.builtin.uri`), which is out of scope for this repo.
 
-## PBS (backup) — two deployment modes
+## PBS (backup) — two deployment modes + PVE-side wiring
 
 PBS is deployed in two modes; both share the `common` role for the
-datastore/mount/service logic (single source of truth).
+datastore/mount/service logic and the dedicated backup user (single source of
+truth). Both modes can run **simultaneously** (different host groups) so
+different backup jobs can target different repositories.
 
 **Mode 1 — local on the PVE host** (`make ans-pbs`)
 
@@ -171,6 +173,26 @@ datastore/mount/service logic (single source of truth).
 - Register the machine in `ansible/inventory/bare_metal.yml` under `[pbs]`
   and configure `group_vars/pbs/vars.yml` (datastore device/path). Same
   criterion A and mount options as Mode 1.
+
+**After the PBS side is ready** (`common` creates the datastore and the
+dedicated `pbs-backup@pbs` user with a `DatastoreBackup` ACL on it):
+
+1. **Register the repository as PVE storage** (declarative, Terraform):
+   `pbs_storage_entries` in `terraform/environments/homelab/terraform.tfvars`
+   (one entry per repository; `server`/`datastore`/`username`/`password`/
+   `fingerprint`). The `password` **must match the ansible-vault
+   `pbs_backup_password`** (auto-generated and printed at run end); the
+   `fingerprint` is shown in each PBS dashboard
+   (`https://<pbs-host>:8007` → Server Fingerprint). Then `make tf-apply`.
+   Multiple entries → multiple PVE storage ids → backup jobs can target each.
+2. **Create backup jobs** (`make ans-backup`): `pbs_backup_jobs` in
+   `group_vars/pve/vars.yml` (one entry per storage). Defaults: **all VMs**,
+   nightly `0 2 * * *`, snapshot mode, zstd, **GFS retention** (`keep_daily=7`,
+   `keep_weekly=4`, `keep_monthly=3`); overridable per job.
+
+> Both modes together: e.g. `pbs_storage_entries = [pbs-local, pbs-standalone]`
+> and `pbs_backup_jobs = [{storage: pbs-local, ...}, {storage: pbs-standalone, ...}]`
+> gives two independent repositories with different schedules/retention.
 
 ## Alternative State Handoff (Dynamic Inventory)
 

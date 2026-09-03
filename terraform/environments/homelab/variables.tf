@@ -57,7 +57,7 @@ variable "dns" {
 }
 
 variable "pve_hosts" {
-  description = "PVE hypervisors (chicken-and-egg: not created by Tofu, but listed in generated inventory)"
+  description = "PVE hypervisors (chicken-and-egg: not created by Terraform, but listed in generated inventory)"
   type = list(object({
     name = string
     ip   = string
@@ -82,4 +82,21 @@ variable "vms" {
     on_boot           = optional(bool, true)
     startup_order     = optional(number, 0)
   }))
+}
+
+# --- PBS storage registration (PVE side, declarative) ------------------------
+# Registers each Proxmox Backup Server repository as a PVE storage
+# (Datacenter -> Storage -> Add -> Proxmox Backup Server). Multiple entries
+# allow assigning different backup jobs to different repositories.
+variable "pbs_storage_entries" {
+  description = "PBS repositories to register as PVE storage (password must match the ansible-vault pbs_backup_password; fingerprint from each PBS dashboard)"
+  type = list(object({
+    id          = string
+    server      = string
+    datastore   = string
+    username    = string
+    password    = string
+    fingerprint = string
+  }))
+  default = []
 }

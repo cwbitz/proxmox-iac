@@ -91,3 +91,27 @@ vms = {
   #   startup_order    = 1
   # }
 }
+
+# --- PBS storage registration (declarative, PVE side) ---------------------
+# One entry per backup repository (PVE-local and/or standalone PBS). password
+# must match ansible-vault pbs_backup_password; fingerprint from each PBS
+# dashboard (https://<pbs-host>:8007 -> Server Fingerprint). Empty => no
+# storage registered (backup jobs in group_vars/pve will then not run).
+# pbs_storage_entries = [
+#   {
+#     id          = "pbs-local"
+#     server      = "10.10.10.10"   # the PVE host itself (PBS installed locally)
+#     datastore   = "local"
+#     username    = "pbs-backup@pbs"
+#     password    = "CHANGE_ME_SAME_AS_VAULT"
+#     fingerprint = "AA:BB:CC:..."
+#   },
+#   {
+#     id          = "pbs-standalone"
+#     server      = "10.10.10.60"   # standalone PBS machine
+#     datastore   = "local"
+#     username    = "pbs-backup@pbs"
+#     password    = "CHANGE_ME_SAME_AS_VAULT"
+#     fingerprint = "DD:EE:FF:..."
+#   },
+# ]
