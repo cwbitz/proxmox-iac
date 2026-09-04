@@ -17,8 +17,8 @@ common_admin_user: "admin"
 # ansible_pubkey_file is the automation key (the same cloud-init CI key that
 # Terraform injects as ci_ssh_public_key); user_pubkey_file is the operator's
 # personal key. Reuse the same values on every host if you reuse one key.
-ansible_pubkey_file: "/home/ubuntu/.ssh/id_ed25519_homelab_ci.pub"
-user_pubkey_file: "/home/ubuntu/.ssh/id_ed25519_homelab.pub"
+ansible_pubkey_file: "/home/ubuntu/.ssh/id_ed25519_ci.pub"
+user_pubkey_file: "/home/ubuntu/.ssh/id_ed25519.pub"
 
 # --- sshd hardening ----------------------------------------------------------
 # Disable password authentication and restrict root to key-only login, but
