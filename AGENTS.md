@@ -137,3 +137,25 @@ converged convention is decided.
     `group_vars/pve/vars.yml`. Defaults: all VMs, nightly `0 2 * * *`,
     snapshot/zstd, GFS retention (`keep_daily=7`, `keep_weekly=4`,
     `keep_monthly=3`).
+
+## Roadmap / Future Work (decided, not yet implemented)
+
+- **Container stacks on Docker host VMs — ownership split**: Terraform owns
+  the **clean node** (VM lifecycle, static IP, cloud-init, guest agent); the
+  Docker container stack (networks, volumes, images, compose files,
+  config/secrets) is deployed by Ansible (`community.docker.docker_compose`)
+  or the external project `ansible-docker-stack-deployer` — NOT by adding
+  per-container Terraform resources.
+- **NetBox sync (Direction A — one-way from tfvars)**: decision made. Keep
+  `terraform.tfvars` as the single source of truth (IPAM). When a NetBox
+  instance exists (future, running inside the container stack), Terraform
+  writes IPAM/DCIM objects **one-way** into NetBox
+  (`netbox-community/netbox` provider) from the same `vms` map. Ordering in
+  `deploy-all`: tf-apply (creates VMs) → Ansible deploys NetBox → second
+  Terraform pass syncs NetBox objects. DNS record sync is **not yet
+  decided** and is platform-dependent: `panubo/dns` (RFC 2136 dynamic UPDATE)
+  requires an authoritative server (Bind9/NSD) and CANNOT target the OpenWrt
+  dnsmasq or AdGuard Home forwarders — those would be fed via their own
+  interfaces (AdGuard Home REST API / dnsmasq host files) from the same
+  data. Direction B (NetBox as the actual source of truth driving
+  tfvars/inventory) is explicitly deferred for now.
