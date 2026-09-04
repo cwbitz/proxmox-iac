@@ -152,10 +152,26 @@ converged convention is decided.
   writes IPAM/DCIM objects **one-way** into NetBox
   (`netbox-community/netbox` provider) from the same `vms` map. Ordering in
   `deploy-all`: tf-apply (creates VMs) → Ansible deploys NetBox → second
-  Terraform pass syncs NetBox objects. DNS record sync is **not yet
-  decided** and is platform-dependent: `panubo/dns` (RFC 2136 dynamic UPDATE)
-  requires an authoritative server (Bind9/NSD) and CANNOT target the OpenWrt
-  dnsmasq or AdGuard Home forwarders — those would be fed via their own
-  interfaces (AdGuard Home REST API / dnsmasq host files) from the same
-  data. Direction B (NetBox as the actual source of truth driving
-  tfvars/inventory) is explicitly deferred for now.
+  Terraform pass syncs NetBox objects. DNS record sync is covered by the
+  "DNS authoritative layer" item below. Direction B (NetBox as the actual
+  source of truth driving tfvars/inventory) is explicitly deferred for now.
+- **DNS authoritative layer (options pending decision)**: the OpenWrt
+  dnsmasq and AdGuard Home forwarders do NOT support RFC 2136 dynamic
+  updates, so "DNS records as code" requires an authoritative node. Two
+  candidate options, NOT yet decided:
+  - **Option A — RFC 2136**: run **Bind9/NSD** as the authoritative `.lan`
+    master (in the container stack); dnsmasq/AdGuard become pure forwarders;
+    Terraform manages records via `panubo/dns` / `hashicorp/dns`
+    (RFC 2136 + TSIG, incl. PTR).
+  - **Option B — REST**: run **PowerDNS** (authoritative) and manage zones
+    and records via `pan-net/powerdns` (REST, auto-PTR via `set_ptr`).
+  - Either way, AdGuard Home keeps its own REST API / Ansible management for
+    its rewrites. Decide when NetBox sync is implemented.
+- **PBS provider migration (TODO)**: evaluate moving PBS-side object
+  management from Ansible CLI to a community PBS provider (`yavasura/pbs`):
+  migrate **`pbs_user` (`pbs-backup@pbs`) + `pbs_acl` (DatastoreBackup)**
+  first (non-destructive), optionally `pbs_datastore` registration. Keep
+  OS-level work (datastore device mount/fstab, systemd services) and the
+  PVE-side backup jobs in Ansible. Ordering stays "Ansible (mount + services)
+  → Terraform"; the vault→Terraform password flow must be solved. Adopt only
+  after the NetBox two-pass Terraform flow works.
