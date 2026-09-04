@@ -20,8 +20,11 @@ make deploy-all
   ├── tf-apply      terraform/environments/homelab
   │     ├── modules/pve_vm (Cloud-Init clone, ZFS disk, guest-agent)
   │     └── local_file ──► ansible/inventory/hosts.ini   ← state handoff
-  ├── ans-bootstrap ansible/playbooks/pve-bootstrap.yml  (hosts: pve)
-  └── ans-baseline  ansible/playbooks/pve-vm-baseline.yml (hosts: vm_baseline)
+  └── ans-site
+        ├── pve.yml       (hosts: pve)          # full PVE role
+        ├── pbs.yml       (hosts: pbs)          # bare-metal PBS machine
+        ├── openwrt.yml   (hosts: openwrt)      # router UCI config
+        └── vm.yml        (hosts: vm_baseline)  # all Linux VMs
 ```
 
 Core design decisions:
@@ -30,11 +33,14 @@ Core design decisions:
   inventory from the same data, so the two sides never drift
   (Dynamic Inventory alternative: docs/runbooks.md)
 - **Inventory is generated, not maintained**: `hosts.ini` is gitignored and
-  rebuilt automatically on every `tf-apply`
-- **Phased playbooks**: `pve-bootstrap → pve-upgrade → pve-nut-master →
-  pve-pbs → pbs-standalone → pve-backup → openwrt-network → pve-vm-baseline`,
-  each idempotent and independently runnable (execution order is defined only
-  by site.yml)
+  rebuilt automatically on every `tf-apply`; VMs land only in their functional
+  role groups (no catch-all `[vms]`), and `[vm_baseline:children]` is the union
+  of those groups so the `vm` playbook still reaches every VM
+- **One playbook per managed device** (managed host = smallest unit):
+  `pve.yml / pbs.yml / openwrt.yml / vm.yml`, each idempotent and independently
+  runnable; a device's full config runs in its single playbook while the role's
+  internal slices are selected with tags (`--tags baseline`, `--tags nut`).
+  Execution order is defined only by site.yml
 - **Secret isolation**: terraform.tfvars is gitignored; OpenWrt credentials live
   in an ansible-vault-encrypted `vault.yml` (committed safely, AES-256 + PBKDF2);
   the vault password and PVE API token stay outside the repo (env vars / `~/.config/projects/homelab-iac/`)
@@ -51,8 +57,8 @@ homelab-iac/
 │   │   └── providers.tf        # bpg/proxmox + optional remote state
 │   └── modules/pve_vm/         # Cloud-Init VM clone module
 ├── ansible/
-│   ├── inventory/              # hosts.ini (generated) + bare_metal.yml + group_vars/{all,pve,pbs,vms,openwrt}
-│   ├── playbooks/              # pve-bootstrap / pve-upgrade / pve-nut-master / pve-pbs / pbs-standalone / pve-backup / openwrt-network / pve-vm-baseline
+│   ├── inventory/              # hosts.ini (generated) + bare_metal.yml + group_vars/{all,pve,pbs,vm_baseline,openwrt}
+│   ├── playbooks/              # pve / pbs / openwrt / vm (one per managed device)
 │   ├── roles/                  # pve / pbs / openwrt / vm / common (device-as-role)
 │   ├── requirements.yml        # collections
 │   └── ansible.cfg
@@ -74,9 +80,18 @@ make tf-plan         # preview
 make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baseline -> VM baseline
 ```
 
-> Fresh install first? After installing PVE, run `make ans-site` BEFORE creating
-> VMs: it bootstraps repos and runs the guarded `01-pve-upgrade` (dist-upgrade +
-> kernel reboot). Later production upgrades: `make ans-upgrade` (warns first).
+> Fresh install first? After installing PVE, run `make ans-pve` BEFORE creating
+> VMs: it bootstraps repos and runs the guarded upgrade (dist-upgrade + kernel
+> reboot). Later production upgrades: `make ans-upgrade` (warns first).
+>
+> **First bootstrap on a fresh PVE host** connects as `root` with EITHER the root
+> password or a root SSH key (preflight requires one). It then creates the
+> standard users — `ansible` (key-only, NOPASSWD sudo, always) and an optional
+> admin user (`common_admin_user`) — and hardens sshd only when the effective
+> value differs. Per-host user values are set in
+> `ansible/inventory/host_vars/<host>/main.yml` (see the `example/` template);
+> Terraform-managed VMs use group vars on their role group instead (no per-VM
+> `main.yml`).
 
 ## Makefile Targets
 
@@ -84,14 +99,11 @@ make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baselin
 |---------|---------|
 | `make tf-plan/apply/destroy` | Terraform plan / apply / destroy (apply regenerates the inventory) |
 | `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
-| `make ans-bootstrap` | PVE hosts: no-subscription repo, nag removal, node-exporter |
+| `make ans-pve` | PVE host: users, repos, upgrade (guarded), NUT, PBS, backup jobs |
 | `make ans-upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
-| `make ans-nut-master` | PVE NUT master (UPS netserver; auto-generates NUT passwords) |
-| `make ans-pbs` | PVE Proxmox Backup Server (local; skipped unless pbs_datastore_device set) |
-| `make ans-pbs-standalone` | Standalone PBS on a bare metal PBS ISO machine (hosts: [pbs]) |
-| `make ans-backup` | PVE backup jobs (PBS schedules; all VMs, nightly, GFS retention) |
-| `make ans-network` | OpenWrt: UCI batch interfaces + firewall (future) |
-| `make ans-baseline` | VMs: qemu-guest-agent, node-exporter, system baseline |
+| `make ans-pbs` | Standalone PBS on a bare metal PBS ISO machine (hosts: [pbs]) |
+| `make ans-openwrt` | OpenWrt: interfaces + firewall (UCI) |
+| `make ans-vm` | Linux VMs: qemu-guest-agent, node-exporter, system baseline |
 | `make deploy-all` | End-to-end Day0→Day2 pipeline |
 
 ## Growth Path (smooth scaling)
@@ -99,8 +111,8 @@ make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baselin
 - **Physical switches**: add `ansible/roles/switch_config` (e.g. `netbox_*`/`napalm`
   or `raw ssh`), chained after `openwrt-*.yml`; VLAN plan is reserved in docs/topology.md
 - **K8s nodes**: set `role = "k8s_worker"` in the `vms` map and the host lands in
-  `[k8s_worker]` automatically; then add `pve-k8s-bootstrap.yml` + `roles/k8s_node`,
-  or orchestrate externally with Kubespray
+  `[k8s_worker]` automatically; then add `roles/k8s_node` (one more device role +
+  playbook) or orchestrate externally with Kubespray
 - **More environments**: copy `terraform/environments/homelab` → `environments/dev`,
   then `make deploy-all ENV=dev`
 - **Remote state**: providers.tf ships commented pg / S3 backends; enable them for shared use

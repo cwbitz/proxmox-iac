@@ -31,24 +31,61 @@ These conventions exist so that future additions of managed devices — especial
 bare metal machines — stay consistent. Extend this section whenever a new
 converged convention is decided.
 
-- **Playbook naming**: `<machine-prefix>-<function>.yml` — **NO numeric prefix**.
-  The prefix is the bare metal machine the playbook acts on:
-  - `pve-` → the PVE hypervisor, or VMs running on it
-  - `openwrt-` → the OpenWrt router
-  - other prefixes as new device types appear (e.g. switches, storage)
+- **One playbook per managed device** (`pve.yml`, `pbs.yml`, `openwrt.yml`,
+  `vm.yml`) — the managed host is the smallest unit. **NO numeric prefixes**
+  and no function-split playbooks: a device's full configuration (users,
+  baseline, upgrade, NUT, PBS, backup) runs in its single playbook; the
+  device role's internal slices are selected with **tags** (umbrella
+  `--tags baseline` runs the whole baseline; per-concern tags like
+  `--tags repo` / `--tags nag` / `--tags nut` target one slice). New device
+  types add one playbook + one role.
 - **site.yml** imports playbooks in execution order and is the **single source
   of execution order**; filenames are never numbered so inserting a new phase
   never requires renaming existing playbooks.
 - **Roles are organized by device** ("device-as-role"): one folder per device
   (`pve`, `pbs`, `openwrt`, `vm`), each a single role whose `tasks/main.yml`
   dispatches per-function task files via **static `import_tasks` + tags**
-  (tag inheritance). Cross-device shared logic lives in the `common` role and
-  is reused with `include_role`/`import_role`. Role variables are prefixed
-  with the device name (`pve_*`, `openwrt_*`, `vm_*`, `common_*`).
+  (tag inheritance). Cross-device shared logic lives in the **single `common`
+  role** — do NOT create per-device nested `common` roles or split `common`
+  further; device-specific shared logic already lives as task files inside
+  each device role. `common` is reused with `include_role`/`import_role`.
+  Role variables are prefixed with the device name (`pve_*`, `openwrt_*`,
+  `vm_*`, `common_*`).
+- **`common` role task files are selected with `tasks_from`**:
+  `include_role: { name: common, tasks_from: users | pbs | sshd_harden }`.
+  Nothing runs unless explicitly invoked (no implicit full-call).
+- **Standard users**: every standard-Linux managed host gets the `ansible`
+  automation user (always, key-only, NOPASSWD sudo) and, when
+  `common_admin_user` is set, an admin user (password sudo). Appliance OSes
+  (OpenWrt, TrueNAS, HAOS) do NOT get these users.
+  User-facing per-host values (`common_admin_user`, `ansible_pubkey_file`,
+  `user_pubkey_file`, `common_sshd_harden`) are consolidated in
+  `inventory/host_vars/<host>/main.yml` (operator-maintained; see the example);
+  role defaults must NOT hardcode user paths/values.
+  **Terraform-managed VMs do NOT get per-host `host_vars/<vm>/main.yml`** —
+  they are configured identically via **group vars** on their role group
+  (e.g. `group_vars/<role>/vars.yml`); only unique bare-metal hosts (PVE,
+  PBS) need a per-host `main.yml`. Every host still gets its auto-generated
+  `host_vars/<host>/vault_secrets.yml` from ensure_secrets.
+- **Reusable secrets (`common/tasks/ensure_secrets.yml`)**: parameterized
+  secret provisioning (shared `all/vault.yml` or per-host
+  `host_vars/<host>/vault_secrets.yml`); generates missing secrets with
+  openssl on the control node, never rotates existing values, and prints
+  generated secrets at run end.
+- **First-run root connection**: the first `pve.yml` run connects as `root`
+  with EITHER `ansible_password` or `ansible_ssh_private_key_file`
+  (operator's choice; the role's `preflight.yml` asserts at least one).
+  Subsequent runs use the `ansible` user. The project does NOT preset
+  `PermitRootLogin`; sshd hardening (`PasswordAuthentication no` +
+  `PermitRootLogin prohibit-password`) is applied only when the effective
+  value differs.
 - **Adding a managed device**:
   - Terraform-managed VMs: add an entry to the `vms` map in
     `terraform/environments/<env>/terraform.tfvars` (IPAM is the source of
-    truth); the inventory is re-rendered on `tf-apply`.
+    truth); the inventory is re-rendered on `tf-apply`. VMs land **only** in
+    their functional role group (`groups`/`role` in tfvars) — there is **no
+    catch-all `[vms]` group**; `[vm_baseline:children]` is the union of all VM
+    role groups so the `vm` playbook still reaches every VM.
   - Bare metal machines: add them to the static inventory **explicitly** in
     `ansible/inventory/bare_metal.yml`; never invent implicit groups or
     default hosts. If unspecified, defaults are "none".
@@ -64,25 +101,25 @@ converged convention is decided.
   stored in the encrypted vault, and printed at the end of the run so operators
   can distribute it to slaves.
 - **Secrets**: project secrets are committed as **encrypted** ansible-vault
-  files (Option A); the vault password stays OUTSIDE the repo at
+  files; the vault password stays OUTSIDE the repo at
   `~/.config/projects/homelab-iac/vault_pass`. Auto-generated secrets (e.g.
   NUT passwords) are written by the role on the controller, accumulated in a
   `generated_secrets` fact, and printed in a unified summary at the end of the
   run.
 - **PVE apt sources**: repository configuration (enterprise removal +
-  no-subscription enable) is owned by the **`pve` role's bootstrap slice**,
+  no-subscription enable) is owned by the **`pve` role's baseline slice**,
   which also provides `proxmox-backup-server` from the `pve-no-subscription`
   repo — so the `pve` role's pbs slice installs PBS without adding a separate
   PBS repository or key.
 - **PBS (backup)**: Proxmox Backup Server is deployed in two modes:
   - **`pve` role (pbs slice)** — `apt install proxmox-backup-server` on the PVE
-    host (playbook `pve-pbs.yml`, hosts `pve`).
+    host (playbook `pve.yml`, hosts `pve`).
   - **`pbs` role** — a dedicated bare metal machine from the PBS ISO (playbook
-    `pbs-standalone.yml`, hosts `pbs`, defined in `bare_metal.yml`).
+    `pbs.yml`, hosts `pbs`, defined in `bare_metal.yml`).
   - Both delegate the datastore/mount/service logic to the shared **`common`**
     role (single source of truth).
-  - PBS runs **only** when `pbs_datastore_device` is explicitly set
-    (criterion A); otherwise it skips. Default datastore path is
+  - PBS runs **only** when `pbs_datastore_device` is explicitly set; otherwise
+    it skips. Default datastore path is
     `/mnt/pbs_datastore`; mounts use `defaults,noatime,nofail`. Repositories
     should live on a dedicated internal disk or external PSSD — never on the
     system disk by default.

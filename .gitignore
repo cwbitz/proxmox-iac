@@ -35,11 +35,12 @@ id_ed25519.*
 ansible/inventory/group_vars/**/vault.yml
 ansible/inventory/host_vars/**/vault.yml
 **/*vault*.yml
-# Encrypted vault files are safe to commit for backup/audit (Option A).
+# Encrypted vault files are safe to commit for backup/audit.
 # The vault PASSWORD stays outside the repo (~/.config/projects/homelab-iac/vault_pass).
 !ansible/inventory/group_vars/openwrt/vault.yml
 !ansible/inventory/group_vars/all/vault.yml
 !ansible/inventory/group_vars/pve/vault.yml
+!ansible/inventory/host_vars/**/vault_secrets.yml
 !**/*.example
 
 # ===== Python / tooling =====

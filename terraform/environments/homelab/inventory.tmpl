@@ -8,13 +8,13 @@ ansible_python_interpreter=/usr/bin/python3
 ${h.name} ansible_host=${h.ip}
 %{ endfor ~}
 
-[vms]
-%{ for name, vm in vms ~}
-${name} ansible_host=${vm.ip}
-%{ endfor ~}
-
+# VMs belong only to their functional role groups (no catch-all [vms] group).
+# vm_baseline gathers every VM role group so the shared baseline playbook
+# (vm.yml) still reaches all Terraform-managed VMs.
 [vm_baseline:children]
-vms
+%{ for role, members in groups ~}
+${role}
+%{ endfor ~}
 
 %{ for role, members in groups ~}
 [${role}]

@@ -1,110 +1,33 @@
 ---
-# --- Secrets (auto-generated into encrypted vaults on the controller) -------
-# NUT passwords are project secrets committed as encrypted vault files. If a
-# key is missing it is generated here; newly generated values are accumulated
-# in `pve_nut_generated_secrets` and printed at the end of the run.
+# --- Secrets (shared vault, auto-generated via the common ensure_secrets) ----
 
-- name: Ensure NUT secrets exist in encrypted vaults (controller)
-  delegate_to: localhost
-  run_once: true
-  block:
-    - name: Read all vault (decrypted)
-      ansible.builtin.shell: "ansible-vault view {{ pve_nut_vault_all_file }} 2>/dev/null || true"
-      changed_when: false
-      register: pve_nut_all_vault
+- name: Ensure nut_slave_password exists in the shared vault
+  ansible.builtin.include_role:
+    name: common
+    tasks_from: ensure_secrets
+  vars:
+    common_ensure_secrets_component: nut
+    common_ensure_secrets_vault_file: "{{ pve_nut_vault_all_file }}"
+    common_ensure_secrets_list:
+      - { var: nut_slave_password, type: hex, length: 24 }
 
-    - name: Check nut_slave_password presence
-      ansible.builtin.set_fact:
-        pve_nut_slave_missing: "{{ 'nut_slave_password:' not in pve_nut_all_vault.stdout }}"
+- name: Ensure nut_admin_password exists in the pve vault
+  ansible.builtin.include_role:
+    name: common
+    tasks_from: ensure_secrets
+  vars:
+    common_ensure_secrets_component: nut
+    common_ensure_secrets_vault_file: "{{ pve_nut_vault_pve_file }}"
+    common_ensure_secrets_list:
+      - { var: nut_admin_password, type: hex, length: 24 }
 
-    - name: Generate nut_slave_password
-      ansible.builtin.set_fact:
-        pve_nut_new_slave_password: "{{ lookup('password', '/dev/null chars=ascii_letters,digits length=24') }}"
-      no_log: true
-      when: pve_nut_slave_missing
-
-    - name: Write nut_slave_password into all vault
-      ansible.builtin.shell: |
-        set -eu
-        tmp=$(mktemp)
-        if [ -s {{ pve_nut_vault_all_file }} ]; then
-          ansible-vault view {{ pve_nut_vault_all_file }} > "$tmp"
-        else
-          printf -- '---\n' > "$tmp"
-        fi
-        printf 'nut_slave_password: "%s"\n' '{{ pve_nut_new_slave_password }}' >> "$tmp"
-        ansible-vault encrypt --output {{ pve_nut_vault_all_file }} "$tmp"
-        rm -f "$tmp"
-      no_log: true
-      changed_when: true
-      when: pve_nut_slave_missing
-
-    - name: Record nut_slave_password generation
-      ansible.builtin.set_fact:
-        pve_nut_generated_secrets: >-
-          {{ (pve_nut_generated_secrets | default([])) +
-             [{'name': 'nut_slave_password', 'value': pve_nut_new_slave_password}] }}
-      when: pve_nut_slave_missing
-
-    - name: Read pve vault (decrypted)
-      ansible.builtin.shell: "ansible-vault view {{ pve_nut_vault_pve_file }} 2>/dev/null || true"
-      changed_when: false
-      register: pve_nut_pve_vault
-
-    - name: Check nut_admin_password presence
-      ansible.builtin.set_fact:
-        pve_nut_admin_missing: "{{ 'nut_admin_password:' not in pve_nut_pve_vault.stdout }}"
-
-    - name: Generate nut_admin_password
-      ansible.builtin.set_fact:
-        pve_nut_new_admin_password: "{{ lookup('password', '/dev/null chars=ascii_letters,digits length=24') }}"
-      no_log: true
-      when: pve_nut_admin_missing
-
-    - name: Write nut_admin_password into pve vault
-      ansible.builtin.shell: |
-        set -eu
-        tmp=$(mktemp)
-        if [ -s {{ pve_nut_vault_pve_file }} ]; then
-          ansible-vault view {{ pve_nut_vault_pve_file }} > "$tmp"
-        else
-          printf -- '---\n' > "$tmp"
-        fi
-        printf 'nut_admin_password: "%s"\n' '{{ pve_nut_new_admin_password }}' >> "$tmp"
-        ansible-vault encrypt --output {{ pve_nut_vault_pve_file }} "$tmp"
-        rm -f "$tmp"
-      no_log: true
-      changed_when: true
-      when: pve_nut_admin_missing
-
-    - name: Record nut_admin_password generation
-      ansible.builtin.set_fact:
-        pve_nut_generated_secrets: >-
-          {{ (pve_nut_generated_secrets | default([])) +
-             [{'name': 'nut_admin_password', 'value': pve_nut_new_admin_password}] }}
-      when: pve_nut_admin_missing
-
-- name: Load NUT secrets from encrypted vaults
-  ansible.builtin.include_vars:
-    file: "{{ pve_nut_vault_all_file }}"
-  no_log: true
-
-- name: Load NUT admin secret from pve vault
-  ansible.builtin.include_vars:
-    file: "{{ pve_nut_vault_pve_file }}"
-  no_log: true
-
-- name: Print auto-generated secrets
+- name: Remind distributing nut_slave_password to self-managed slaves
   delegate_to: localhost
   run_once: true
   ansible.builtin.debug:
-    msg: |
-      Auto-generated secrets (stored in encrypted vault, committed in repo):
-      {% for s in pve_nut_generated_secrets | default([]) %}- {{ s.name }} = {{ s.value }}
-      {% endfor %}Vault password file: ~/.config/projects/homelab-iac/vault_pass
+    msg: >-
       Distribute nut_slave_password to every self-managed NUT slave (HAOS,
       TrueNAS, RPi) so they can authenticate to this master's 'slave' account.
-  when: pve_nut_generated_secrets | default([]) | length > 0
 
 # --- Software ----------------------------------------------------------------
 
@@ -147,17 +70,20 @@
   when: not pve_nut_ups_found
 
 - name: Validate the detected NUT driver binary exists
-  ansible.builtin.stat:
-    path: "/lib/nut/{{ pve_nut_driver }}"
+  ansible.builtin.shell: >-
+    test -e /lib/nut/{{ pve_nut_driver }} || test -e /usr/lib/nut/{{ pve_nut_driver }}
+  changed_when: false
+  failed_when: false
   register: pve_nut_driver_bin
   when: pve_nut_ups_found
 
 - name: Fail on unknown NUT driver
   ansible.builtin.assert:
-    that: pve_nut_driver_bin.stat.exists
+    that: pve_nut_driver_bin.rc == 0
     fail_msg: >-
-      Driver '{{ pve_nut_driver }}' was not found in /lib/nut. The driver is
-      bundled with the nut-server package; install it or override pve_nut_driver.
+      Driver '{{ pve_nut_driver }}' was not found in /lib/nut or /usr/lib/nut.
+      The driver is bundled with the nut-server package; install it or override
+      pve_nut_driver.
   when: pve_nut_ups_found
 
 # --- UPS configuration (only when a supported UPS is present) ----------------
@@ -165,13 +91,19 @@
 - name: Configure NUT master
   when: pve_nut_ups_found
   block:
+    - name: Assert a valid UPS identifier
+      ansible.builtin.assert:
+        that:
+          - pve_nut_ups_name is match('^[a-zA-Z0-9_-]+$')
+        fail_msg: "pve_nut_ups_name must match ^[a-zA-Z0-9_-]+$."
+
     - name: Template nut.conf
       ansible.builtin.template:
         src: nut.conf.j2
         dest: /etc/nut/nut.conf
         mode: "0640"
         owner: root
-        group: "{{ pve_nut_config_group }}"
+        group: "{{ pve_nut_config_group | default('nut') }}"
       notify: Restart nut-server
 
     - name: Template ups.conf
@@ -180,7 +112,7 @@
         dest: /etc/nut/ups.conf
         mode: "0640"
         owner: root
-        group: "{{ pve_nut_config_group }}"
+        group: "{{ pve_nut_config_group | default('nut') }}"
       notify: Restart nut-server
 
     - name: Template upsd.conf
@@ -189,7 +121,7 @@
         dest: /etc/nut/upsd.conf
         mode: "0640"
         owner: root
-        group: "{{ pve_nut_config_group }}"
+        group: "{{ pve_nut_config_group | default('nut') }}"
       notify: Restart nut-server
 
     - name: Template upsd.users
@@ -198,7 +130,7 @@
         dest: /etc/nut/upsd.users
         mode: "0640"
         owner: root
-        group: "{{ pve_nut_config_group }}"
+        group: "{{ pve_nut_config_group | default('nut') }}"
       notify: Restart nut-server
 
     - name: Template upsmon.conf
@@ -207,7 +139,7 @@
         dest: /etc/nut/upsmon.conf
         mode: "0640"
         owner: root
-        group: "{{ pve_nut_config_group }}"
+        group: "{{ pve_nut_config_group | default('nut') }}"
       notify: Restart nut-client
 
     - name: Enable and start NUT services
@@ -219,10 +151,16 @@
         - nut-server
         - nut-client
 
+    - name: Flush handlers so NUT picks up the new configuration
+      ansible.builtin.meta: flush_handlers
+
     - name: Verify UPS status via upsc
       ansible.builtin.command: "upsc {{ pve_nut_ups_name }}@127.0.0.1 ups.status"
       changed_when: false
       register: pve_nut_upsc_status
+      retries: 5
+      delay: 2
+      until: pve_nut_upsc_status.rc == 0
 
     - name: Report UPS status
       ansible.builtin.debug:

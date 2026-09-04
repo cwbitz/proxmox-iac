@@ -13,15 +13,50 @@ cp terraform/environments/homelab/terraform.tfvars.example \
 # 3) Create a PVE API Token: Datacenter -> Permissions -> API Tokens
 #    (privileges: PVEVMAdmin + Datastore.Allocate)
 
-# 4) One-shot delivery
-make deploy-all     # = tf-apply -> ans-bootstrap -> ans-baseline
+# 4) First bootstrap on a fresh PVE host: connect as root with EITHER the root
+#    password or a root SSH key (preflight requires one of the two).
+make ans-pve -e ansible_user=root -e ansible_password='<root-password>'
+# or: make ans-pve -e ansible_user=root -e ansible_ssh_private_key_file=~/.ssh/id_ed25519
+
+# 5) Subsequent runs use the 'ansible' user (key-only, created in step 4)
+make deploy-all     # = tf-apply -> ans-site (PVE, PBS, OpenWrt, VMs)
 ```
+
+> Root login policy on the target is the OPERATOR's responsibility: the project
+> does not preset `PermitRootLogin`. PVE ships `PermitRootLogin yes` (root
+> password works); stock Debian/Ubuntu default to `prohibit-password` (root key
+> only, Ubuntu also locks root). The bootstrap hardens sshd to
+> `PasswordAuthentication no` + `PermitRootLogin prohibit-password` only when
+> the effective value already differs.
+
+## Per-Host Configuration
+
+Each managed host keeps its user-facing variables in ONE file:
+
+- `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
+  operator maintains: `common_admin_user`, `ansible_pubkey_file`,
+  `user_pubkey_file`, `common_sshd_harden` (copy the committed `example/`
+  template). Reuse the same pubkey values on every host when sharing one key.
+- `ansible/inventory/host_vars/<host>/vault_secrets.yml` — encrypted per-host
+  secrets (`user_password`, `ansible_password` auto-generated; an operator-set
+  `root_password` only when using password-first-login).
+
+**Only unique bare-metal hosts (PVE, PBS) need a `host_vars/<host>/main.yml`.**
+Terraform-managed VMs are configured identically via **group vars** on their
+role group (`inventory/group_vars/<role>/vars.yml`) — no per-VM `main.yml`.
+Every host still gets its auto-generated `host_vars/<host>/vault_secrets.yml`
+from `ensure_secrets` (no operator action needed).
+
+Create `host_vars/<host>/main.yml` for a host BEFORE its first bootstrap so the
+standard users can be provisioned with the right keys. Values repeat shared
+settings per host (there is no per-host merge from group_vars/all for these).
 
 ## Add a New VM
 
 1. Register IP / VMID in `docs/ipam.md`
-2. Add an entry to the `vms` map in `terraform.tfvars` (role selects the Ansible group)
-3. `make tf-apply && make ans-baseline`
+2. Add an entry to the `vms` map in `terraform.tfvars` (`role` selects the
+   Ansible role group; there is NO catch-all `[vms]` group)
+3. `make tf-apply && make ans-vm`
 
 ## Resize an Existing VM (vertical scaling)
 
@@ -32,10 +67,20 @@ Edit `cores` / `memory_mb` / `disk_size_gb`, then preview with `make tf-plan`:
 
 ## Run a Subset of Ansible
 
+One playbook per managed device; device roles internally select slices with
+tags (`--tags ...`):
+
 ```bash
-make ans-baseline                              # full baseline
+make ans-pve                 # full PVE host (all slices)
+make ans-vm                  # all Linux VMs (vm_baseline = union of VM role groups)
+make ans-openwrt             # OpenWrt router
+make ans-pbs                 # bare-metal PBS machine
 ansible-playbook -i ansible/inventory/hosts.ini \
-  ansible/playbooks/pve-vm-baseline.yml --limit k8s-w-01 -t baseline
+  ansible/playbooks/vm.yml --limit k8s-w-01
+ansible-playbook -i ansible/inventory/hosts.ini \
+  ansible/playbooks/pve.yml --tags nut   # just the NUT slice
+ansible-playbook -i ansible/inventory/hosts.ini \
+  ansible/playbooks/pve.yml --tags repo  # baseline: just the apt repos
 ```
 
 ## OpenWrt Vault (ansible-vault)
@@ -71,21 +116,21 @@ Safety notes:
 
 Proxmox minor-version upgrades are performed with `apt dist-upgrade` (never
 plain `apt upgrade`), followed by a reboot when a new kernel was installed.
-This repo provides a dedicated playbook for it:
+This is part of the pve playbook (upgrade slice):
 
-- Playbook: `ansible/playbooks/pve-upgrade.yml` (hosts: `pve`)
-- Role: `ansible/roles/pve` (upgrade slice)
+- Playbook: `ansible/playbooks/pve.yml` (hosts: `pve`)
+- Role: `ansible/roles/pve` (upgrade slice, guarded)
 
 Recommended timing — **fresh install, before creating any VM**:
 
 ```bash
-# 1) right after PVE installation: bootstrap repos, then upgrade everything
-make ans-site          # 00 -> 01 -> 02 (NUT) -> 03 (PBS) -> 04 -> 05
+# 1) right after PVE installation: full pve playbook (bootstrap, then upgrade)
+make ans-pve          # baseline -> upgrade -> NUT -> PBS -> backup jobs
 ```
 
-The upgrade step is gated by a **fresh-install guard** (default on in
-`site.yml`): if the node has any RUNNING guests it is skipped, so running
-`ans-site` on a node that already hosts VMs is safe.
+The upgrade step is gated by a **fresh-install guard** (default on): if the
+node has any RUNNING guests it is skipped, so running `make ans-pve` on a node
+that already hosts VMs is safe.
 
 On-demand upgrade of existing (production) nodes:
 
@@ -93,7 +138,7 @@ On-demand upgrade of existing (production) nodes:
 make ans-upgrade                 # FORCED; prints a risk warning first
 # or target a single node to limit blast radius:
 ansible-playbook -i ansible/inventory/hosts.ini \
-  ansible/playbooks/pve-upgrade.yml --limit pve-02 -e pve_upgrade_require_fresh_install=false
+  ansible/playbooks/pve.yml --limit pve-02 -e pve_upgrade_require_fresh_install=false
 ```
 
 > **Risk**: rebooting a node with running VMs interrupts those VMs. `make
@@ -113,8 +158,8 @@ Behavior:
 
 ## NUT (UPS power) — master only
 
-Playbook: `ansible/playbooks/pve-nut-master.yml` (hosts: `pve`).
-Role: `ansible/roles/pve` (nut slice).
+Playbook: `ansible/playbooks/pve.yml` (hosts: `pve`).
+Role: `ansible/roles/pve` (nut slice; `--tags nut` for a solo run).
 
 - The **PVE host is the only NUT master** (netserver) for the single UPS
   (e.g. APC Back-UPS via `usbhid-ups`).
@@ -146,14 +191,14 @@ datastore/mount/service logic and the dedicated backup user (single source of
 truth). Both modes can run **simultaneously** (different host groups) so
 different backup jobs can target different repositories.
 
-**Mode 1 — local on the PVE host** (`make ans-pbs`)
+**Mode 1 — local on the PVE host** (part of `make ans-pve`)
 
-- Playbook: `ansible/playbooks/pve-pbs.yml` (hosts: `pve`).
+- Playbook: `ansible/playbooks/pve.yml` (hosts: `pve`).
 - Role: `ansible/roles/pve` (pbs slice: `apt install proxmox-backup-server` —
-  the PVE apt sources are owned by the same role's bootstrap slice, which also
+  the PVE apt sources are owned by the same role's baseline slice, which also
   supplies the package from the `pve-no-subscription` repo; datastore logic
   lives in the `common` role).
-- **Criterion A**: the role runs **only** when `pbs_datastore_device` is
+- The role runs **only** when `pbs_datastore_device` is
   explicitly set (e.g. `UUID=...` of a dedicated disk or PSSD); otherwise it
   skips. Datastore path defaults to `/mnt/pbs_datastore` and is mounted with
   `defaults,noatime,nofail`.
@@ -164,15 +209,15 @@ different backup jobs can target different repositories.
 - Sizing: PBS deduplicates at block level, so the repository needs roughly
   `1.5-2x` the **total used** VM data; run `verify` + `gc` periodically.
 
-**Mode 2 — standalone bare metal PBS machine** (`make ans-pbs-standalone`)
+**Mode 2 — standalone bare metal PBS machine** (`make ans-pbs`)
 
-- Playbook: `ansible/playbooks/pbs-standalone.yml` (hosts: `pbs`).
+- Playbook: `ansible/playbooks/pbs.yml` (hosts: `pbs`).
 - Role: `ansible/roles/pbs` (thin wrapper over `common`).
 - Target machine: a dedicated bare metal box installed from the **PBS ISO**
   (server pre-installed; no package/repo setup needed here).
 - Register the machine in `ansible/inventory/bare_metal.yml` under `[pbs]`
   and configure `group_vars/pbs/vars.yml` (datastore device/path). Same
-  criterion A and mount options as Mode 1.
+  the same "device explicitly set" gate and mount options as Mode 1.
 
 **After the PBS side is ready** (`common` creates the datastore and the
 dedicated `pbs-backup@pbs` user with a `DatastoreBackup` ACL on it):
@@ -185,7 +230,7 @@ dedicated `pbs-backup@pbs` user with a `DatastoreBackup` ACL on it):
    `fingerprint` is shown in each PBS dashboard
    (`https://<pbs-host>:8007` → Server Fingerprint). Then `make tf-apply`.
    Multiple entries → multiple PVE storage ids → backup jobs can target each.
-2. **Create backup jobs** (`make ans-backup`): `pbs_backup_jobs` in
+2. **Create backup jobs** (part of `make ans-pve`): `pbs_backup_jobs` in
    `group_vars/pve/vars.yml` (one entry per storage). Defaults: **all VMs**,
    nightly `0 2 * * *`, snapshot mode, zstd, **GFS retention** (`keep_daily=7`,
    `keep_weekly=4`, `keep_monthly=3`); overridable per job.
@@ -224,4 +269,4 @@ keyed_groups:
 | SSH refused right after VM creation | Check Cloud-Init ran (PVE: Cloud-Init status) and key format |
 | Ansible can't find a host | Confirm `tf-apply` regenerated `ansible/inventory/hosts.ini` |
 | No qemu-agent data in PVE | Guest agent enabled in VM options (module sets it); service must be started inside the VM |
-| Subscription popup reappears | Re-run `make ans-bootstrap` after a PVE upgrade (replace keeps a backup) |
+| Subscription popup reappears | Re-run `make ans-pve` (or `--tags nag`) after a PVE upgrade (replace keeps a backup) |

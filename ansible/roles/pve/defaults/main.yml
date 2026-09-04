@@ -1,30 +1,29 @@
 ---
 # PVE host role: device-as-role for the PVE hypervisor.
 # Task files are dispatched from tasks/main.yml by tags:
-#   bootstrap / upgrade / nut / pbs
+#   baseline / upgrade / nut / pbs / backup
 
-# Slice selector: bootstrap | upgrade | nut | pbs | all
-pve_slice: all
-
-# --- bootstrap -------------------------------------------------------------
-pve_bootstrap_enterprise_repo_remove: true
-pve_bootstrap_no_subscription_repo: true
-pve_bootstrap_remove_subscription_nag: true
-pve_bootstrap_install_monitoring: true
+# --- baseline -------------------------------------------------------------
+# APT repo scheme (https avoids metadata sniffing on the wire).
+pve_repo_scheme: https
+pve_enterprise_repo_remove: true
+pve_no_subscription_repo: true
+pve_remove_subscription_nag: true
+pve_install_monitoring: true
 
 # Subscription popup removal is version-proof: the nag JS file location has
 # changed across PVE history (pvemanagerlib.js -> proxmoxlib.js, and it may
 # move again), so the file is LOCATED by a content fingerprint at runtime
 # instead of relying on a hardcoded path.
-pve_bootstrap_nag_scan_dir: "/usr/share/"
-pve_bootstrap_nag_fingerprint: "checked_command:\\s*function\\s*(orig_cmd)"
+pve_nag_scan_dir: "/usr/share/"
+pve_nag_fingerprint: "checked_command:\\s*function\\s*(orig_cmd)"
 
 # Per-release repository profile:
 #   enterprise: host of the enterprise repo (removal patterns)
 #   download:   host of the no-subscription repo
 #   path:       URI path (debian for PVE <= 4, debian/pve for PVE >= 5)
 # Archived releases (PVE <= 6) use archive.proxmox.com per upstream docs.
-pve_bootstrap_repo_profiles:
+pve_repo_profiles:
   wheezy:
     enterprise: archive.proxmox.com
     download: archive.proxmox.com
@@ -54,7 +53,7 @@ pve_bootstrap_repo_profiles:
     download: download.proxmox.com
     path: debian/pve
 
-pve_bootstrap_extra_packages:
+pve_extra_packages:
   - curl
   - git
   - htop
@@ -63,6 +62,14 @@ pve_bootstrap_extra_packages:
   - rsync
   - tmux
   - vim
+
+# Node exporter binds to the node's primary IP (scrapeable on the LAN) instead
+# of 0.0.0.0, avoiding unrestricted exposure of host metrics.
+pve_node_exporter_listen: "{{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
+pve_node_exporter_args: >-
+  --web.listen-address={{ pve_node_exporter_listen }}:9100
+  --collector.systemd
+  --collector.textfile.directory=/var/lib/prometheus/node-exporter
 
 # --- upgrade ---------------------------------------------------------------
 pve_upgrade_dist_upgrade: true
@@ -79,8 +86,11 @@ pve_nut_ups_port: auto
 pve_nut_desc: "HomeLab Central UPS"
 pve_nut_driver: "" # empty => auto-detected via nut-scanner (e.g. usbhid-ups)
 pve_nut_battery_charge_low: 30
+# NUT netserver listens on loopback (for the local upsmon primary monitor)
+# AND the node's primary IP (for LAN slaves over TCP 3493).
 pve_nut_listen_ips:
   - 127.0.0.1
+  - "{{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
 
 # Paths of the encrypted vault files on the controller.
 pve_nut_vault_all_file: "{{ playbook_dir }}/../inventory/group_vars/all/vault.yml"
@@ -90,7 +100,7 @@ pve_nut_config_group: nut
 # --- PBS local (shared logic in the `common` role) ---------------------------
 # NOTE: pbs_datastore_* / pbs_backup_* variables use the project-level
 # namespace (user convention), hence the var-naming noqa.
-pbs_datastore_device: "" # noqa: var-naming[no-role-prefix] criterion A: PBS runs only when this is explicitly set
+pbs_datastore_device: "" # noqa: var-naming[no-role-prefix] PBS runs only when this is explicitly set
 pbs_datastore_path: /mnt/pbs_datastore # noqa: var-naming[no-role-prefix]
 pbs_datastore_name: local # noqa: var-naming[no-role-prefix]
 pbs_datastore_fs: ext4 # noqa: var-naming[no-role-prefix]

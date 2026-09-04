@@ -9,3 +9,7 @@ apt_mirror_country: cn
 ntp_servers:
   - ntp.aliyun.com
   - time1.cloud.tencent.com
+
+# NOTE: user-facing per-host variables (common_admin_user, ansible_pubkey_file,
+# user_pubkey_file, common_sshd_harden) are consolidated in
+# inventory/host_vars/<host>/main.yml (see the example there).

@@ -1,0 +1,38 @@
+---
+# Subscription nag: version-proof, locate by content fingerprint then patch.
+# The nag check string differs across versions:
+#   PVE <= 8.0 : res.data.status.toLowerCase() !== 'active'
+#   PVE >= 8.1 : data.status !== 'Active'   (also used by PVE 9.x)
+# In the real files these expressions are often wrapped across lines
+# (e.g. "res\n    .data.status..."), so the regexps use \s* to bridge
+# line breaks. replace() is a no-op when the pattern is absent, so running
+# both keeps the role version-proof regardless of which pattern is present.
+
+- name: Locate Proxmox subscription-check script(s) by content fingerprint
+  ansible.builtin.command: >-
+    grep -rls --include="*.js" --
+    "{{ pve_nag_fingerprint }}" "{{ pve_nag_scan_dir }}"
+  register: pve_nag_files
+  changed_when: false
+  failed_when: pve_nag_files.rc > 1
+  when: pve_remove_subscription_nag
+
+- name: Patch subscription popup check (older pattern)
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: "res\\s*\\.data\\.status\\.toLowerCase\\(\\) !== 'active'"
+    replace: "false"
+    backup: true
+  loop: "{{ pve_nag_files.stdout_lines | default([]) }}"
+  when: pve_remove_subscription_nag
+  notify: Restart pveproxy
+
+- name: Patch subscription popup check (PVE >= 8.1 pattern)
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: "data\\s*\\.status !== 'Active'"
+    replace: "false"
+    backup: true
+  loop: "{{ pve_nag_files.stdout_lines | default([]) }}"
+  when: pve_remove_subscription_nag
+  notify: Restart pveproxy

@@ -1,8 +1,9 @@
 ---
-# Cross-device shared role: PBS datastore/mount/service logic, used by the pve
-# and pbs device roles. NOTE: pbs_datastore_* variables use the project-level
-# namespace (user convention), hence the var-naming noqa.
-pbs_datastore_device: "" # noqa: var-naming[no-role-prefix] criterion A: PBS runs only when this is explicitly set
+# Cross-device shared role: standard users, sshd hardening, PBS datastore,
+# and the reusable secret-provisioning helper (ensure_secrets).
+# NOTE: pbs_datastore_* variables use the project-level namespace (user
+# convention), hence the var-naming noqa.
+pbs_datastore_device: "" # noqa: var-naming[no-role-prefix] PBS runs only when this is explicitly set
 pbs_datastore_path: /mnt/pbs_datastore # noqa: var-naming[no-role-prefix]
 pbs_datastore_name: local # noqa: var-naming[no-role-prefix]
 pbs_datastore_fs: ext4 # noqa: var-naming[no-role-prefix]
@@ -13,3 +14,20 @@ pbs_datastore_mount_opts: defaults,noatime,nofail # noqa: var-naming[no-role-pre
 common_vault_all_file: "{{ playbook_dir }}/../inventory/group_vars/all/vault.yml"
 common_pbs_backup_user: pbs-backup@pbs
 common_pbs_backup_role: DatastoreBackup
+
+# --- Standard users ----------------------------------------------------------
+# The 'ansible' automation user is ALWAYS created (this project connects as it
+# over SSH, key-only). The admin user is created only when common_admin_user is
+# set (a personal daily-maintenance account with password sudo).
+# User-facing values (common_admin_user, ansible_pubkey_file, user_pubkey_file,
+# common_sshd_harden) are consolidated per host in
+# inventory/host_vars/<host>/main.yml -- see the example there.
+common_admin_user: ""
+common_admin_groups: "sudo"
+# Public key FILES on the CONTROL node (placeholder; must be set per host in
+# host_vars/<host>/main.yml). Private keys stay with the operator.
+ansible_pubkey_file: "" # noqa: var-naming[no-role-prefix]
+user_pubkey_file: "" # noqa: var-naming[no-role-prefix]
+
+# --- sshd hardening (applied only when the effective value differs) ---------
+common_sshd_harden: true

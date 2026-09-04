@@ -1,5 +1,5 @@
 ---
-- name: "Linux VM baseline (PVE)"
+- name: "Linux VM baseline (hosts: [vm_baseline] = all VM role groups)"
   hosts: vm_baseline
   gather_facts: true
   become: true

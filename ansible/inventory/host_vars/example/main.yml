@@ -1,0 +1,32 @@
+---
+# ==============================================================================
+# Per-host configuration (inventory/host_vars/<host>/main.yml)
+# ==============================================================================
+# THE single per-host variable file the user maintains. Copy this file to
+# host_vars/<managed-host>/main.yml for every managed host (PVE hosts, VMs,
+# PBS machines). Secrets stay in the encrypted vault_secrets.yml next to this
+# file (auto-generated user_password / ansible_password). Role-internal and
+# SSH key-resolution internals are NOT maintained here.
+
+# --- Standard users ----------------------------------------------------------
+# The 'ansible' automation user is always created (key-only, NOPASSWD sudo).
+# Set an admin user for personal daily maintenance (password sudo);
+# leave empty to skip the admin user.
+common_admin_user: "admin"
+# Public key FILES on the control node (private keys stay with the operator).
+# ansible_pubkey_file is the automation key (the same cloud-init CI key that
+# Terraform injects as ci_ssh_public_key); user_pubkey_file is the operator's
+# personal key. Reuse the same values on every host if you reuse one key.
+ansible_pubkey_file: "/home/ubuntu/.ssh/id_ed25519_homelab_ci.pub"
+user_pubkey_file: "/home/ubuntu/.ssh/id_ed25519_homelab.pub"
+
+# --- sshd hardening ----------------------------------------------------------
+# Disable password authentication and restrict root to key-only login, but
+# only when the target's effective value differs. The project does NOT preset
+# PermitRootLogin on first connection; root login policy is the operator's
+# responsibility. Set false to skip hardening entirely.
+common_sshd_harden: true
+
+# --- Time & locale ----------------------------------------------------------
+# Global defaults (timezone / apt_mirror_country / ntp_servers) live in
+# group_vars/all/vars.yml; override any of them here per host if needed.

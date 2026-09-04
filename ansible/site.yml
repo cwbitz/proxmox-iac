@@ -1,32 +1,18 @@
 ---
 # Aggregator: run with `make ans-site` or `ansible-playbook site.yml`
-# Each phase is independently runnable and idempotent.
-# site.yml is the SINGLE source of execution order (playbooks are not
-# numerically prefixed):
-#   bootstrap (repos + baseline) -> upgrade (guarded, fresh install only)
-#   -> NUT master -> PBS (local/standalone) -> backup jobs -> network
-#   -> VM baseline
+# Each playbook targets ONE device type (managed host = smallest unit) and is
+# independently runnable and idempotent. site.yml is the SINGLE source of
+# execution order (playbooks are not numerically prefixed):
+#   PVE host -> bare-metal PBS -> OpenWrt -> Linux VMs
 
-- name: "Phase 1 - PVE hypervisor bootstrap (repos + baseline)"
-  import_playbook: playbooks/pve-bootstrap.yml
+- name: "PVE hypervisor (users, bootstrap, upgrade, NUT, PBS, backup)"
+  import_playbook: playbooks/pve.yml
 
-- name: "Phase 2 - PVE online upgrade (fresh-install guarded)"
-  import_playbook: playbooks/pve-upgrade.yml
+- name: "Proxmox Backup Server (bare metal)"
+  import_playbook: playbooks/pbs.yml
 
-- name: "Phase 3 - PVE NUT master (UPS server)"
-  import_playbook: playbooks/pve-nut-master.yml
+- name: "OpenWrt router"
+  import_playbook: playbooks/openwrt.yml
 
-- name: "Phase 4 - PVE Proxmox Backup Server (local)"
-  import_playbook: playbooks/pve-pbs.yml
-
-- name: "Phase 5 - Standalone Proxmox Backup Server (bare metal)"
-  import_playbook: playbooks/pbs-standalone.yml
-
-- name: "Phase 6 - PVE backup jobs (PBS schedules)"
-  import_playbook: playbooks/pve-backup.yml
-
-- name: "Phase 7 - Network devices (OpenWrt / switches)"
-  import_playbook: playbooks/openwrt-network.yml
-
-- name: "Phase 8 - Linux VM baseline (PVE)"
-  import_playbook: playbooks/pve-vm-baseline.yml
+- name: "Linux VM baseline"
+  import_playbook: playbooks/vm.yml

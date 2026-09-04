@@ -1,0 +1,29 @@
+---
+- name: Install prometheus-node-exporter
+  ansible.builtin.apt:
+    name: prometheus-node-exporter
+    state: present
+  when: pve_install_monitoring
+
+- name: Create node-exporter textfile directory
+  ansible.builtin.file:
+    path: /var/lib/prometheus/node-exporter
+    state: directory
+    mode: "0755"
+  when: pve_install_monitoring
+
+- name: Configure node exporter
+  ansible.builtin.copy:
+    content: |
+      ARGS="{{ pve_node_exporter_args }}"
+    dest: /etc/default/prometheus-node-exporter
+    mode: "0644"
+  when: pve_install_monitoring
+  notify: Restart node exporter
+
+- name: Ensure node exporter is running
+  ansible.builtin.systemd_service:
+    name: prometheus-node-exporter
+    state: started
+    enabled: true
+  when: pve_install_monitoring

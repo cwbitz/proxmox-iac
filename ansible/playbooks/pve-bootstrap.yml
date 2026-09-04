@@ -1,9 +1,0 @@
----
-- name: "PVE hypervisor bootstrap (repos + baseline)"
-  hosts: pve
-  gather_facts: true
-  become: true
-  roles:
-    - role: pve
-      vars:
-        pve_slice: bootstrap

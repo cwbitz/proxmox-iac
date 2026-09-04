@@ -1,0 +1,9 @@
+---
+# PVE hypervisor: full pve role (users, baseline, upgrade, NUT, PBS, backup).
+# A subset can be selected with `--tags` (e.g. `--tags nut`).
+- name: "PVE hypervisor (users + baseline + upgrade + NUT + PBS + backup)"
+  hosts: pve
+  gather_facts: true
+  become: true
+  roles:
+    - role: pve

@@ -9,3 +9,4 @@
 - name: Configure PBS datastore and services (shared common role)
   ansible.builtin.include_role:
     name: common
+    tasks_from: pbs
