@@ -9,10 +9,10 @@ pbs_datastore_name: local # noqa: var-naming[no-role-prefix]
 pbs_datastore_fs: ext4 # noqa: var-naming[no-role-prefix]
 pbs_datastore_mount_opts: defaults,noatime,nofail # noqa: var-naming[no-role-prefix]
 
-# Dedicated least-privilege PBS user for PVE-side storage registration
-# (mirror pbs_backup_password into terraform.tfvars -> pbs_storage_entries).
+# Dedicated least-privilege PBS user used for PVE-side storage registration
+# (pbs_backup_password is auto-generated into all/vault.yml).
 common_vault_all_file: "{{ playbook_dir }}/../inventory/group_vars/all/vault.yml"
-common_pbs_backup_user: pbs-backup@pbs
+common_pbs_backup_user: backup@pbs
 common_pbs_backup_role: DatastoreBackup
 
 # --- Standard users ----------------------------------------------------------

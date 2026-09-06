@@ -19,8 +19,9 @@ export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
 
 .PHONY: help tf-init tf-fmt tf-plan tf-apply tf-destroy \
-        ans-deps ans-lint ans-pve ans-upgrade ans-pbs ans-openwrt ans-vm \
-        ans-site ans-vault-init ans-vault-create ans-vault-edit ans-vault-view \
+        ans-deps ans-lint pve-day0 vm-fleet ans-pve ans-upgrade ans-pbs \
+        ans-openwrt ans-vm ans-backup-prune ans-site \
+        ans-vault-init ans-vault-create ans-vault-edit ans-vault-view \
         deploy-all clean
 
 help: ## Show available targets
@@ -44,6 +45,28 @@ tf-apply: tf-init ## Apply; renders ansible/inventory/hosts.ini
 tf-destroy: tf-init ## Destroy all resources of the environment
 	$(TF) -chdir=$(TF_DIR) destroy $(TFVARS)
 
+# ------------------------------------------------------------ Automation paths ----
+# Named end-to-end paths (see docs/runbooks.md -> Automation Paths):
+#   A. PVE host day-0   : pve-day0
+#   B. VM lifecycle     : vm-fleet (create + init + per-VM backup) + ans-backup-prune
+#   C. Operational      : ans-upgrade / ans-pbs / ans-openwrt
+#   D. Full converge    : deploy-all (PVE must already be day-0'd)
+
+pve-day0: ## Path A: PVE host day-0 (baseline, upgrade, NUT, PBS-local + storage)
+	@echo ""
+	@echo "!! First run connects as root: ansible_user=root with EITHER"
+	@echo "!!   -e ansible_password='<root-password>'   or"
+	@echo "!!   -e ansible_ssh_private_key_file=~/.ssh/id_ed25519"
+	@echo "!! Subsequent runs use the 'ansible' user (created here)."
+	@echo ""
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml
+
+vm-fleet: tf-apply ans-vm ## Path B: create VMs (Terraform) -> init each VM + per-VM backup job (Ansible)
+	@echo "vm-fleet done; optionally reconcile backup jobs: make ans-backup-prune"
+
+ans-backup-prune: ## Reconcile PVE backup jobs against the VM fleet (remove orphans)
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml --tags backup
+
 # -------------------------------------------------------------- Ansible ----
 
 ans-deps: ## Install collections from ansible/requirements.yml
@@ -60,7 +83,7 @@ ans-lint: ans-deps ## Syntax check + ansible-lint
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
 
-ans-pve: ## PVE host (users, bootstrap, upgrade, NUT, PBS, backup)
+ans-pve: ## PVE host (users, baseline, upgrade, NUT, PBS-local + storage)
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml
 
 ans-upgrade: ## PVE online dist-upgrade (forced; reboots interrupt running VMs)

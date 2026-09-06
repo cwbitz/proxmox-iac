@@ -72,6 +72,7 @@ variable "vms" {
     role              = string # -> Ansible inventory group
     ip_cidr           = string # static IPv4 with prefix, e.g. "10.10.10.21/24"
     gateway           = string
+    hypervisor        = optional(string, "pve") # extension point for future hypervisors
     cores             = optional(number, 2)
     memory_mb         = optional(number, 2048)
     disk_datastore_id = string
@@ -81,22 +82,14 @@ variable "vms" {
     tags              = optional(list(string), [])
     on_boot           = optional(bool, true)
     startup_order     = optional(number, 0)
+    # Optional per-VM backup policy (rendered as inventory host vars so the
+    # vm role creates one PVE backup job per VM). Omit => no backup job.
+    backup = optional(object({
+      storage      = string
+      schedule     = optional(string, "0 2 * * *")
+      keep_daily   = optional(number, 7)
+      keep_weekly  = optional(number, 4)
+      keep_monthly = optional(number, 3)
+    }), null)
   }))
-}
-
-# --- PBS storage registration (PVE side, declarative) ------------------------
-# Registers each Proxmox Backup Server repository as a PVE storage
-# (Datacenter -> Storage -> Add -> Proxmox Backup Server). Multiple entries
-# allow assigning different backup jobs to different repositories.
-variable "pbs_storage_entries" {
-  description = "PBS repositories to register as PVE storage (password must match the ansible-vault pbs_backup_password; fingerprint from each PBS dashboard)"
-  type = list(object({
-    id          = string
-    server      = string
-    datastore   = string
-    username    = string
-    password    = string
-    fingerprint = string
-  }))
-  default = []
 }

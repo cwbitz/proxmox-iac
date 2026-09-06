@@ -5,7 +5,7 @@
 # execution order (playbooks are not numerically prefixed):
 #   PVE host -> bare-metal PBS -> OpenWrt -> Linux VMs
 
-- name: "PVE hypervisor (users, bootstrap, upgrade, NUT, PBS, backup)"
+- name: "PVE hypervisor (users + baseline + upgrade + NUT + PBS + backup-prune)"
   import_playbook: playbooks/pve.yml
 
 - name: "Proxmox Backup Server (bare metal)"

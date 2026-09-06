@@ -83,6 +83,42 @@ ansible-playbook -i ansible/inventory/hosts.ini \
   ansible/playbooks/pve.yml --tags repo  # baseline: just the apt repos
 ```
 
+## Automation Paths
+
+Named end-to-end flows (one Make target each). PVE-host and VM lifecycles are
+decoupled: the PVE host phase never deals with VMs, and each VM carries its own
+creation → initialization → backup job chain.
+
+**Path A — PVE host day-0** (bare metal, BEFORE creating VMs)
+```bash
+make pve-day0    # ans-pve: baseline/users, guarded upgrade, NUT, PBS-local
+                 #           + PBS storage registration (Ansible, same run)
+```
+- First run connects as root (`-e ansible_user=root -e ansible_password=...`
+  or a root SSH key); subsequent runs use the `ansible` user.
+
+**Path B — VM lifecycle** (per VM, atomic)
+```bash
+make vm-fleet    # tf-apply (create VMs + register storage + render inventory
+                 #          incl. hypervisor/vm_id/backup_* host vars)
+                 # ans-vm    (per-VM init + per-VM PVE backup job)
+make ans-backup-prune  # optional: reconcile/remove orphaned backup jobs
+```
+- Per-VM backup is declared in tfvars (`backup = { storage = "pbs-local" }`)
+  and created by the vm role — one job per VM, atomically with its init.
+
+**Path C — operational**
+```bash
+make ans-upgrade   # PVE online dist-upgrade (guarded; forced variant warns)
+make ans-pbs       # standalone bare-metal PBS machine
+make ans-openwrt   # OpenWrt router
+```
+
+**Path D — full converge** (requires PVE already day-0'd)
+```bash
+make deploy-all    # tf-apply + ans-site
+```
+
 ## OpenWrt Vault (ansible-vault)
 
 OpenWrt PPPoE credentials live in an ansible-vault-encrypted group_vars file,
@@ -220,24 +256,32 @@ different backup jobs can target different repositories.
   the same "device explicitly set" gate and mount options as Mode 1.
 
 **After the PBS side is ready** (`common` creates the datastore and the
-dedicated `pbs-backup@pbs` user with a `DatastoreBackup` ACL on it):
+dedicated `backup@pbs` user with a `DatastoreBackup` ACL on it):
 
-1. **Register the repository as PVE storage** (declarative, Terraform):
-   `pbs_storage_entries` in `terraform/environments/homelab/terraform.tfvars`
-   (one entry per repository; `server`/`datastore`/`username`/`password`/
-   `fingerprint`). The `password` **must match the ansible-vault
-   `pbs_backup_password`** (auto-generated and printed at run end); the
-   `fingerprint` is shown in each PBS dashboard
-   (`https://<pbs-host>:8007` → Server Fingerprint). Then `make tf-apply`.
-   Multiple entries → multiple PVE storage ids → backup jobs can target each.
-2. **Create backup jobs** (part of `make ans-pve`): `pbs_backup_jobs` in
-   `group_vars/pve/vars.yml` (one entry per storage). Defaults: **all VMs**,
-   nightly `0 2 * * *`, snapshot mode, zstd, **GFS retention** (`keep_daily=7`,
-   `keep_weekly=4`, `keep_monthly=3`); overridable per job.
+1. **Register the repository as PVE storage** (Ansible, pve role pbs slice):
+   `pve_pbs_storage_entries` in `ansible/inventory/group_vars/pve/vars.yml`
+   (one entry per repository: `id`/`server`/`datastore`/`fingerprint`;
+   `username` defaults to `backup@pbs`, the password comes from the vault
+   `pbs_backup_password`). The `fingerprint` is shown in each PBS dashboard
+   (`https://<pbs-host>:8007` → Server Fingerprint). Then `make ans-pve`.
+   Multiple entries → multiple PVE storage ids → per-VM jobs can target each.
 
-> Both modes together: e.g. `pbs_storage_entries = [pbs-local, pbs-standalone]`
-> and `pbs_backup_jobs = [{storage: pbs-local, ...}, {storage: pbs-standalone, ...}]`
-> gives two independent repositories with different schedules/retention.
+2. **Per-VM backup jobs** (Ansible, vm role — created per VM during `ans-vm`):
+   declare a `backup = { storage = ..., schedule?, keep_daily?, keep_weekly?,
+   keep_monthly? }` block on the VM in `terraform/environments/<env>/
+   terraform.tfvars` (`vms` map). It is rendered into the inventory as host
+   vars, and the vm role delegates one `pvesh create /cluster/backup --vmid
+   <id>` job to the PVE host (atomic with the VM's initialization; defaults
+   snapshot/zstd, GFS retention `keep_daily=7`, `keep_weekly=4`,
+   `keep_monthly=3`). Omit the block → no backup job for that VM.
+
+3. **Prune orphaned jobs** (`make ans-backup-prune`): the pve role's
+   `backup` tag reconciles PVE backup jobs against the current VM fleet and
+   deletes jobs whose vmid no longer exists (e.g. after `terraform destroy`).
+
+> Both modes together: e.g. `pve_pbs_storage_entries = [pbs-local, pbs-standalone]`
+> and VMs with `backup = { storage: pbs-local }` / `backup = { storage: pbs-standalone }`
+> gives two independent repositories with different per-VM schedules/retention.
 
 ## Alternative State Handoff (Dynamic Inventory)
 

@@ -93,12 +93,15 @@ make deploy-all      # 一键: 建 VM -> 生成清单 -> PVE 基线 -> VM 基线
 |------|------|
 | `make tf-plan/apply/destroy` | Terraform 规划 / 应用 / 销毁（apply 自动生成清单） |
 | `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
-| `make ans-pve` | PVE 宿主：用户、源、升级（守卫）、NUT、PBS、备份任务 |
+| `make pve-day0` | **路径 A**：PVE 宿主 day-0 — baseline、升级（守卫）、NUT、PBS-local + 存储（Ansible） |
+| `make vm-fleet` | **路径 B**：创建 VM（Terraform）→ 逐台初始化 + 逐台备份任务（Ansible） |
+| `make ans-backup-prune` | 对账/清理孤儿 PVE 备份任务 |
+| `make ans-pve` | PVE 宿主：用户、baseline、升级、NUT、PBS-local + 存储 |
 | `make ans-upgrade` | PVE 在线 dist-upgrade（强制；重启会中断运行中 VM） |
 | `make ans-pbs` | 独立 PBS 物理机（PBS ISO；hosts: [pbs]） |
 | `make ans-openwrt` | OpenWrt：接口与防火墙（UCI） |
-| `make ans-vm` | Linux VM：qemu-guest-agent、node-exporter、系统基线 |
-| `make deploy-all` | 端到端 Day0→Day2 流水线 |
+| `make ans-vm` | Linux VM：qemu-guest-agent、node-exporter、逐台备份任务 |
+| `make deploy-all` | 端到端 Day0→Day2 流水线（PVE 需已完成 day-0） |
 
 ## 扩展路径（平滑升级）
 

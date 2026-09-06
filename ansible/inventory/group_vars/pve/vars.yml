@@ -22,11 +22,13 @@ pve_nut_battery_charge_low: 30
 pbs_datastore_device: "" # e.g. "UUID=..." ; empty => PBS skipped
 pbs_datastore_path: /mnt/pbs_datastore
 
-# --- Backup jobs (role: pve, slice backup) -----------------------------------
-# One job per entry; storage must match a pbs_storage_entries id (Terraform).
-# Defaults: all VMs, nightly 02:00, GFS retention (7 daily + 4 weekly +
-# 3 monthly). Example:
-# pbs_backup_jobs:
-#   - { storage: pbs-local,      schedule: "0 2 * * *" }
-#   - { storage: pbs-standalone, schedule: "0 3 * * *", keep_daily: 14, keep_weekly: 8 }
-pbs_backup_jobs: []
+# --- PVE-side PBS storage registration (Ansible, pve role pbs slice) --------
+# Registers each repository as PVE storage via `pvesm add` (writes
+# /etc/pve/storage.cfg). The password is taken from the vault
+# (pbs_backup_password); username defaults to common_pbs_backup_user
+# (backup@pbs); fingerprint from each PBS dashboard. Empty => no storage.
+# Example:
+# pve_pbs_storage_entries:
+#   - { id: pbs-local,      server: "10.10.10.10", datastore: local, fingerprint: "AA:BB:..." }
+#   - { id: pbs-standalone, server: "10.10.10.60", datastore: local, fingerprint: "DD:EE:..." }
+pve_pbs_storage_entries: []

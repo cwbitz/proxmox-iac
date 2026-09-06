@@ -4,7 +4,9 @@
 # its own noun tag (users / sshd / repo / nag / monitoring) and the umbrella
 # `baseline` tag, so `--tags baseline` runs the whole baseline while
 # `--tags repo` (or `--tags nag`, ...) targets a single concern. The other
-# slices keep a single noun tag each (upgrade / nut / pbs / backup).
+# slices keep a single noun tag each (upgrade / nut / pbs / backup), where
+# `backup` reconciles (prunes) PVE backup jobs against the VM fleet — per-VM
+# job creation lives in the vm role (backup_job.yml).
 # Static import_tasks inherit the tag to every task in the file; without
 # --tags the whole role runs. preflight always runs (tags: [preflight] still
 # applies to it, so --tags preflight runs just the preflight check).
@@ -49,6 +51,6 @@
   ansible.builtin.import_tasks: pbs.yml
   tags: [pbs]
 
-- name: Include PVE backup job tasks (PBS schedules)
-  ansible.builtin.import_tasks: backup.yml
+- name: Prune orphaned PVE backup jobs (reconcile against managed VM ids)
+  ansible.builtin.import_tasks: backup_prune.yml
   tags: [backup]

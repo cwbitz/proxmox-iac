@@ -1,7 +1,10 @@
-# Day 0-1: create VMs from Cloud-Init template
+# Day 0-1: create VMs from Cloud-Init template.
+# Only VMs whose hypervisor is "pve" are created by the PVE module; other
+# hypervisors (future libvirt/vsphere/...) get their own module and filter
+# their subset here. All VMs still flow into local.vms -> inventory render.
 module "vms" {
   source   = "../../modules/pve_vm"
-  for_each = var.vms
+  for_each = { for name, vm in var.vms : name => vm if vm.hypervisor == "pve" }
 
   vm_name   = each.key
   vm_id     = each.value.vm_id
@@ -68,21 +71,4 @@ resource "local_file" "ansible_inventory" {
   filename             = abspath("${path.root}/../../../ansible/inventory/hosts.ini")
   file_permission      = "0644"
   directory_permission = "0755"
-}
-
-# --- Day 2: PBS storage registration (declarative) ------------------------
-# Registers each configured PBS repository as PVE storage (the Ansible
-# pbs/backup slices create the datastore + pbs-backup@pbs user on the PBS
-# side; this resource wires that repository into PVE).
-
-resource "proxmox_storage_pbs" "this" {
-  for_each = { for e in var.pbs_storage_entries : e.id => e }
-
-  id          = each.value.id
-  server      = each.value.server
-  datastore   = each.value.datastore
-  username    = each.value.username
-  password    = each.value.password
-  fingerprint = each.value.fingerprint
-  content     = ["backup"]
 }

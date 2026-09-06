@@ -10,3 +10,32 @@
   ansible.builtin.include_role:
     name: common
     tasks_from: pbs
+
+# --- PVE-side storage registration (Ansible, not Terraform) -----------------
+# Registers each configured PBS repository as PVE storage (writes
+# /etc/pve/storage.cfg via `pvesm add`). The datastore + backup@pbs user are
+# created by the common role above; this step wires the repository into PVE.
+# Credentials come from the vault (pbs_backup_password), so no tfvars
+# mirroring is needed.
+
+- name: List existing PVE storages
+  ansible.builtin.command: pvesm status
+  changed_when: false
+  register: pve_pbs_storage_status
+  when: pve_pbs_storage_entries | default([]) | length > 0
+
+- name: Register PBS repositories as PVE storage
+  ansible.builtin.command: >-
+    pvesm add pbs {{ item.id }}
+    --server {{ item.server }}
+    --datastore {{ item.datastore }}
+    --username {{ item.username | default('backup@pbs') }}
+    --password {{ pbs_backup_password }}
+    --fingerprint {{ item.fingerprint }}
+    --content backup
+  no_log: true
+  changed_when: true
+  loop: "{{ pve_pbs_storage_entries | default([]) }}"
+  when:
+    - pve_pbs_storage_entries | default([]) | length > 0
+    - item.id not in pve_pbs_storage_status.stdout

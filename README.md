@@ -99,12 +99,15 @@ make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baselin
 |---------|---------|
 | `make tf-plan/apply/destroy` | Terraform plan / apply / destroy (apply regenerates the inventory) |
 | `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
-| `make ans-pve` | PVE host: users, repos, upgrade (guarded), NUT, PBS, backup jobs |
+| `make pve-day0` | **Path A**: PVE host day-0 — baseline, upgrade (guarded), NUT, PBS-local + storage (Ansible) |
+| `make vm-fleet` | **Path B**: create VMs (Terraform) → init each VM + per-VM backup job (Ansible) |
+| `make ans-backup-prune` | Reconcile/remove orphaned PVE backup jobs against the VM fleet |
+| `make ans-pve` | PVE host (users, baseline, upgrade, NUT, PBS-local + storage) |
 | `make ans-upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
 | `make ans-pbs` | Standalone PBS on a bare metal PBS ISO machine (hosts: [pbs]) |
 | `make ans-openwrt` | OpenWrt: interfaces + firewall (UCI) |
-| `make ans-vm` | Linux VMs: qemu-guest-agent, node-exporter, system baseline |
-| `make deploy-all` | End-to-end Day0→Day2 pipeline |
+| `make ans-vm` | Linux VMs: qemu-guest-agent, node-exporter, per-VM backup job |
+| `make deploy-all` | End-to-end Day0→Day2 pipeline (PVE must already be day-0'd) |
 
 ## Growth Path (smooth scaling)
 

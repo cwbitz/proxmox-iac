@@ -1,0 +1,50 @@
+---
+# Arch Linux baseline: pacman packages, qemu-guest-agent, node-exporter.
+
+- name: Install baseline packages
+  community.general.pacman:
+    name: "{{ vm_packages }}"
+    state: present
+  when: vm_packages | length > 0
+
+- name: Install qemu-guest-agent
+  community.general.pacman:
+    name: qemu-guest-agent
+    state: present
+  when: vm_install_qemu_agent
+
+- name: Ensure qemu-guest-agent is running
+  ansible.builtin.systemd_service:
+    name: qemu-guest-agent
+    state: started
+    enabled: true
+  when: vm_install_qemu_agent
+
+- name: Install prometheus-node-exporter
+  community.general.pacman:
+    name: prometheus-node-exporter
+    state: present
+  when: vm_install_node_exporter
+
+- name: Create node-exporter textfile directory
+  ansible.builtin.file:
+    path: /var/lib/prometheus/node-exporter
+    state: directory
+    mode: "0755"
+  when: vm_install_node_exporter
+
+- name: Configure node exporter
+  ansible.builtin.copy:
+    content: |
+      ARGS="{{ vm_node_exporter_args }}"
+    dest: /etc/default/prometheus-node-exporter
+    mode: "0644"
+  when: vm_install_node_exporter
+  notify: Restart node exporter
+
+- name: Ensure node exporter is running
+  ansible.builtin.systemd_service:
+    name: prometheus-node-exporter
+    state: started
+    enabled: true
+  when: vm_install_node_exporter

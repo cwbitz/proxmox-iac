@@ -82,8 +82,11 @@ converged convention is decided.
 - **Adding a managed device**:
   - Terraform-managed VMs: add an entry to the `vms` map in
     `terraform/environments/<env>/terraform.tfvars` (IPAM is the source of
-    truth); the inventory is re-rendered on `tf-apply`. VMs land **only** in
-    their functional role group (`groups`/`role` in tfvars) — there is **no
+    truth); the inventory is re-rendered on `tf-apply`. Each VM may declare
+    `hypervisor` (default `"pve"`, extension point for future hypervisors) and
+    an optional `backup = { storage, schedule?, keep_* }` block (drives one
+    PVE backup job per VM via the `vm` role). VMs land **only** in their
+    functional role group (`groups`/`role` in tfvars) — there is **no
     catch-all `[vms]` group**; `[vm_baseline:children]` is the union of all VM
     role groups so the `vm` playbook still reaches every VM.
   - Bare metal machines: add them to the static inventory **explicitly** in
@@ -93,6 +96,19 @@ converged convention is decided.
     Core/SCALE, ...) must **NOT** be forced into apt-based groups or roles.
     Manage them via their own UI/API and document them as self-managed
     consumers instead.
+- **VM baseline (`vm` role)**: dispatches per **OS family** via
+  `install_<family>.yml` task files (`install_debian.yml`, `install_archlinux.yml`)
+  — adding an OS = add one task file + extend the support assert. Shared
+  concerns (users, sshd) come from the `common` role. node-exporter is
+  **host-installed on every node by default** (`vm_install_node_exporter: true`,
+  incl. the Docker host); the container stack provides container-level metrics
+  via its own Alloy + Docker socket proxy and must NOT expect a node_exporter
+  container.
+- **Automation paths** are named end-to-end flows, one Make target each
+  (`pve-day0`, `vm-fleet`, `ans-backup-prune`, `deploy-all`), documented in
+  docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
+  decoupled: the PVE host phase (Ansible: baseline + PBS storage) never deals
+  with VMs; each VM carries its own create → init → per-VM backup-job chain.
 - **NUT (power)**: single-UPS master-slave model. Only the PVE host runs the
   `pve` role's **nut** slice (netserver). NUT slaves are **self-managed** on
   their own devices (HAOS integration, TrueNAS UI/API, manual RPi config) and
@@ -125,18 +141,21 @@ converged convention is decided.
     system disk by default.
   - Both modes can run **simultaneously** (different host groups) so different
     backup jobs can target different repositories.
-  - The dedicated **`pbs-backup@pbs`** user (DatastoreBackup ACL on the
+  - The dedicated **`backup@pbs`** user (DatastoreBackup ACL on the
     datastore) is created by the `common` role; its password is auto-generated
     into `all/vault.yml` (`pbs_backup_password`) and printed at run end.
-  - **PVE-side storage registration is declarative (Terraform)**: one
-    `proxmox_storage_pbs` resource per entry from the `pbs_storage_entries`
-    tfvars list. The password must mirror the vault `pbs_backup_password`;
-    the fingerprint comes from each PBS dashboard.
-  - **Backup jobs are managed by Ansible** (`pve` role's backup slice,
-    `pvesh create /cluster/backup`): `pbs_backup_jobs` list in
-    `group_vars/pve/vars.yml`. Defaults: all VMs, nightly `0 2 * * *`,
-    snapshot/zstd, GFS retention (`keep_daily=7`, `keep_weekly=4`,
-    `keep_monthly=3`).
+  - **PVE-side storage registration is Ansible** (pve role pbs slice): one
+    entry per repository in `group_vars/pve/vars.yml`
+    (`pve_pbs_storage_entries`: `id`/`server`/`datastore`/`fingerprint`).
+    The password comes from the vault (`pbs_backup_password`), the username
+    defaults to `backup@pbs`; no tfvars mirroring.
+  - **Per-VM backup jobs are created by the `vm` role** (atomic with the VM's
+    init, delegated to the PVE host): each VM declares `backup = { storage,
+    schedule?, keep_daily?, keep_weekly?, keep_monthly? }` in the `vms` map of
+    `terraform.tfvars`, which is rendered into the inventory as `vm_backup_*`
+    host vars. Defaults: snapshot/zstd, nightly `0 2 * * *`, GFS retention
+    (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`). The `pve` role's
+    `backup` tag only **prunes** orphaned jobs (`make ans-backup-prune`).
 
 ## Roadmap / Future Work (decided, not yet implemented)
 
@@ -169,9 +188,10 @@ converged convention is decided.
     its rewrites. Decide when NetBox sync is implemented.
 - **PBS provider migration (TODO)**: evaluate moving PBS-side object
   management from Ansible CLI to a community PBS provider (`yavasura/pbs`):
-  migrate **`pbs_user` (`pbs-backup@pbs`) + `pbs_acl` (DatastoreBackup)**
+  migrate **`pbs_user` (`backup@pbs`) + `pbs_acl` (DatastoreBackup)**
   first (non-destructive), optionally `pbs_datastore` registration. Keep
   OS-level work (datastore device mount/fstab, systemd services) and the
-  PVE-side backup jobs in Ansible. Ordering stays "Ansible (mount + services)
-  → Terraform"; the vault→Terraform password flow must be solved. Adopt only
-  after the NetBox two-pass Terraform flow works.
+  PVE-side per-VM backup jobs in Ansible. Ordering stays "Ansible (mount +
+  services + PVE storage registration) → Terraform"; the vault→Terraform
+  password flow must be solved. Adopt only after the NetBox two-pass
+  Terraform flow works.

@@ -1,0 +1,51 @@
+---
+# Debian/Ubuntu baseline: apt packages, qemu-guest-agent, node-exporter.
+
+- name: Install baseline packages
+  ansible.builtin.apt:
+    name: "{{ vm_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: "{{ vm_apt_cache_valid }}"
+
+- name: Install qemu-guest-agent
+  ansible.builtin.apt:
+    name: qemu-guest-agent
+    state: present
+  when: vm_install_qemu_agent
+
+- name: Ensure qemu-guest-agent is running
+  ansible.builtin.systemd_service:
+    name: qemu-guest-agent
+    state: started
+    enabled: true
+  when: vm_install_qemu_agent
+
+- name: Install prometheus-node-exporter
+  ansible.builtin.apt:
+    name: prometheus-node-exporter
+    state: present
+  when: vm_install_node_exporter
+
+- name: Create node-exporter textfile directory
+  ansible.builtin.file:
+    path: /var/lib/prometheus/node-exporter
+    state: directory
+    mode: "0755"
+  when: vm_install_node_exporter
+
+- name: Configure node exporter
+  ansible.builtin.copy:
+    content: |
+      ARGS="{{ vm_node_exporter_args }}"
+    dest: /etc/default/prometheus-node-exporter
+    mode: "0644"
+  when: vm_install_node_exporter
+  notify: Restart node exporter
+
+- name: Ensure node exporter is running
+  ansible.builtin.systemd_service:
+    name: prometheus-node-exporter
+    state: started
+    enabled: true
+  when: vm_install_node_exporter
