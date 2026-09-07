@@ -1,4 +1,13 @@
 ---
+# Debian base apt mirror first (shared common role): switches deb.debian.org /
+# security.debian.org to the configured CN mirror (TUNA default). The Proxmox
+# repositories below are NEVER redirected - only the standard Debian archive.
+
+- name: Configure the Debian base apt mirror (shared common role)
+  ansible.builtin.include_role:
+    name: common
+    tasks_from: apt_mirror
+
 # Version detection: PVE maps 1:1 to its Debian base (8.x -> bookworm,
 # 9.x -> trixie), so the Debian codename from OS facts is the single version
 # signal used to derive the apt repository configuration below.

@@ -28,5 +28,6 @@ user_pubkey_file: "/home/ubuntu/.ssh/id_ed25519.pub"
 common_sshd_harden: true
 
 # --- Time & locale ----------------------------------------------------------
-# Global defaults (timezone / apt_mirror_country / ntp_servers) live in
-# group_vars/all/vars.yml; override any of them here per host if needed.
+# Global defaults (timezone / apt_mirror_enabled / apt_mirror_provider /
+# apt_mirror_base_url / ntp_servers) live in group_vars/all/vars.yml;
+# override any of them here per host if needed.

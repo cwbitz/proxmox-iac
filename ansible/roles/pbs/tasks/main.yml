@@ -1,4 +1,9 @@
 ---
+- name: Configure the Debian base apt mirror (shared common role)
+  ansible.builtin.include_role:
+    name: common
+    tasks_from: apt_mirror
+
 - name: Configure standalone PBS (PBS ISO appliance)
   ansible.builtin.include_role:
     name: common

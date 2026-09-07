@@ -2,8 +2,18 @@
 # Time & locale
 timezone: Asia/Shanghai
 
-# APT mirror strategy: "default" | "cn" (TUNA / aliyun mirrors)
-apt_mirror_country: cn
+# APT Debian base mirror for apt-managed hosts (PVE, Debian VMs, PBS).
+#   true   : rewrite Debian base sources (deb.debian.org / security.debian.org)
+#           / debian mirror URLs) to the selected mirror (TUNA by default).
+#   false  : leave the OS-provided Debian sources untouched (use official repos).
+# The concrete mirror host is selected by apt_mirror_provider (tuna|ustc|custom);
+# custom uses apt_mirror_base_url. Proxmox repositories (enterprise /
+# no-subscription) are NEVER redirected - they are configured by the pve role.
+apt_mirror_enabled: true
+apt_mirror_provider: tuna
+# Optional: override the mirror ROOT (must mirror both /debian and
+# /debian-security, e.g. "https://mirrors.aliyun.com"). Empty => provider preset.
+apt_mirror_base_url: ""
 
 # NTP servers (systemd-timesyncd)
 ntp_servers:

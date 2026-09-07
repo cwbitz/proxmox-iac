@@ -1,5 +1,10 @@
 ---
-# Debian/Ubuntu baseline: apt packages, qemu-guest-agent, node-exporter.
+# Debian/Ubuntu baseline: apt mirror, apt packages, qemu-guest-agent, node-exporter.
+
+- name: Configure the Debian base apt mirror (shared common role)
+  ansible.builtin.include_role:
+    name: common
+    tasks_from: apt_mirror
 
 - name: Install baseline packages
   ansible.builtin.apt:

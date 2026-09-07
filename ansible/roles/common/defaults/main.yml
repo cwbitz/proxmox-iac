@@ -1,8 +1,25 @@
 ---
 # Cross-device shared role: standard users, sshd hardening, PBS datastore,
-# and the reusable secret-provisioning helper (ensure_secrets).
+# the reusable secret-provisioning helper (ensure_secrets), and the Debian
+# apt-mirror slice (apt_mirror).
 # NOTE: pbs_datastore_* variables use the project-level namespace (user
 # convention), hence the var-naming noqa.
+
+# --- Debian apt mirror (tasks_from: apt_mirror) ------------------------------
+# Default provider preset is TUNA (Tsinghua). Select with apt_mirror_provider
+# (group_vars/all): "tuna" | "ustc". For a custom mirror, set
+# apt_mirror_base_url to the mirror ROOT that mirrors both /debian and
+# /debian-security (e.g. "https://mirrors.aliyun.com"); the /debian and
+# /debian-security path components are appended automatically. Set
+# apt_mirror_enabled=false to keep the OS-provided Debian sources.
+common_apt_mirror_presets:
+  tuna:
+    root: "https://mirrors.tuna.tsinghua.edu.cn"
+  ustc:
+    root: "https://mirrors.ustc.edu.cn"
+common_apt_mirror_provider: "{{ apt_mirror_provider | default('tuna') }}"
+common_apt_mirror_base_url: "{{ apt_mirror_base_url | default('') }}"
+
 pbs_datastore_device: "" # noqa: var-naming[no-role-prefix] PBS runs only when this is explicitly set
 pbs_datastore_path: /mnt/pbs_datastore # noqa: var-naming[no-role-prefix]
 pbs_datastore_name: local # noqa: var-naming[no-role-prefix]
