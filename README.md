@@ -99,7 +99,7 @@ make deploy-all      # one-shot: create VMs -> generate inventory -> PVE baselin
 |---------|---------|
 | `make tf-plan/apply/destroy` | Terraform plan / apply / destroy (apply regenerates the inventory) |
 | `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
-| `make pve-day0` | **Path A**: PVE host day-0 — baseline, upgrade (guarded), NUT, PBS-local + storage (Ansible) |
+| `make pve-day0` | **Path A**: PVE host day-0 — baseline (+RBAC), upgrade (guarded, old-kernel cleanup), NUT, PBS-local + storage (Ansible) |
 | `make vm-fleet` | **Path B**: create VMs (Terraform) → init each VM + per-VM backup job (Ansible) |
 | `make ans-backup-prune` | Reconcile/remove orphaned PVE backup jobs against the VM fleet |
 | `make ans-pve` | PVE host (users, baseline, upgrade, NUT, PBS-local + storage) |

@@ -93,7 +93,7 @@ make deploy-all      # 一键: 建 VM -> 生成清单 -> PVE 基线 -> VM 基线
 |------|------|
 | `make tf-plan/apply/destroy` | Terraform 规划 / 应用 / 销毁（apply 自动生成清单） |
 | `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
-| `make pve-day0` | **路径 A**：PVE 宿主 day-0 — baseline、升级（守卫）、NUT、PBS-local + 存储（Ansible） |
+| `make pve-day0` | **路径 A**：PVE 宿主 day-0 — baseline（含 RBAC）、升级（守卫、旧内核清理）、NUT、PBS-local + 存储（Ansible） |
 | `make vm-fleet` | **路径 B**：创建 VM（Terraform）→ 逐台初始化 + 逐台备份任务（Ansible） |
 | `make ans-backup-prune` | 对账/清理孤儿 PVE 备份任务 |
 | `make ans-pve` | PVE 宿主：用户、baseline、升级、NUT、PBS-local + 存储 |

@@ -188,9 +188,47 @@ Behavior:
 - Detects kernel change by comparing the newest `/boot/vmlinuz-*` image with the
   running kernel (`uname`); reboots automatically when they differ
   (`pve_upgrade_reboot_on_kernel: true`)
+- **Old-kernel cleanup** (`pve_upgrade_remove_old_kernels: true`): once the
+  newest kernel is booted, Proxmox kernels older than the RUNNING one are
+  purged (the running + newest are always kept)
 - Prints `pveversion -v` at the end
 - Guard variable `pve_upgrade_require_fresh_install` (default `true`) toggles
   the fresh-install check; `make ans-upgrade` sets it to `false`
+
+## PVE Web/API RBAC (standard users)
+
+The standard PAM users created by the `common` role get PVE Web/API roles
+(pve role `baseline` slice, `--tags rbac`):
+
+- **`ansible@pam` -> PVEAdmin**: automation (manage VMs/storage/pools/backups),
+  cannot touch user/ACL/realm or host system config.
+- **`<common_admin_user>@pam` -> Administrator** (when set): operator
+  daily-driver with full access. `pvesh` only registers PVE-side metadata +
+  ACL — the Linux users themselves are created by the `common` role.
+
+Re-run `make ans-pve` (or `--tags rbac`) to reconcile; grants are idempotent.
+
+## PCIe/GPU passthrough
+
+The pve role has an opt-in **passthrough** slice (`--tags passthrough`,
+`pve_pcie_passthrough_enabled` in `group_vars/pve/vars.yml`). BIOS
+prerequisites are detected BEFORE any change:
+
+- CPU virtualization (`vmx`/`svm` in `/proc/cpuinfo`)
+- IOMMU groups present (`/sys/kernel/iommu_groups`) + `dmesg` shows `DMAR:`
+  (Intel VT-d) or `AMD-Vi`
+
+If any prerequisite is missing the slice **prints a warning and skips** the
+entire setup (no kernel cmdline / VFIO changes) — enable VT-d/AMD-Vi and
+VT-x/AMD-V in the BIOS and reboot first. When prerequisites pass it appends
+`<intel|amd>_iommu=on` (+`iommu=pt` with `pve_iommu_passthrough_mode`) to the
+GRUB cmdline, loads `vfio_pci`, pins `pve_pci_device_ids` and blacklists
+`pve_vfio_blacklist_drivers`. A reboot is required for vfio to take effect.
+
+Targets for this homelab: the **TrueNAS SCALE VM gets an HBA passthrough**
+(TrueNAS manages all ZFS — the PVE host runs NO ZFS/ZED) and the
+**docker-host VM gets the GPU**. Which device goes to which VM is decided at
+the VM layer (Terraform/PVE), not by this slice.
 
 ## NUT (UPS power) — master only
 
@@ -282,6 +320,22 @@ dedicated `backup@pbs` user with a `DatastoreBackup` ACL on it):
 > Both modes together: e.g. `pve_pbs_storage_entries = [pbs-local, pbs-standalone]`
 > and VMs with `backup = { storage: pbs-local }` / `backup = { storage: pbs-standalone }`
 > gives two independent repositories with different per-VM schedules/retention.
+
+## Debian apt mirror (TUNA / USTC / custom)
+
+Every apt-managed Debian host (PVE, Debian VMs, bare-metal PBS) redirects its
+**Debian base** sources (deb.debian.org / security.debian.org, one-line and
+deb822) to a CN mirror via the shared `common` role's `apt_mirror` slice,
+which runs before any apt operation. Configure in `group_vars/all/vars.yml`:
+
+- `apt_mirror_enabled` — `true` (default) rewrites Debian base sources;
+  `false` keeps the OS-provided official repos.
+- `apt_mirror_provider` — `tuna` (default, Tsinghua) | `ustc`.
+- `apt_mirror_base_url` — optional custom mirror ROOT (must mirror both
+  `/debian` and `/debian-security`, e.g. `https://mirrors.aliyun.com`).
+
+Proxmox repositories (enterprise / no-subscription) are **never** redirected —
+they are configured by the `pve` role.
 
 ## Alternative State Handoff (Dynamic Inventory)
 

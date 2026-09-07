@@ -109,6 +109,32 @@ converged convention is decided.
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
   decoupled: the PVE host phase (Ansible: baseline + PBS storage) never deals
   with VMs; each VM carries its own create → init → per-VM backup-job chain.
+- **PVE RBAC (pve role baseline slice)**: the standard PAM users created by the
+  `common` role get PVE Web/API roles via `pvesh` (user metadata + ACL at `/`):
+  `ansible@pam` -> **PVEAdmin** (automation: VMs/storage, cannot touch
+  user/ACL/realm or host system config), `<common_admin_user>@pam` ->
+  **Administrator** (operator daily-driver) when set. pvesh never creates PAM
+  users (OS-layer, `common` role does).
+- **PVE online upgrade (pve role upgrade slice)**: guarded dist-upgrade
+  (fresh-install guard) + kernel-change reboot; once the newest kernel is
+  booted it also purges Proxmox kernels older than the running one
+  (`pve_upgrade_remove_old_kernels`).
+- **PVE host networking (pve role baseline slice)**: every `vmbr*` bridge is
+  made VLAN-aware (re-rendered idempotently). Applying is intentionally left
+  to the operator — `ifreload -a` from the console or at reboot — NEVER
+  reloading the management bridge mid-play (that would drop the SSH session).
+- **PCIe/GPU passthrough (pve role passthrough slice, opt-in)**: BIOS
+  prerequisites (vmx/svm CPU virt + `/sys/kernel/iommu_groups` + dmesg
+  DMAR/AMD-Vi) are detected BEFORE any change; if missing it **warns and
+  skips** the whole setup (no kernel cmdline / VFIO changes). Targets:
+  **TrueNAS SCALE VM (HBA passthrough) manages all ZFS** — the PVE host does
+  NOT run ZFS/ZED, and no ZFS module is added; the **docker-host VM gets the
+  GPU**. Device->VM assignment happens at the VM layer, not in this slice.
+- **Deferred PVE features (extension interface reserved, NOT implemented)**:
+  cluster / multi-node / corosync / Ceph / HA groups / watchdog (IPMI/NMI).
+  `pve/tasks/main.yml` documents the reserved tags and the add-one-import wiring
+  so they can be introduced later without restructuring. ZFS is intentionally
+  NOT managed on the PVE host (TrueNAS SCALE owns it via passthrough).
 - **NUT (power)**: single-UPS master-slave model. Only the PVE host runs the
   `pve` role's **nut** slice (netserver). NUT slaves are **self-managed** on
   their own devices (HAOS integration, TrueNAS UI/API, manual RPi config) and
@@ -122,6 +148,16 @@ converged convention is decided.
   NUT passwords) are written by the role on the controller, accumulated in a
   `generated_secrets` fact, and printed in a unified summary at the end of the
   run.
+- **Debian base apt mirror (common role `apt_mirror` slice)**: every
+  apt-managed Debian host (PVE, Debian VMs, bare-metal PBS) redirects its
+  **Debian archive** sources (deb.debian.org / security.debian.org, one-line
+  and deb822) to a CN mirror — TUNA by default (`apt_mirror_provider: tuna`
+  in `group_vars/all/vars.yml`), selectable `ustc` or a custom
+  `apt_mirror_base_url`. Only the standard Debian repos are rewritten;
+  Proxmox repositories (enterprise / no-subscription) are NEVER redirected.
+  Opt out with `apt_mirror_enabled: false`. The slice is invoked by the
+  `pve` baseline (repo), `vm` Debian install, and `pbs` role before any apt
+  operation.
 - **PVE apt sources**: repository configuration (enterprise removal +
   no-subscription enable) is owned by the **`pve` role's baseline slice**,
   which also provides `proxmox-backup-server` from the `pve-no-subscription`
