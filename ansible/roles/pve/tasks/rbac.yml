@@ -1,0 +1,44 @@
+---
+# PVE Web/API RBAC for the standard PAM users created by the common role:
+#   ansible@pam -> PVEAdmin        (automation: manage VMs/storage/pools/backups,
+#                                   cannot touch user/ACL/realm or host system config)
+#   <admin>@pam -> Administrator   (operator daily-driver, full access) when
+#                                   common_admin_user is set
+# PAM users must exist as Linux users first (common role users.yml); pvesh only
+# registers PVE-side user metadata and the ACL — it never creates the PAM user.
+
+- name: List existing PVE users
+  ansible.builtin.command: pvesh get /access/users --output-format json
+  changed_when: false
+  register: pve_rbac_users
+
+- name: List existing PVE ACLs
+  ansible.builtin.command: pvesh get /access/acl --output-format json
+  changed_when: false
+  register: pve_rbac_acls
+
+- name: Assemble the RBAC grant list (admin added when common_admin_user is set)
+  ansible.builtin.set_fact:
+    pve_rbac_grants: >-
+      {{ pve_rbac_grants_base
+         + ([{ 'user': common_admin_user + '@pam', 'role': 'Administrator' }]
+            if common_admin_user | default('') | string | trim | length > 0
+            else []) }}
+
+- name: Register PVE-side user metadata
+  ansible.builtin.command: pvesh create /access/users -userid {{ item.user }}
+  changed_when: true
+  loop: "{{ pve_rbac_grants }}"
+  when: item.user not in (pve_rbac_users.stdout | from_json | map(attribute='userid') | list)
+
+- name: Grant PVE roles via ACL at path /
+  ansible.builtin.command: >-
+    pvesh create /access/acl -path / -users {{ item.user }} -roles {{ item.role }}
+  changed_when: true
+  loop: "{{ pve_rbac_grants }}"
+  when: >-
+    (pve_rbac_acls.stdout | from_json
+     | selectattr('path', 'equalto', '/')
+     | selectattr('users', 'contains', item.user)
+     | selectattr('roles', 'contains', item.role)
+     | list | length) == 0

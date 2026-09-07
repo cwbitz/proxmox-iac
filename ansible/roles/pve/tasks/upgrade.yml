@@ -82,6 +82,35 @@
         - pve_upgrade_newest_kernel.stdout | length > 0
         - pve_upgrade_newest_kernel.stdout != pve_upgrade_running_kernel
 
+    - name: List installed Proxmox kernel packages
+      ansible.builtin.command: >-
+        dpkg-query -W -f='${Package}\n' 'pve-kernel-*' 'proxmox-kernel-*'
+      changed_when: false
+      failed_when: false
+      register: pve_upgrade_kernel_packages
+      when: pve_upgrade_remove_old_kernels
+
+    - name: Compute stale kernels (older than the running one, not the newest)
+      ansible.builtin.set_fact:
+        pve_upgrade_stale_kernels: >-
+          {{ pve_upgrade_kernel_packages.stdout_lines
+             | reject('search', pve_upgrade_running_kernel)
+             | reject('search', pve_upgrade_newest_kernel.stdout)
+             | list }}
+      when: pve_upgrade_remove_old_kernels
+
+    - name: Purge stale Proxmox kernels
+      ansible.builtin.apt:
+        name: "{{ pve_upgrade_stale_kernels }}"
+        state: absent
+        autoremove: true
+      when:
+        - pve_upgrade_remove_old_kernels
+        - pve_upgrade_stale_kernels is defined
+        - pve_upgrade_stale_kernels | length > 0
+        - pve_upgrade_newest_kernel.stdout | length > 0
+        - pve_upgrade_newest_kernel.stdout == ansible_facts.kernel
+
     - name: Show PVE version summary
       ansible.builtin.command: pveversion -v
       changed_when: false

@@ -4,9 +4,10 @@
 # its own noun tag (users / sshd / repo / nag / monitoring) and the umbrella
 # `baseline` tag, so `--tags baseline` runs the whole baseline while
 # `--tags repo` (or `--tags nag`, ...) targets a single concern. The other
-# slices keep a single noun tag each (upgrade / nut / pbs / backup), where
-# `backup` reconciles (prunes) PVE backup jobs against the VM fleet — per-VM
-# job creation lives in the vm role (backup_job.yml).
+# slices keep a single noun tag each (upgrade / nut / pbs / backup /
+# passthrough), where `backup` reconciles (prunes) PVE backup jobs against
+# the VM fleet — per-VM job creation lives in the vm role (backup_job.yml).
+# Reserved for the future (not yet implemented): cluster / ceph / ha / watchdog.
 # Static import_tasks inherit the tag to every task in the file; without
 # --tags the whole role runs. preflight always runs (tags: [preflight] still
 # applies to it, so --tags preflight runs just the preflight check).
@@ -39,6 +40,14 @@
   ansible.builtin.import_tasks: monitoring.yml
   tags: [baseline, monitoring]
 
+- name: Configure PVE RBAC for standard users (Web/API)
+  ansible.builtin.import_tasks: rbac.yml
+  tags: [baseline, rbac]
+
+- name: Configure PVE host networking (VLAN-aware vmbr bridges)
+  ansible.builtin.import_tasks: network.yml
+  tags: [baseline, network]
+
 - name: Include PVE upgrade tasks (dist-upgrade + kernel reboot)
   ansible.builtin.import_tasks: upgrade.yml
   tags: [upgrade]
@@ -54,3 +63,14 @@
 - name: Prune orphaned PVE backup jobs (reconcile against managed VM ids)
   ansible.builtin.import_tasks: backup_prune.yml
   tags: [backup]
+
+- name: Configure PCIe/GPU passthrough (BIOS-prerequisite gated)
+  ansible.builtin.import_tasks: passthrough.yml
+  tags: [passthrough]
+
+# --- Reserved slices (deferred, see AGENTS.md) -------------------------------
+# cluster / ceph / ha / watchdog are intentionally NOT implemented yet. To add
+# one later: create pve/tasks/<name>.yml and add a single import here, e.g.:
+#   - name: Include PVE <name> tasks
+#     ansible.builtin.import_tasks: <name>.yml
+#     tags: [<name>]

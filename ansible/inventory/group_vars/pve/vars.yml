@@ -32,3 +32,15 @@ pbs_datastore_path: /mnt/pbs_datastore
 #   - { id: pbs-local,      server: "10.10.10.10", datastore: local, fingerprint: "AA:BB:..." }
 #   - { id: pbs-standalone, server: "10.10.10.60", datastore: local, fingerprint: "DD:EE:..." }
 pve_pbs_storage_entries: []
+
+# --- PCIe/GPU passthrough (role: pve, slice passthrough) ---------------------
+# BIOS prerequisites (VT-x/AMD-V + VT-d/AMD-Vi) are detected before any change;
+# if missing the slice warns and skips. TrueNAS SCALE VM uses an HBA passthrough
+# to manage ZFS; the docker-host VM gets the GPU. Which device goes to which VM
+# is decided at the VM layer (Terraform/PVE), this only prepares the host.
+pve_pcie_passthrough_enabled: false
+# pve_pci_device_ids: ["10de:xxxx"]          # GPU (docker host) + HBA (TrueNAS)
+# pve_vfio_blacklist_drivers: ["nouveau", "nvidia", "radeon"]
+# pve_iommu_passthrough_mode: true           # add iommu=pt
+# pve_iommu_unsafe_interrupts: false
+# pve_pcie_ignore_msrs: false

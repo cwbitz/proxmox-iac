@@ -78,6 +78,17 @@ pve_upgrade_reboot_on_kernel: true
 pve_upgrade_require_fresh_install: true
 pve_upgrade_reboot_timeout: 600
 pve_upgrade_show_pveversion: true
+# Remove Proxmox kernels older than the currently RUNNING one (keeps the
+# running + newest kernels). Only runs once the newest kernel is booted.
+pve_upgrade_remove_old_kernels: true
+
+# --- PVE RBAC (Web/API users, baseline slice) --------------------------------
+# PAM users (ansible, common_admin_user) are created by the common role; these
+# grants register them in PVE and assign roles via an ACL at path /.
+#   ansible@pam -> PVEAdmin (automation: VMs/storage, not user/ACL/system)
+#   <admin>@pam -> Administrator (operator daily-driver) when common_admin_user
+pve_rbac_grants_base:
+  - { user: ansible@pam, role: PVEAdmin }
 
 # --- NUT master -------------------------------------------------------------
 pve_nut_install_packages: true
@@ -112,3 +123,17 @@ pbs_datastore_mount_opts: defaults,noatime,nofail # noqa: var-naming[no-role-pre
 # Per-VM backup jobs are NOT created here — they are per VM in the vm role
 # (tfvars backup{} -> vm_backup_* host vars). This slice only prunes orphans.
 pve_pbs_storage_entries: []
+
+# --- PCIe/GPU passthrough ----------------------------------------------------
+# Prerequisites are detected BEFORE any change: if the BIOS prerequisites are
+# missing (CPU virtualization / IOMMU groups), a warning is printed and the
+# whole passthrough setup is SKIPPED (no kernel cmdline / VFIO changes).
+pve_pcie_passthrough_enabled: false
+# "vendor:device" ids to bind via vfio-pci (e.g. TrueNAS SCALE HBA, docker-host GPU).
+pve_pci_device_ids: []
+# Kernel drivers to blacklist so the host stops claiming passed-through devices.
+pve_vfio_blacklist_drivers: []
+pve_iommu_passthrough_mode: false
+pve_iommu_unsafe_interrupts: false
+pve_pcie_ignore_msrs: false
+pve_pcie_ovmf_enabled: false

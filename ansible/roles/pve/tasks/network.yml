@@ -1,0 +1,53 @@
+---
+# PVE host networking (baseline): make every vmbr* bridge VLAN-aware so VM
+# NICs can carry 802.1Q tags (tfvars vlan_id depends on this). The file is
+# re-rendered idempotently and only applied when it differs; APPLYING the
+# change is intentionally left to the operator (ifreload -a from the console
+# or at the next reboot) — reloading the management bridge mid-play would drop
+# the SSH connection.
+
+- name: Render /etc/network/interfaces with VLAN-aware vmbr bridges
+  ansible.builtin.shell:
+    cmd: >-
+      awk '
+      function emit() {
+        if (isvmbr && !hasvlan) {
+          if (n >= 1) { print ifaceline; print "\tbridge_vlan_aware yes"; for (i=2;i<=n;i++) print buf[i] }
+        } else if (n >= 1) {
+          for (i=1;i<=n;i++) print buf[i]
+        }
+        n=0; isvmbr=0; hasvlan=0
+      }
+      /^iface / {
+        emit()
+        ifaceline=$0
+        buf[1]=$0; n=1
+        isvmbr=($0 ~ /^iface vmbr[0-9]+ inet/)
+        hasvlan=0
+        next
+      }
+      {
+        buf[++n]=$0
+        if (isvmbr && $0 ~ /^[ \t]*bridge_vlan_aware yes/) hasvlan=1
+      }
+      END { emit() }
+      ' /etc/network/interfaces
+  changed_when: false
+  register: pve_network_rendered
+
+- name: Apply the rendered interfaces file
+  ansible.builtin.copy:
+    content: "{{ pve_network_rendered.stdout }}"
+    dest: /etc/network/interfaces
+    mode: "0644"
+    backup: true
+  register: pve_network_apply
+
+- name: Note that applying requires ifreload or a reboot
+  ansible.builtin.debug:
+    msg: >-
+      bridge_vlan_aware added to vmbr bridge(s). Apply with 'ifreload -a'
+      (run from the console, NOT over the reloaded bridge) or at the next
+      reboot (e.g. combined with the PCIe passthrough reboot).
+  when: pve_network_apply.changed
+  # noqa: no-handler (this is an operator notice, not a change action)

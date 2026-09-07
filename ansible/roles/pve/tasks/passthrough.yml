@@ -1,0 +1,126 @@
+---
+# PCIe/GPU passthrough preparation. Opt-in via pve_pcie_passthrough_enabled.
+# The BIOS prerequisites are detected BEFORE any change: if CPU virtualization
+# (vmx/svm) or IOMMU (VT-d/AMD-Vi -> /sys/kernel/iommu_groups) is missing, a
+# warning is printed and the ENTIRE passthrough setup is skipped — nothing is
+# configured, so a mis-configured BIOS cannot leave the host half-prepared.
+# Target devices (pve_pci_device_ids) are bound via vfio-pci and drivers are
+# blacklisted (pve_vfio_blacklist_drivers); assigning a device to a VM is done
+# at the VM layer (Terraform/PVE), not here.
+
+- name: Configure PCIe/GPU passthrough
+  when: pve_pcie_passthrough_enabled
+  block:
+    # --- BIOS prerequisite detection (gate) ---------------------------------
+    - name: Check CPU virtualization extensions (vmx/svm)
+      ansible.builtin.command: grep -E "vmx|svm" /proc/cpuinfo
+      changed_when: false
+      failed_when: false
+      register: pve_pcie_cpu_virt
+
+    - name: Check IOMMU groups (VT-d / AMD-Vi enabled at BIOS)
+      ansible.builtin.shell: test -n "$(ls -A /sys/kernel/iommu_groups 2>/dev/null)"
+      changed_when: false
+      failed_when: false
+      register: pve_pcie_iommu_groups
+
+    - name: Cross-check IOMMU in dmesg (DMAR / AMD-Vi)
+      ansible.builtin.shell: set -o pipefail; dmesg 2>/dev/null | grep -Eq "DMAR:|AMD-Vi"
+      changed_when: false
+      failed_when: false
+      register: pve_pcie_iommu_dmesg
+
+    - name: Evaluate passthrough prerequisites
+      ansible.builtin.set_fact:
+        pve_pcie_prereqs_ok: >-
+          {{ pve_pcie_cpu_virt.rc == 0 and
+             pve_pcie_iommu_groups.rc == 0 and
+             pve_pcie_iommu_dmesg.rc == 0 }}
+
+    - name: Warn and skip passthrough setup (BIOS prerequisites missing)
+      ansible.builtin.debug:
+        msg: >-
+          PCIe passthrough prerequisites are MISSING — skipping all passthrough
+          configuration. Enable VT-d/AMD-Vi (and VT-x/AMD-V) in the BIOS and
+          reboot, then re-run. (cpu_virt={{ pve_pcie_cpu_virt.rc == 0 }},
+          iommu_groups={{ pve_pcie_iommu_groups.rc == 0 }},
+          dmesg_DMAR/AMD-Vi={{ pve_pcie_iommu_dmesg.rc == 0 }})
+      when: not pve_pcie_prereqs_ok
+
+    # --- Kernel cmdline + VFIO (only when prerequisites pass) ----------------
+    - name: Detect IOMMU flavour (intel_iommu vs amd_iommu)
+      ansible.builtin.shell: grep -q "GenuineIntel" /proc/cpuinfo && echo intel || echo amd
+      changed_when: false
+      register: pve_pcie_iommu_flavour
+      when: pve_pcie_prereqs_ok
+
+    - name: Append IOMMU options to the kernel cmdline
+      ansible.builtin.lineinfile:
+        path: /etc/default/grub
+        regexp: ^GRUB_CMDLINE_LINUX_DEFAULT=
+        line: >-
+          GRUB_CMDLINE_LINUX_DEFAULT="{{ pve_pcie_iommu_flavour.stdout }}_iommu=on
+          {{ 'iommu=pt' if pve_iommu_passthrough_mode else '' }}"
+      when: pve_pcie_prereqs_ok
+
+    - name: Regenerate GRUB configuration
+      ansible.builtin.command: update-grub
+      changed_when: true
+      when: pve_pcie_prereqs_ok
+
+    - name: Load vfio-pci module
+      community.general.modprobe:
+        name: vfio_pci
+        state: present
+      when: pve_pcie_prereqs_ok
+
+    - name: Configure VFIO device ids
+      ansible.builtin.lineinfile:
+        path: /etc/modprobe.d/vfio-pci.conf
+        line: "options vfio-pci ids={{ pve_pci_device_ids | join(',') }}"
+        create: true
+        mode: "0644"
+      when:
+        - pve_pcie_prereqs_ok
+        - pve_pci_device_ids | length > 0
+
+    - name: Allow unsafe interrupt remapping (required on some boards)
+      ansible.builtin.lineinfile:
+        path: /etc/modprobe.d/vfio-pci.conf
+        line: "options vfio_pci allow_unsafe_interrupts=1"
+        create: true
+        mode: "0644"
+      when:
+        - pve_pcie_prereqs_ok
+        - pve_iommu_unsafe_interrupts
+
+    - name: Ignore MSR writes for Windows guests
+      ansible.builtin.lineinfile:
+        path: /etc/modprobe.d/vfio-pci.conf
+        line: "options kvm ignore_msrs=1 report_ignored_msrs=0"
+        create: true
+        mode: "0644"
+      when:
+        - pve_pcie_prereqs_ok
+        - pve_pcie_ignore_msrs
+
+    - name: Blacklist drivers that must not claim passed-through devices
+      ansible.builtin.copy:
+        content: |
+          {% for d in pve_vfio_blacklist_drivers %}
+          blacklist {{ d }}
+          {% endfor %}
+        dest: /etc/modprobe.d/vfio-blacklist.conf
+        mode: "0644"
+      when:
+        - pve_pcie_prereqs_ok
+        - pve_vfio_blacklist_drivers | length > 0
+
+    - name: Note that a reboot is required for passthrough to take effect
+      ansible.builtin.debug:
+        msg: >-
+          Passthrough configured. A REBOOT is required before vfio-pci binds
+          the passed-through devices. After reboot verify with:
+          'lspci -nnk' (Kernel driver in use: vfio-pci) and
+          'ls /sys/kernel/iommu_groups'.
+      when: pve_pcie_prereqs_ok
