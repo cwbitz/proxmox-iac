@@ -1,44 +1,62 @@
 ---
-# PVE Web/API RBAC for the standard PAM users created by the common role:
-#   ansible@pam -> PVEAdmin        (automation: manage VMs/storage/pools/backups,
-#                                   cannot touch user/ACL/realm or host system config)
-#   <admin>@pam -> Administrator   (operator daily-driver, full access) when
-#                                   common_admin_user is set
-# PAM users must exist as Linux users first (common role users.yml); pvesh only
-# registers PVE-side user metadata and the ACL — it never creates the PAM user.
+# terraform@pve bootstrap API token (day-0, Ansible side).
+# RBAC for the standard PAM users (ansible@pam -> PVEAdmin, admin@pam ->
+# Administrator) is managed by TERRAFORM (proxmox_virtual_environment_user /
+# proxmox_virtual_environment_role / proxmox_acl). The provider cannot create
+# the credentials it uses to authenticate, so this slice bootstraps the
+# terraform@pve user + API token ONCE; the token secret is printed at run end
+# for the operator to paste into terraform.tfvars (or PROXMOX_VE_API_TOKEN).
+# After bootstrap, `terraform import` can adopt the user/token resources.
 
 - name: List existing PVE users
   ansible.builtin.command: pvesh get /access/users --output-format json
   changed_when: false
   register: pve_rbac_users
 
-- name: List existing PVE ACLs
-  ansible.builtin.command: pvesh get /access/acl --output-format json
-  changed_when: false
-  register: pve_rbac_acls
-
-- name: Assemble the RBAC grant list (admin added when common_admin_user is set)
-  ansible.builtin.set_fact:
-    pve_rbac_grants: >-
-      {{ pve_rbac_grants_base
-         + ([{ 'user': common_admin_user + '@pam', 'role': 'Administrator' }]
-            if common_admin_user | default('') | string | trim | length > 0
-            else []) }}
-
-- name: Register PVE-side user metadata
-  ansible.builtin.command: pvesh create /access/users -userid {{ item.user }}
-  changed_when: true
-  loop: "{{ pve_rbac_grants }}"
-  when: item.user not in (pve_rbac_users.stdout | from_json | map(attribute='userid') | list)
-
-- name: Grant PVE roles via ACL at path /
+- name: Create the terraform@pve PVE user (bootstrap)
   ansible.builtin.command: >-
-    pvesh create /access/acl -path / -users {{ item.user }} -roles {{ item.role }}
+    pveum user add {{ pve_terraform_token_user }}
+    --password {{ pve_terraform_token_pass | default(omit) }}
   changed_when: true
-  loop: "{{ pve_rbac_grants }}"
-  when: >-
-    (pve_rbac_acls.stdout | from_json
-     | selectattr('path', 'equalto', '/')
-     | selectattr('users', 'contains', item.user)
-     | selectattr('roles', 'contains', item.role)
-     | list | length) == 0
+  no_log: true
+  when: pve_terraform_token_user not in (pve_rbac_users.stdout | from_json | map(attribute='userid') | list)
+
+- name: Grant the terraform@pve user the provider privileges (bootstrap)
+  ansible.builtin.command: >-
+    pveum acl modify / -user {{ pve_terraform_token_user }}
+    -role {{ pve_terraform_token_role | default('PVEVMAdmin') }}
+  changed_when: false
+
+- name: List existing API tokens
+  ansible.builtin.command: >-
+    pvesh get /access/users/{{ pve_terraform_token_user }}/token
+  changed_when: false
+  failed_when: false
+  register: pve_rbac_tokens
+
+- name: Compute whether the bootstrap token already exists
+  ansible.builtin.set_fact:
+    pve_rbac_token_exists: >-
+      {{ pve_rbac_tokens.stdout | from_json
+         | selectattr('tokenid', 'equalto', pve_terraform_token_id)
+         | list | length > 0 }}
+
+- name: Create the terraform API token (prints secret once)
+  ansible.builtin.command: >-
+    pveum user token add {{ pve_terraform_token_user }} {{ pve_terraform_token_id }}
+    --privsep 0
+  changed_when: true
+  register: pve_rbac_token_create
+  when: not pve_rbac_token_exists
+
+- name: Print the terraform API token secret (save to tfvars / env)
+  delegate_to: localhost
+  run_once: true
+  ansible.builtin.debug:
+    msg: >-
+      terraform@pve API token created (secret shown only once):
+      {{ pve_rbac_token_create.stdout_lines | default([]) }}
+      Set it in terraform/environments/pve/terraform.tfvars (proxmox_api_token)
+      or PROXMOX_VE_API_TOKEN.
+  when: pve_rbac_token_create.changed | default(false)
+  # noqa: no-handler (the token secret must be printed inline, not deferred)

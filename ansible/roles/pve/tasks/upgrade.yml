@@ -47,7 +47,7 @@
 - name: Perform online upgrade
   when: pve_upgrade_run
   block:
-    - name: Capture running kernel (pre-upgrade baseline)
+    - name: Capture running kernel before upgrade
       ansible.builtin.set_fact:
         pve_upgrade_running_kernel: "{{ ansible_facts.kernel }}"
 

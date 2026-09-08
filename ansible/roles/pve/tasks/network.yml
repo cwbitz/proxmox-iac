@@ -1,5 +1,5 @@
 ---
-# PVE host networking (baseline): make every vmbr* bridge VLAN-aware so VM
+# PVE host networking (base): make every vmbr* bridge VLAN-aware so VM
 # NICs can carry 802.1Q tags (tfvars vlan_id depends on this). The file is
 # re-rendered idempotently and only applied when it differs; APPLYING the
 # change is intentionally left to the operator (ifreload -a from the console

@@ -1,24 +1,20 @@
 ---
-# --- Secrets (shared vault, auto-generated via the common ensure_secrets) ----
+# --- Secrets (shared vault, auto-generated via ensure_secrets) ---------------
 
 - name: Ensure nut_slave_password exists in the shared vault
-  ansible.builtin.include_role:
-    name: common
-    tasks_from: ensure_secrets
+  ansible.builtin.include_tasks: ensure_secrets.yml
   vars:
-    common_ensure_secrets_component: nut
-    common_ensure_secrets_vault_file: "{{ pve_nut_vault_all_file }}"
-    common_ensure_secrets_list:
+    pve_ensure_secrets_component: nut
+    pve_ensure_secrets_vault_file: "{{ pve_nut_vault_all_file }}"
+    pve_ensure_secrets_list:
       - { var: nut_slave_password, type: hex, length: 24 }
 
 - name: Ensure nut_admin_password exists in the pve vault
-  ansible.builtin.include_role:
-    name: common
-    tasks_from: ensure_secrets
+  ansible.builtin.include_tasks: ensure_secrets.yml
   vars:
-    common_ensure_secrets_component: nut
-    common_ensure_secrets_vault_file: "{{ pve_nut_vault_pve_file }}"
-    common_ensure_secrets_list:
+    pve_ensure_secrets_component: nut
+    pve_ensure_secrets_vault_file: "{{ pve_nut_vault_pve_file }}"
+    pve_ensure_secrets_list:
       - { var: nut_admin_password, type: hex, length: 24 }
 
 - name: Remind distributing nut_slave_password to self-managed slaves

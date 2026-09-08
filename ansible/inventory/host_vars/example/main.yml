@@ -2,30 +2,33 @@
 # ==============================================================================
 # Per-host configuration (inventory/host_vars/<host>/main.yml)
 # ==============================================================================
-# THE single per-host variable file the user maintains. Copy this file to
-# host_vars/<managed-host>/main.yml for every managed host (PVE hosts, VMs,
-# PBS machines). Secrets stay in the encrypted vault_secrets.yml next to this
-# file (auto-generated user_password / ansible_password). Role-internal and
-# SSH key-resolution internals are NOT maintained here.
+# THE single per-host variable file the operator maintains. Copy this file to
+# host_vars/<pve-host>/main.yml for every PVE host. Secrets stay in the
+# encrypted vault_secrets.yml next to this file (auto-generated pve_admin_pass /
+# ansible_password). Role-internal and SSH key-resolution internals are NOT
+# maintained here.
 
 # --- Standard users ----------------------------------------------------------
 # The 'ansible' automation user is always created (key-only, NOPASSWD sudo).
+# The 'terraform' SSH user (key-only, NOPASSWD sudo) is created only when
+# terraform_ssh_pubkey_file is set (bpg provider node access).
 # Set an admin user for personal daily maintenance (password sudo);
-# leave empty to skip the admin user.
-common_admin_user: "admin"
+# leave pve_admin_user empty to skip the admin user.
+pve_admin_user: "admin"
 # Public key FILES on the control node (private keys stay with the operator).
-# ansible_pubkey_file is the automation key (the same cloud-init CI key that
-# Terraform injects as ci_ssh_public_key); user_pubkey_file is the operator's
-# personal key. Reuse the same values on every host if you reuse one key.
-ansible_pubkey_file: "/home/ubuntu/.ssh/id_ed25519_ci.pub"
-user_pubkey_file: "/home/ubuntu/.ssh/id_ed25519.pub"
+# ansible_ssh_pubkey_file is the automation key; pve_ssh_pubkey_file is the
+# operator's personal key; terraform_ssh_pubkey_file is the provider SSH key.
+# Reuse the same values on every host if you reuse one key.
+ansible_ssh_pubkey_file: "/home/ubuntu/.ssh/id_ed25519_ci.pub"
+pve_ssh_pubkey_file: "/home/ubuntu/.ssh/id_ed25519.pub"
+terraform_ssh_pubkey_file: "/home/ubuntu/.ssh/id_ed25519_tf.pub"
 
 # --- sshd hardening ----------------------------------------------------------
 # Disable password authentication and restrict root to key-only login, but
 # only when the target's effective value differs. The project does NOT preset
 # PermitRootLogin on first connection; root login policy is the operator's
 # responsibility. Set false to skip hardening entirely.
-common_sshd_harden: true
+pve_sshd_harden_enable: true
 
 # --- Time & locale ----------------------------------------------------------
 # Global defaults (timezone / apt_mirror_enabled / apt_mirror_provider /

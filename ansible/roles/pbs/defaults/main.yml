@@ -1,4 +1,0 @@
----
-# Standalone Proxmox Backup Server on a dedicated bare metal machine.
-# The PBS ISO ships the server pre-installed, so no package/repo setup is
-# needed here; datastore and services are handled by the shared common role.

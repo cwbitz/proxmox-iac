@@ -1,13 +1,12 @@
 ---
 # Device-as-role dispatcher for the PVE host. Concerns are exposed as tags so
-# a subset can be selected with `--tags`. Each baseline concern carries both
+# a subset can be selected with `--tags`. Each base concern carries both
 # its own noun tag (users / sshd / repo / nag / monitoring) and the umbrella
-# `baseline` tag, so `--tags baseline` runs the whole baseline while
+# `base` tag, so `--tags base` runs the whole base while
 # `--tags repo` (or `--tags nag`, ...) targets a single concern. The other
-# slices keep a single noun tag each (upgrade / nut / pbs / backup /
-# passthrough), where `backup` reconciles (prunes) PVE backup jobs against
-# the VM fleet — per-VM job creation lives in the vm role (backup_job.yml).
-# Reserved for the future (not yet implemented): cluster / ceph / ha / watchdog.
+# slices keep a single noun tag each (upgrade / nut / pbs / templates /
+# passthrough). Reserved for the future (not yet implemented):
+# cluster / ceph / ha / watchdog.
 # Static import_tasks inherit the tag to every task in the file; without
 # --tags the whole role runs. preflight always runs (tags: [preflight] still
 # applies to it, so --tags preflight runs just the preflight check).
@@ -16,37 +15,33 @@
   ansible.builtin.import_tasks: preflight.yml
   tags: [preflight]
 
-- name: Provision standard users (shared common role)
-  ansible.builtin.include_role:
-    name: common
-    tasks_from: users
-  tags: [baseline, users]
+- name: Provision standard users (ansible / terraform / admin)
+  ansible.builtin.import_tasks: users.yml
+  tags: [base, users]
 
-- name: Harden sshd (shared common role)
-  ansible.builtin.include_role:
-    name: common
-    tasks_from: sshd_harden
-  tags: [baseline, sshd]
+- name: Harden sshd
+  ansible.builtin.import_tasks: sshd_harden.yml
+  tags: [base, sshd]
 
-- name: Configure apt repositories (version detection + enterprise removal + no-subscription)
+- name: Configure apt repositories (mirror + version detection + enterprise removal + no-subscription)
   ansible.builtin.import_tasks: repositories.yml
-  tags: [baseline, repo]
+  tags: [base, repo]
 
 - name: Remove subscription nag (version-proof content patching)
   ansible.builtin.import_tasks: subscription_nag.yml
-  tags: [baseline, nag]
+  tags: [base, nag]
 
 - name: Configure monitoring (node exporter)
   ansible.builtin.import_tasks: monitoring.yml
-  tags: [baseline, monitoring]
+  tags: [base, monitoring]
 
-- name: Configure PVE RBAC for standard users (Web/API)
+- name: Create the terraform@pve bootstrap API token (day-0, printed once)
   ansible.builtin.import_tasks: rbac.yml
-  tags: [baseline, rbac]
+  tags: [base, rbac]
 
 - name: Configure PVE host networking (VLAN-aware vmbr bridges)
   ansible.builtin.import_tasks: network.yml
-  tags: [baseline, network]
+  tags: [base, network]
 
 - name: Include PVE upgrade tasks (dist-upgrade + kernel reboot)
   ansible.builtin.import_tasks: upgrade.yml
@@ -56,13 +51,13 @@
   ansible.builtin.import_tasks: nut.yml
   tags: [nut]
 
-- name: Include PVE PBS tasks (local backup server)
+- name: Include PVE PBS tasks (local backup server + storage registration)
   ansible.builtin.import_tasks: pbs.yml
   tags: [pbs]
 
-- name: Prune orphaned PVE backup jobs (reconcile against managed VM ids)
-  ansible.builtin.import_tasks: backup_prune.yml
-  tags: [backup]
+- name: Include cloud-init VM template creation tasks
+  ansible.builtin.import_tasks: templates.yml
+  tags: [templates]
 
 - name: Configure PCIe/GPU passthrough (BIOS-prerequisite gated)
   ansible.builtin.import_tasks: passthrough.yml

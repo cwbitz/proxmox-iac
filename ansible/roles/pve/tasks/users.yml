@@ -1,0 +1,118 @@
+---
+- name: Ensure per-host user secrets (pve_admin_pass / ansible_password)
+  ansible.builtin.include_tasks: ensure_secrets.yml
+  vars:
+    pve_ensure_secrets_component: users
+    pve_ensure_secrets_per_host: true
+    pve_ensure_secrets_vault_file: >-
+      {{ playbook_dir }}/../inventory/host_vars/{{ inventory_hostname }}/vault_secrets.yml
+    pve_ensure_secrets_list:
+      - var: pve_admin_pass
+        type: hex
+        length: 24
+      - var: ansible_password
+        type: hex
+        length: 24
+
+- name: Assert the ansible public key file is configured
+  ansible.builtin.assert:
+    that:
+      - ansible_ssh_pubkey_file | default('') | string | length > 0
+    fail_msg: >-
+      Set ansible_ssh_pubkey_file to the path of the 'ansible' user's public key
+      on the control node.
+
+- name: Create the ansible automation user
+  ansible.builtin.user:
+    name: ansible
+    shell: /bin/bash
+    create_home: true
+    home: /home/ansible
+    password: "{{ ansible_password | password_hash('sha512', 65534 | random(seed=inventory_hostname + ansible_password) | string) }}"
+  no_log: true
+
+- name: Install the ansible user's public key
+  ansible.posix.authorized_key:
+    user: ansible
+    key: "{{ lookup('file', ansible_ssh_pubkey_file) }}"
+    state: present
+
+- name: Grant the ansible user passwordless sudo
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/ansible
+    content: "ansible ALL=(ALL) NOPASSWD: ALL\n"
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+
+# --- terraform SSH user (provider node access, key-only + NOPASSWD sudo) ----
+# The bpg provider connects over SSH as this user (replaces root) for file
+# uploads / disk imports. Created only when terraform_ssh_pubkey_file is set.
+
+- name: Provision the terraform SSH user
+  when: terraform_ssh_pubkey_file | default('') | string | length > 0
+  block:
+    - name: Create the terraform user
+      ansible.builtin.user:
+        name: terraform
+        shell: /bin/bash
+        create_home: true
+        home: /home/terraform
+      no_log: true
+
+    - name: Install the terraform user's public key
+      ansible.posix.authorized_key:
+        user: terraform
+        key: "{{ lookup('file', terraform_ssh_pubkey_file) }}"
+        state: present
+
+    - name: Grant the terraform user passwordless sudo
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/terraform
+        content: "terraform ALL=(ALL) NOPASSWD: ALL\n"
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s
+
+# --- Optional admin user (created only when pve_admin_user is set) -----------
+
+- name: Provision the admin user
+  when: pve_admin_user | default('') | string | trim | length > 0
+  block:
+    - name: Assert the admin user name is a valid Linux username
+      ansible.builtin.assert:
+        that:
+          - pve_admin_user is match('^[a-z_][a-z0-9_-]*[$]?$')
+        fail_msg: >-
+          pve_admin_user '{{ pve_admin_user }}' is not a valid Linux
+          username (lowercase letters, digits, '-', '_', optional trailing '$').
+
+    - name: Assert the admin public key file is configured
+      ansible.builtin.assert:
+        that:
+          - pve_ssh_pubkey_file | default('') | string | length > 0
+        fail_msg: >-
+          Set pve_ssh_pubkey_file to the path of the admin user's public key on
+          the control node.
+
+    - name: Create the admin user
+      ansible.builtin.user:
+        name: "{{ pve_admin_user }}"
+        shell: /bin/bash
+        create_home: true
+        home: "/home/{{ pve_admin_user }}"
+        groups: "{{ pve_admin_groups | default('sudo') }}"
+        append: true
+        password: "{{ pve_admin_pass | password_hash('sha512', 65534 | random(seed=inventory_hostname + pve_admin_pass) | string) }}"
+      no_log: true
+
+    - name: Install the admin user's public key
+      ansible.posix.authorized_key:
+        user: "{{ pve_admin_user }}"
+        key: "{{ lookup('file', pve_ssh_pubkey_file) }}"
+        state: present
+
+    - name: Grant the admin user password sudo
+      ansible.builtin.copy:
+        dest: "/etc/sudoers.d/{{ pve_admin_user }}"
+        content: "{{ pve_admin_user }} ALL=(ALL) ALL\n"
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s

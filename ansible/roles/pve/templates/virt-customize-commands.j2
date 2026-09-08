@@ -1,0 +1,23 @@
+# virt-customize commands file (--commands-from-file)
+# Rendered per template; common customization + distro-specific blocks.
+# Reference: https://blog.skk.moe/post/proxmox-ve-customize-debian-cloud-image/
+
+--timezone {{ pve_template_defaults.timezone }}
+--install {{ (pve_template_base_packages + pve_template_extra_packages) | join(',') }}
+--delete /var/log/*.log
+--delete /var/lib/apt/lists/*
+--truncate /etc/machine-id
+{% if pve_template_defaults.ntp_servers | length > 0 %}
+--append-line /etc/systemd/timesyncd.conf:NTP={{ pve_template_defaults.ntp_servers | join(' ') }}
+--run-command systemctl enable --now systemd-timesyncd
+{% endif %}
+{% if pve_template_os in ['debian', 'ubuntu', 'kali'] %}
+--run-command sed -i 's|generate_mirrorlists: true|generate_mirrorlists: false|g' /etc/cloud/cloud.cfg.d/01_debian_cloud.cfg || true
+--run-command sed -i 's|Types: deb deb-src|Types: deb|g' /etc/apt/sources.list.d/debian.sources || true
+--run-command sed -i 's|deb\.debian\.org|{{ pve_template_mirror_root }}|g; s|security\.debian\.org|{{ pve_template_mirror_root }}|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+--append-line /etc/default/grub:GRUB_DISABLE_OS_PROBER=true
+--run-command update-grub
+{% endif %}
+{% for cmd in pve_template_extra_customize %}
+{{ cmd }}
+{% endfor %}

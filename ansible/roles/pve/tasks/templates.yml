@@ -1,0 +1,40 @@
+---
+# Cloud-init VM template creation (slice: templates).
+# Downloads official generic/genericcloud images (deduplicated per
+# (os, os_version, flavor)), customizes them offline with virt-customize, and
+# converts each into a PVE template. User/password/keys/hardening are NOT done
+# here — they are injected by Terraform at VM creation (cloud-init user-data).
+
+- name: Resolve template source arch naming
+  ansible.builtin.set_fact:
+    pve_template_host_arch: "{{ ansible_facts.architecture | default('x86_64') }}"
+
+- name: Assert libguestfs-tools availability (virt-customize)
+  ansible.builtin.shell: command -v virt-customize # noqa: command-instead-of-shell
+  changed_when: false
+  failed_when: false
+  register: pve_template_vc_bin
+
+- name: Install libguestfs-tools when missing
+  ansible.builtin.apt:
+    name: libguestfs-tools
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: pve_template_vc_bin.rc != 0
+
+- name: Create cloud-init VM templates
+  ansible.builtin.include_tasks: templates_item.yml
+  loop: "{{ pve_templates }}"
+  loop_control:
+    loop_var: tpl
+  when: pve_templates | length > 0
+
+- name: Report the created VM templates
+  ansible.builtin.debug:
+    msg: >-
+      Cloud-init templates ready: {{ pve_templates | map(attribute='name') | list }}
+      (vm_ids: {{ pve_templates | map(attribute='vm_id') | list }}).
+      Set clone_template.vm_id in terraform/environments/pve/terraform.tfvars
+      to the template to clone.
+  when: pve_templates | length > 0

@@ -1,0 +1,111 @@
+---
+# Switch the Debian base apt sources to a CN mirror (TUNA by default).
+# Invoked by device roles BEFORE any apt operation (PVE base, Debian VMs,
+# PBS). Only the standard Debian repositories are redirected:
+#   - one-line style  /etc/apt/sources.list
+#   - deb822 style    /etc/apt/sources.list.d/debian.sources
+# Repository-specific sources (e.g. Proxmox enterprise / no-subscription in the
+# pve role) are NEVER rewritten - this slice only maps the Debian archive host
+# (deb.debian.org / security.debian.org) to the chosen mirror root.
+# Opt out entirely with apt_mirror_enabled: false.
+
+- name: Resolve the apt mirror base URLs
+  ansible.builtin.set_fact:
+    pve_apt_mirror_active: "{{ apt_mirror_enabled | default(true) }}"
+    pve_apt_mirror_root: >-
+      {{
+        (apt_mirror_base_url | default('') | trim | length > 0)
+        | ternary(apt_mirror_base_url, pve_apt_mirror_presets[pve_apt_mirror_provider].root)
+      }}
+    pve_apt_mirror_base: "{{ pve_apt_mirror_root }}/debian"
+    pve_apt_mirror_security: "{{ pve_apt_mirror_root }}/debian-security"
+
+- name: Assert a valid apt mirror provider
+  ansible.builtin.assert:
+    that:
+      - not pve_apt_mirror_active or pve_apt_mirror_provider in pve_apt_mirror_presets
+    fail_msg: >-
+      apt_mirror_provider '{{ pve_apt_mirror_provider }}' is not supported.
+      Supported: {{ pve_apt_mirror_presets.keys() | sort | join(', ') }}.
+
+- name: Configure the Debian apt mirror
+  when: pve_apt_mirror_active
+  block:
+    - name: Assert a mirror base URL is available
+      ansible.builtin.assert:
+        that:
+          - pve_apt_mirror_base | trim | length > 0
+        fail_msg: >-
+          Could not resolve an apt mirror base URL. Either select a known
+          provider (apt_mirror_provider: tuna|ustc) or provide
+          apt_mirror_base_url (custom).
+
+    - name: Check for the one-line sources.list
+      ansible.builtin.stat:
+        path: /etc/apt/sources.list
+      register: pve_apt_mirror_oneline_target
+
+    - name: Check for the deb822 debian.sources
+      ansible.builtin.stat:
+        path: /etc/apt/sources.list.d/debian.sources
+      register: pve_apt_mirror_deb822_target
+
+    # --- one-line style sources.list ----------------------------------------
+    - name: Rewrite the one-line Debian sources.list to the mirror
+      ansible.builtin.replace:
+        path: /etc/apt/sources.list
+        regexp: '^(deb(?:-src)?\s+)https?://deb\.debian\.org/debian(?!-)'
+        replace: '\1{{ pve_apt_mirror_base }}'
+        backup: true
+      register: pve_apt_mirror_oneline
+      failed_when: false
+      when: pve_apt_mirror_oneline_target.stat.exists
+
+    - name: Rewrite the one-line security sources.list (separate security host)
+      ansible.builtin.replace:
+        path: /etc/apt/sources.list
+        regexp: '^(deb(?:-src)?\s+)https?://(?:deb\.debian\.org/debian-security|security\.debian\.org/debian-security)(?=\s|$)'
+        replace: '\1{{ pve_apt_mirror_security }}'
+        backup: true
+      register: pve_apt_mirror_oneline_sec
+      failed_when: false
+      when:
+        - pve_apt_mirror_oneline_target.stat.exists
+
+    # --- deb822 style sources.list.d/debian.sources --------------------------
+    - name: Rewrite the deb822 Debian URIs to the mirror
+      ansible.builtin.replace:
+        path: /etc/apt/sources.list.d/debian.sources
+        regexp: '^(URIs:)\s*https?://deb\.debian\.org/debian(?!-)'
+        replace: '\1 {{ pve_apt_mirror_base }}'
+        backup: true
+      register: pve_apt_mirror_deb822
+      when: pve_apt_mirror_deb822_target.stat.exists
+
+    - name: Rewrite the deb822 security URIs (separate security host)
+      ansible.builtin.replace:
+        path: /etc/apt/sources.list.d/debian.sources
+        regexp: '^(URIs:)\s*https?://(?:deb\.debian\.org/debian-security|security\.debian\.org/debian-security)(?=\s*$)'
+        replace: '\1 {{ pve_apt_mirror_security }}'
+        backup: true
+      register: pve_apt_mirror_deb822_sec
+      when: pve_apt_mirror_deb822_target.stat.exists
+
+    - name: Compute whether any apt source changed
+      ansible.builtin.set_fact:
+        pve_apt_mirror_changed: >-
+          {{ (pve_apt_mirror_oneline is defined and pve_apt_mirror_oneline.changed) or
+             (pve_apt_mirror_oneline_sec is defined and pve_apt_mirror_oneline_sec.changed) or
+             (pve_apt_mirror_deb822 is defined and pve_apt_mirror_deb822.changed) or
+             (pve_apt_mirror_deb822_sec is defined and pve_apt_mirror_deb822_sec.changed) }}
+
+    - name: Update the apt cache after mirror change
+      ansible.builtin.apt:
+        update_cache: true
+      when: pve_apt_mirror_changed
+
+    - name: Report the configured apt mirror
+      ansible.builtin.debug:
+        msg: >-
+          Debian apt mirror set to base={{ pve_apt_mirror_base }}
+          security={{ pve_apt_mirror_security }}.

@@ -1,7 +1,0 @@
----
-# Standalone Proxmox Backup Server (bare metal PBS ISO machine)
-# Role: pbs -> common
-
-pbs_datastore_device: "" # set a UUID/partition to enable PBS
-pbs_datastore_path: /mnt/pbs_datastore
-pbs_datastore_name: local

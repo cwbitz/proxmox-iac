@@ -1,7 +1,7 @@
 ---
 # PVE host configuration shared across the pve role slices.
 
-# baseline slice (host baseline; owns the PVE apt sources)
+# base slice (host base; owns the PVE apt sources)
 pve_enterprise_repo_remove: true
 pve_no_subscription_repo: true
 pve_remove_subscription_nag: true
@@ -16,7 +16,7 @@ pve_nut_ups_name: ups
 pve_nut_driver: "" # "" => auto-detected by nut-scanner (usbhid-ups etc.)
 pve_nut_battery_charge_low: 30
 
-# --- PBS on this PVE host (role: pve, slice pbs -> common role) --------------
+# --- PBS on this PVE host (role: pve, slice pbs) ------------------------------
 # PBS runs only when pbs_datastore_device is explicitly set.
 # Prefer a dedicated internal disk or an external PSSD over the system disk.
 pbs_datastore_device: "" # e.g. "UUID=..." ; empty => PBS skipped
@@ -25,13 +25,49 @@ pbs_datastore_path: /mnt/pbs_datastore
 # --- PVE-side PBS storage registration (Ansible, pve role pbs slice) --------
 # Registers each repository as PVE storage via `pvesm add` (writes
 # /etc/pve/storage.cfg). The password is taken from the vault
-# (pbs_backup_password); username defaults to common_pbs_backup_user
-# (backup@pbs); fingerprint from each PBS dashboard. Empty => no storage.
-# Example:
+# (pbs_backup_password); username defaults to pve_pbs_user (backup@pbs);
+# fingerprint from the PBS dashboard / `proxmox-backup-manager cert info`.
+# Empty => no storage. Example:
 # pve_pbs_storage_entries:
-#   - { id: pbs-local,      server: "10.10.10.10", datastore: local, fingerprint: "AA:BB:..." }
-#   - { id: pbs-standalone, server: "10.10.10.60", datastore: local, fingerprint: "DD:EE:..." }
+#   - { id: pbs-local, server: "10.10.10.10", datastore: local, fingerprint: "AA:BB:..." }
 pve_pbs_storage_entries: []
+
+# --- Cloud-init VM templates (role: pve, slice templates) ---------------------
+# Builds cloud-init templates from official generic/genericcloud images.
+# pve_templates[].vm_id is REQUIRED (explicit, no auto-increment). The base
+# image is downloaded ONCE per (os, os_version, flavor) triple into
+# pve_template_cache_dir; each template runs its own virt-customize pass and is
+# converted into a PVE template. No sshd hardening is done here — instance
+# users/groups/password/keys/hardening are injected by Terraform at VM creation.
+pve_template_cache_dir: /var/lib/vz/template/iso/cloud-init
+pve_template_defaults:
+  storage: local-lvm
+  bridge: vmbr0
+  cores: 1
+  memory_mb: 1024
+  disk_size_gb: 10
+  ci_user: "{{ pve_admin_user | default('admin') }}"
+  timezone: "{{ timezone }}"
+  ntp_servers: "{{ ntp_servers }}"
+  apt_mirror_provider: "{{ apt_mirror_provider | default('tuna') }}"
+  apt_mirror_base_url: "{{ apt_mirror_base_url | default('') }}"
+  extra_packages: []
+  extra_customize: []
+pve_templates: []
+# Example:
+# pve_templates:
+#   - name: debian-13-generic
+#     os: debian
+#     os_version: trixie
+#     flavor: generic
+#     vm_id: 91000
+#   - name: debian-13-docker
+#     os: debian
+#     os_version: trixie
+#     flavor: generic
+#     vm_id: 91001
+#     customize:
+#       extra_packages: [docker-ce, docker-ce-cli, containerd.io]
 
 # --- PCIe/GPU passthrough (role: pve, slice passthrough) ---------------------
 # BIOS prerequisites (VT-x/AMD-V + VT-d/AMD-Vi) are detected before any change;

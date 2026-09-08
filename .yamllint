@@ -1,0 +1,17 @@
+---
+# yamllint configuration for the repo.
+# Terraform/Ansible template files (*.tpl, *.j2) are NOT plain YAML: they
+# contain template directives (e.g. Terraform %{ if } / ${var}, Ansible
+# {{ var }}) and required format headers (e.g. cloud-init #cloud-config) that
+# no YAML parser can read before rendering, so they are excluded here.
+extends: default
+
+rules:
+  # Ansible/handwritten YAML commonly omits the --- document start.
+  document-start:
+    present: true
+    level: warning
+
+ignore:
+  - "*.tpl"
+  - "*.j2"

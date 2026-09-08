@@ -47,10 +47,7 @@ resource "proxmox_virtual_environment_vm" "this" {
       domain  = var.dns.domain
       servers = var.dns.servers
     }
-    user_account {
-      username = var.ci_user.username
-      keys     = [trimspace(var.ci_user.ssh_public_key)]
-    }
+    user_data_file_id = proxmox_virtual_environment_file.user_data.id
   }
 
   agent {

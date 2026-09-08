@@ -1,9 +1,27 @@
 ---
-# PVE host role: device-as-role for the PVE hypervisor.
-# Task files are dispatched from tasks/main.yml by tags:
-#   baseline / upgrade / nut / pbs / backup
+# PVE host role: device-as-role for the PVE hypervisor (the only Ansible-managed
+# host in this project). Task files are dispatched from tasks/main.yml by tags:
+#   base (users/sshd/repo/nag/monitoring/rbac/network) / upgrade / nut /
+#   pbs / templates / passthrough
+# NOTE: pbs_datastore_* variables use the project-level namespace (user
+# convention), hence the var-naming noqa.
 
-# --- baseline -------------------------------------------------------------
+# --- Debian apt mirror --------------------------------------------------------
+# Default provider preset is TUNA (Tsinghua). Select with apt_mirror_provider
+# (group_vars/all): "tuna" | "ustc". For a custom mirror, set apt_mirror_base_url
+# to the mirror ROOT that mirrors both /debian and /debian-security (e.g.
+# "https://mirrors.aliyun.com"); the /debian and /debian-security path components
+# are appended automatically. Set apt_mirror_enabled=false to keep the
+# OS-provided Debian sources.
+pve_apt_mirror_presets:
+  tuna:
+    root: "https://mirrors.tuna.tsinghua.edu.cn"
+  ustc:
+    root: "https://mirrors.ustc.edu.cn"
+pve_apt_mirror_provider: "{{ apt_mirror_provider | default('tuna') }}"
+pve_apt_mirror_base_url: "{{ apt_mirror_base_url | default('') }}"
+
+# --- base -------------------------------------------------------------
 # APT repo scheme (https avoids metadata sniffing on the wire).
 pve_repo_scheme: https
 pve_enterprise_repo_remove: true
@@ -82,13 +100,34 @@ pve_upgrade_show_pveversion: true
 # running + newest kernels). Only runs once the newest kernel is booted.
 pve_upgrade_remove_old_kernels: true
 
-# --- PVE RBAC (Web/API users, baseline slice) --------------------------------
-# PAM users (ansible, common_admin_user) are created by the common role; these
-# grants register them in PVE and assign roles via an ACL at path /.
-#   ansible@pam -> PVEAdmin (automation: VMs/storage, not user/ACL/system)
-#   <admin>@pam -> Administrator (operator daily-driver) when common_admin_user
+# --- Standard users ----------------------------------------------------------
+# The 'ansible' automation user is ALWAYS created (this project connects as it
+# over SSH, key-only). The admin user is created only when pve_admin_user is
+# set (a personal daily-maintenance account with password sudo). The terraform
+# user is created only when terraform_ssh_pubkey_file is set (provider SSH).
+# User-facing values (pve_admin_user, pve_admin_groups, ansible_ssh_pubkey_file,
+# pve_ssh_pubkey_file, terraform_ssh_pubkey_file, pve_sshd_harden_enable) are
+# consolidated per host in inventory/host_vars/<host>/main.yml -- see the example.
+pve_admin_user: ""
+pve_admin_groups: "sudo"
+# Public key FILES on the CONTROL node (placeholder; must be set per host in
+# host_vars/<host>/main.yml). Private keys stay with the operator.
+ansible_ssh_pubkey_file: "" # noqa: var-naming[no-role-prefix]
+pve_ssh_pubkey_file: "" # noqa: var-naming[no-role-prefix]
+terraform_ssh_pubkey_file: "" # noqa: var-naming[no-role-prefix]
+
+# --- sshd hardening (applied only when the effective value differs) ---------
+pve_sshd_harden_enable: true
+
+# --- PVE RBAC (Web/API users, base slice) --------------------------------
+# ansible@pam -> PVEAdmin (automation: VMs/storage, not user/ACL/system).
+# RBAC grants for the standard PAM users are managed by TERRAFORM
+# (proxmox_virtual_environment_user/_role/proxmox_acl); the only Ansible-side
+# RBAC item is the terraform@pve bootstrap API token (rbac.yml, day-0).
 pve_rbac_grants_base:
   - { user: ansible@pam, role: PVEAdmin }
+pve_terraform_token_id: terraform
+pve_terraform_token_user: terraform@pve
 
 # --- NUT master -------------------------------------------------------------
 pve_nut_install_packages: true
@@ -108,7 +147,7 @@ pve_nut_vault_all_file: "{{ playbook_dir }}/../inventory/group_vars/all/vault.ym
 pve_nut_vault_pve_file: "{{ playbook_dir }}/../inventory/group_vars/pve/vault.yml"
 pve_nut_config_group: nut
 
-# --- PBS local (shared logic in the `common` role) ---------------------------
+# --- PBS local ----------------------------------------------------------------
 # NOTE: pbs_datastore_* variables use the project-level namespace (user
 # convention), hence the var-naming noqa.
 pbs_datastore_device: "" # noqa: var-naming[no-role-prefix] PBS runs only when this is explicitly set
@@ -117,12 +156,113 @@ pbs_datastore_name: local # noqa: var-naming[no-role-prefix]
 pbs_datastore_fs: ext4 # noqa: var-naming[no-role-prefix]
 pbs_datastore_mount_opts: defaults,noatime,nofail # noqa: var-naming[no-role-prefix]
 
+# Shared vault (controller side) + dedicated least-privilege PBS user used for
+# PVE-side storage registration (pbs_backup_password is auto-generated into
+# all/vault.yml). pve_pbs_role is the PBS built-in ACL role granted to the user
+# on the datastore (DatastoreBackup = create/restore backups only).
+pve_vault_all_file: "{{ playbook_dir }}/../inventory/group_vars/all/vault.yml"
+pve_pbs_user: backup@pbs
+pve_pbs_role: DatastoreBackup
+
 # PVE-side PBS storage registration (pbs slice): one entry per repository.
 # Set in group_vars/pve/vars.yml (pve_pbs_storage_entries); the password comes
-# from the vault (pbs_backup_password), username defaults to backup@pbs.
-# Per-VM backup jobs are NOT created here — they are per VM in the vm role
-# (tfvars backup{} -> vm_backup_* host vars). This slice only prunes orphans.
+# from the vault (pbs_backup_password), username defaults to pve_pbs_user.
+# Per-VM backup jobs are created by TERRAFORM (proxmox_backup_job).
 pve_pbs_storage_entries: []
+
+# --- Cloud-init VM templates (slice templates) -------------------------------
+# Presets: official cloud-init image URL patterns per (os, os_version, arch).
+# arch_naming maps ansible_facts.architecture (x86_64/aarch64) to each distro's
+# convention. checksum_url is the sum file published next to the image.
+# flavor: the image flavor in the filename (default "generic"); only distros
+# shipping multiple flavors use it (Debian generic/genericcloud, Kali
+# genericcloud, Fedora Generic). NixOS is intentionally NOT included (no
+# official prebuilt cloud-init image; declarative rootfs is not virt-customize
+# friendly).
+pve_template_presets:
+  debian:
+    url: "https://cloud.debian.org/images/cloud/{{ os_version }}/latest/debian-{{ os_version }}-{{ flavor }}-{{ arch }}.qcow2"
+    checksum_url: "https://cloud.debian.org/images/cloud/{{ os_version }}/latest/SHA512SUMS"
+    checksum_algorithm: sha512
+    arch_naming:
+      x86_64: amd64
+      aarch64: arm64
+    flavor_default: generic
+  ubuntu:
+    url: "https://cloud-images.ubuntu.com/releases/{{ os_version }}/release/ubuntu-{{ os_version }}-server-cloudimg-{{ arch }}.img"
+    checksum_url: "https://cloud-images.ubuntu.com/releases/{{ os_version }}/release/SHA256SUMS"
+    checksum_algorithm: sha256
+    arch_naming:
+      x86_64: amd64
+      aarch64: arm64
+    flavor_default: genericcloud
+  rocky:
+    url: "https://dl.rockylinux.org/pub/rocky/{{ os_version }}/images/{{ arch }}/Rocky-{{ os_version }}-GenericCloud-Base.latest.{{ arch }}.qcow2"
+    checksum_url: "https://dl.rockylinux.org/pub/rocky/{{ os_version }}/images/{{ arch }}/CHECKSUM"
+    checksum_algorithm: sha256
+    arch_naming:
+      x86_64: x86_64
+      aarch64: aarch64
+    flavor_default: GenericCloud
+  almalinux:
+    url: "https://repo.almalinux.org/almalinux/{{ os_version }}/cloud/{{ arch }}/images/AlmaLinux-{{ os_version }}-GenericCloud-latest.{{ arch }}.qcow2"
+    checksum_url: "https://repo.almalinux.org/almalinux/{{ os_version }}/cloud/{{ arch }}/images/CHECKSUM"
+    checksum_algorithm: sha256
+    arch_naming:
+      x86_64: x86_64
+      aarch64: aarch64
+    flavor_default: GenericCloud
+  fedora:
+    url: >-
+      https://download.fedoraproject.org/pub/fedora/linux/releases/{{ os_version }}/
+      Cloud/{{ arch }}/images/Fedora-Cloud-Base-{{ flavor }}-{{ os_version }}-1.1.{{ arch }}.qcow2
+    checksum_url: >-
+      https://download.fedoraproject.org/pub/fedora/linux/releases/{{ os_version }}/
+      Cloud/{{ arch }}/images/Fedora-Cloud-{{ os_version }}-1.1-{{ arch }}-CHECKSUM
+    checksum_algorithm: sha256
+    arch_naming:
+      x86_64: x86_64
+      aarch64: aarch64
+    flavor_default: Generic
+  opensuse:
+    url: "https://download.opensuse.org/distribution/leap/{{ os_version }}/appliances/Leap-{{ os_version }}-Minimal-VM.{{ arch }}-Cloud.qcow2"
+    checksum_url: "https://download.opensuse.org/distribution/leap/{{ os_version }}/appliances/Leap-{{ os_version }}-Minimal-VM.{{ arch }}-Cloud.qcow2.sha256"
+    checksum_algorithm: sha256
+    arch_naming:
+      x86_64: x86_64
+      aarch64: aarch64
+    flavor_default: ""
+  arch:
+    url: "https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-{{ arch }}-cloudimg.qcow2"
+    checksum_url: "https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-{{ arch }}-cloudimg.qcow2.SHA256"
+    checksum_algorithm: sha256
+    arch_naming:
+      x86_64: x86_64
+      aarch64: aarch64
+    flavor_default: ""
+  kali:
+    url: "https://kali.download/cloud-images/current/kali-linux-{{ os_version }}-cloud-{{ flavor }}-{{ arch }}.tar.xz"
+    checksum_url: "https://kali.download/cloud-images/current/SHA256SUMS"
+    checksum_algorithm: sha256
+    arch_naming:
+      x86_64: amd64
+      aarch64: arm64
+    flavor_default: genericcloud
+    archive: tar.xz
+
+# Common virt-customize customization (timezone/NTP/mirror/guest-agent/packages/
+# cleanup/machine-id). Debian family gets os-prober disable + update-grub +
+# deb-src disable + cloud-init mirrorlist freeze.
+pve_template_cache_dir: /var/lib/vz/template/iso/cloud-init
+pve_template_base_packages:
+  - wget
+  - curl
+  - sudo
+  - vim
+  - htop
+  - rsync
+  - qemu-guest-agent
+  - ca-certificates
 
 # --- PCIe/GPU passthrough ----------------------------------------------------
 # Prerequisites are detected BEFORE any change: if the BIOS prerequisites are

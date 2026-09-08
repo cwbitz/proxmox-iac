@@ -1,0 +1,221 @@
+---
+# Per-template build tasks (looped by templates.yml via include_tasks; loop_var
+# is `tpl`). Builds ONE cloud-init template from a cached base image.
+
+- name: Assert the template has an explicit vm_id
+  ansible.builtin.assert:
+    that:
+      - tpl.vm_id is defined and tpl.vm_id | int > 0
+    fail_msg: >-
+      pve_templates[].vm_id is REQUIRED for template '{{ tpl.name }}'
+      (explicit, no auto-increment).
+
+- name: Assert the OS is supported
+  ansible.builtin.assert:
+    that:
+      - tpl.os in pve_template_presets
+    fail_msg: >-
+      pve_template_presets has no entry for os '{{ tpl.os }}'.
+      Supported: {{ pve_template_presets.keys() | sort | join(', ') }}.
+
+- name: Check whether the PVE template already exists
+  ansible.builtin.command: qm list
+  changed_when: false
+  register: pve_template_qm_list
+
+- name: Skip if the template already exists
+  ansible.builtin.debug:
+    msg: "PVE template '{{ tpl.name }}' already exists — skipping."
+  when: tpl.name in pve_template_qm_list.stdout
+
+- name: Build the template
+  when: tpl.name not in pve_template_qm_list.stdout
+  block:
+    - name: Resolve the preset for this template
+      ansible.builtin.set_fact:
+        pve_template_preset: "{{ pve_template_presets[tpl.os] }}"
+
+    - name: Resolve flavor (explicit override or distro default)
+      ansible.builtin.set_fact:
+        pve_template_flavor: >-
+          {{ tpl.flavor | default(pve_template_preset.flavor_default) }}
+
+    - name: Resolve distro arch name
+      ansible.builtin.set_fact:
+        pve_template_distro_arch: "{{ pve_template_preset.arch_naming[pve_template_host_arch] }}"
+
+    - name: Compose the base image URL
+      ansible.builtin.set_fact:
+        pve_template_base_url: >-
+          {{ pve_template_preset.url
+             | replace('{{ os_version }}', tpl.os_version)
+             | replace('{{ flavor }}', pve_template_flavor)
+             | replace('{{ arch }}', pve_template_distro_arch) }}
+
+    - name: Compose the checksum URL
+      ansible.builtin.set_fact:
+        pve_template_checksum_url: >-
+          {{ pve_template_preset.checksum_url
+             | replace('{{ os_version }}', tpl.os_version)
+             | replace('{{ flavor }}', pve_template_flavor)
+             | replace('{{ arch }}', pve_template_distro_arch) }}
+
+    - name: Ensure the template cache directory exists
+      ansible.builtin.file:
+        path: "{{ pve_template_cache_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Resolve the base image filename
+      ansible.builtin.set_fact:
+        pve_template_base_filename: "{{ pve_template_base_url | basename }}"
+
+    - name: Check whether this base image is already cached (dedup by os/version/flavor)
+      ansible.builtin.stat:
+        path: "{{ pve_template_cache_dir }}/{{ pve_template_base_filename }}"
+      register: pve_template_base_stat
+
+    - name: Download the base image (once per os/version/flavor)
+      ansible.builtin.get_url:
+        url: "{{ pve_template_base_url }}"
+        dest: "{{ pve_template_cache_dir }}/{{ pve_template_base_filename }}"
+        mode: "0644"
+      when: not pve_template_base_stat.stat.exists
+
+    - name: Fetch the checksum file
+      ansible.builtin.get_url:
+        url: "{{ pve_template_checksum_url }}"
+        dest: "{{ pve_template_cache_dir }}/{{ pve_template_base_filename }}.sum"
+        mode: "0644"
+      when: pve_template_preset.checksum_algorithm is defined
+
+    - name: Validate the base image checksum
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        cd {{ pve_template_cache_dir }} &&
+        grep -q "{{ pve_template_base_filename }}" "{{ pve_template_base_filename }}.sum" &&
+        {{ pve_template_preset.checksum_algorithm }}sum -c "{{ pve_template_base_filename }}.sum"
+        | grep -w "{{ pve_template_base_filename }}" || exit 1
+      args:
+        executable: /bin/bash
+      changed_when: false
+      when: pve_template_preset.checksum_algorithm is defined
+
+    - name: Skip checksum verification (no published sums)
+      ansible.builtin.debug:
+        msg: "No checksum for {{ tpl.os }} — skipping verification."
+      when: not (pve_template_preset.checksum_algorithm is defined)
+
+    - name: Extract archive-based images (Kali tar.xz)
+      ansible.builtin.unarchive:
+        src: "{{ pve_template_cache_dir }}/{{ pve_template_base_filename }}"
+        dest: "{{ pve_template_cache_dir }}"
+        remote_src: true
+      when: pve_template_preset.archive is defined
+
+    - name: Resolve the unpacked image path
+      ansible.builtin.set_fact:
+        pve_template_image: >-
+          {{ (pve_template_cache_dir + '/'
+              + (pve_template_base_filename | replace('.tar.xz', '.qcow2')))
+             if pve_template_preset.archive is defined
+             else (pve_template_cache_dir + '/' + pve_template_base_filename) }}
+
+    - name: Check for an existing working copy
+      ansible.builtin.stat:
+        path: "{{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2"
+      register: pve_template_work_stat
+
+    - name: Copy the base image to a working copy
+      ansible.builtin.copy:
+        src: "{{ pve_template_image }}"
+        dest: "{{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2"
+        remote_src: true
+        mode: "0644"
+      when: not pve_template_work_stat.stat.exists
+
+    - name: Render the virt-customize commands file (common + distro customization)
+      ansible.builtin.template:
+        src: virt-customize-commands.j2
+        dest: "{{ pve_template_cache_dir }}/{{ tpl.name }}-customize.txt"
+        mode: "0600"
+      vars:
+        pve_template_os: "{{ tpl.os }}"
+        pve_template_extra_packages: >-
+          {{ (tpl.customize | default({})).extra_packages | default([])
+             + (pve_template_defaults.extra_packages | default([])) }}
+        pve_template_extra_customize: >-
+          {{ (tpl.customize | default({})).extra_customize | default([])
+             + (pve_template_defaults.extra_customize | default([])) }}
+        pve_template_mirror_root: >-
+          {{
+            (pve_template_defaults.apt_mirror_base_url | default('') | trim | length > 0)
+            | ternary(pve_template_defaults.apt_mirror_base_url,
+                      pve_apt_mirror_presets[pve_template_defaults.apt_mirror_provider | default('tuna')].root)
+          }}
+
+    - name: Customize the working image with virt-customize
+      ansible.builtin.command: >-
+        virt-customize -a {{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2
+        --commands-from-file {{ pve_template_cache_dir }}/{{ tpl.name }}-customize.txt
+      register: pve_template_customize
+      changed_when: true
+      when: not pve_template_work_stat.stat.exists
+
+    - name: Sparsify and compress the customized image
+      ansible.builtin.command: >-
+        virt-sparsify --compress
+        {{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2
+        {{ pve_template_cache_dir }}/{{ tpl.name }}-zc.qcow2
+      changed_when: true
+      when: not pve_template_work_stat.stat.exists
+
+    - name: Replace the working image with the compressed one
+      ansible.builtin.command: >-
+        mv -f {{ pve_template_cache_dir }}/{{ tpl.name }}-zc.qcow2
+        {{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2
+      changed_when: true
+      when: not pve_template_work_stat.stat.exists
+
+    - name: Create the template VM (no media, no disk)
+      ansible.builtin.command: >-
+        qm create {{ tpl.vm_id }}
+        --name {{ tpl.name }}
+        --memory {{ pve_template_defaults.memory_mb }}
+        --cores {{ pve_template_defaults.cores }}
+        --net0 virtio,bridge={{ pve_template_defaults.bridge }}
+        --scsihw virtio-scsi-single
+        --serial0 socket
+        --vga serial0
+        --agent enabled=1
+        --ostype l26
+        --machine q35
+      changed_when: true
+
+    - name: Import the customized disk
+      ansible.builtin.command: >-
+        qm importdisk {{ tpl.vm_id }}
+        {{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2
+        {{ pve_template_defaults.storage }}
+        --format qcow2
+      changed_when: true
+
+    - name: Attach the imported disk and cloud-init drive
+      ansible.builtin.command: >-
+        qm set {{ tpl.vm_id }}
+        --scsi0 {{ pve_template_defaults.storage }}:vm-{{ tpl.vm_id }}-disk-0,discard=on,iothread=1
+        --boot order=scsi0
+        --ide2 {{ pve_template_defaults.storage }}:cloudinit
+        --ipconfig0 ip=dhcp
+        --ciuser {{ pve_template_defaults.ci_user }}
+      changed_when: true
+
+    - name: Resize the root disk if requested
+      ansible.builtin.command: >-
+        qm resize {{ tpl.vm_id }} scsi0 {{ pve_template_defaults.disk_size_gb }}G
+      changed_when: true
+      when: pve_template_defaults.disk_size_gb is defined and pve_template_defaults.disk_size_gb | int > 0
+
+    - name: Convert to a PVE template
+      ansible.builtin.command: "qm template {{ tpl.vm_id }}"
+      changed_when: true

@@ -25,101 +25,109 @@ Guidelines for AI coding agents working in this repository.
 - Exception: only `README.md` (English) and `README-zh.md` (Chinese) are the
   bilingual README pair.
 
+## Project Scope (Mandatory)
+
+This project manages EXACTLY TWO layers:
+
+1. **PVE hypervisor host** (bare metal, `ansible/inventory/hosts.yml` `[pve]`) —
+   the only Ansible-managed device. Playbook `pve.yml`, role `pve`.
+2. **VMs on that host** (created by Terraform) — fully owned by Terraform;
+   VMs are NEVER Ansible-managed (no `ansible` user on VMs, no `ans-vm`
+   base). cloud-init injects the operator user at creation.
+
+All other physical devices (bare-metal PBS, OpenWrt, TrueNAS, HAOS, RPi, ...)
+are **out of scope** and managed in their own separate projects. Do NOT add
+new device roles/playbooks to this repo.
+
 ## Device Management Conventions (Mandatory)
 
-These conventions exist so that future additions of managed devices — especially
-bare metal machines — stay consistent. Extend this section whenever a new
-converged convention is decided.
+These conventions keep the PVE-only scope consistent. Extend this section
+whenever a new converged convention is decided.
 
-- **One playbook per managed device** (`pve.yml`, `pbs.yml`, `openwrt.yml`,
-  `vm.yml`) — the managed host is the smallest unit. **NO numeric prefixes**
-  and no function-split playbooks: a device's full configuration (users,
-  baseline, upgrade, NUT, PBS, backup) runs in its single playbook; the
-  device role's internal slices are selected with **tags** (umbrella
-  `--tags baseline` runs the whole baseline; per-concern tags like
-  `--tags repo` / `--tags nag` / `--tags nut` target one slice). New device
-  types add one playbook + one role.
-- **site.yml** imports playbooks in execution order and is the **single source
-  of execution order**; filenames are never numbered so inserting a new phase
-  never requires renaming existing playbooks.
-- **Roles are organized by device** ("device-as-role"): one folder per device
-  (`pve`, `pbs`, `openwrt`, `vm`), each a single role whose `tasks/main.yml`
-  dispatches per-function task files via **static `import_tasks` + tags**
-  (tag inheritance). Cross-device shared logic lives in the **single `common`
-  role** — do NOT create per-device nested `common` roles or split `common`
-  further; device-specific shared logic already lives as task files inside
-  each device role. `common` is reused with `include_role`/`import_role`.
-  Role variables are prefixed with the device name (`pve_*`, `openwrt_*`,
-  `vm_*`, `common_*`).
-- **`common` role task files are selected with `tasks_from`**:
-  `include_role: { name: common, tasks_from: users | pbs | sshd_harden }`.
-  Nothing runs unless explicitly invoked (no implicit full-call).
-- **Standard users**: every standard-Linux managed host gets the `ansible`
-  automation user (always, key-only, NOPASSWD sudo) and, when
-  `common_admin_user` is set, an admin user (password sudo). Appliance OSes
-  (OpenWrt, TrueNAS, HAOS) do NOT get these users.
-  User-facing per-host values (`common_admin_user`, `ansible_pubkey_file`,
-  `user_pubkey_file`, `common_sshd_harden`) are consolidated in
+- **One playbook + one role for the single managed device (PVE)**: `pve.yml`
+  (hosts `pve`) + `roles/pve`. The role's `tasks/main.yml` dispatches
+  per-concern task files via **static `import_tasks` + tags** (tag
+  inheritance): umbrella `--tags base` runs the whole base;
+  per-concern tags (`users` / `sshd` / `repo` / `nag` / `monitoring` /
+  `rbac` / `network`) target one slice; other slices keep a single noun tag
+  (`upgrade` / `nut` / `pbs` / `templates` / `passthrough`). Adding a slice =
+  add one task file + one `import_tasks` line in `main.yml` (reserved future
+  slices: cluster / ceph / ha / watchdog are documented there, NOT implemented).
+  `pve.yml` is the single execution entry (`make ans-pve`); there is NO
+  `site.yml` aggregator (it was merged into `pve.yml` when the scope shrank to
+  one playbook).
+- **There is NO shared `common` role anymore** — it was folded into `pve`
+  (single consumer). All logic lives in `roles/pve/tasks/*.yml` and `pve_*`
+  variables. Do NOT recreate a `common` role.
+- **The `pve_*` prefix = PVE host (Ansible). The `common_*` prefix = VM fleet
+  shared defaults (Terraform)**. The two are separate tool domains and never
+  cross: Ansible reads `inventory/`, Terraform reads
+  `terraform/environments/pve/terraform.tfvars`.
+- **Standard users (Ansible side, PVE host)**: the `ansible` automation user
+  (always, key-only, NOPASSWD sudo), the `terraform` SSH user (key-only,
+  NOPASSWD sudo, for the bpg provider node access — NEVER root), and an
+  `admin` user (password sudo) when `pve_admin_user` is set. User-facing
+  per-host values (`pve_admin_user`, `pve_admin_groups`,
+  `ansible_ssh_pubkey_file`, `pve_ssh_pubkey_file`,
+  `terraform_ssh_pubkey_file`, `pve_sshd_harden_enable`) are consolidated in
   `inventory/host_vars/<host>/main.yml` (operator-maintained; see the example);
-  role defaults must NOT hardcode user paths/values.
-  **Terraform-managed VMs do NOT get per-host `host_vars/<vm>/main.yml`** —
-  they are configured identically via **group vars** on their role group
-  (e.g. `group_vars/<role>/vars.yml`); only unique bare-metal hosts (PVE,
-  PBS) need a per-host `main.yml`. Every host still gets its auto-generated
-  `host_vars/<host>/vault_secrets.yml` from ensure_secrets.
-- **Reusable secrets (`common/tasks/ensure_secrets.yml`)**: parameterized
+  role defaults must NOT hardcode user paths/values. VMs are configured
+  identically via Terraform `common_admin_*` shared defaults + per-VM overrides
+  in the `vms` map — no `host_vars/<vm>/main.yml`.
+- **Reusable secrets (`roles/pve/tasks/ensure_secrets.yml`)**: parameterized
   secret provisioning (shared `all/vault.yml` or per-host
   `host_vars/<host>/vault_secrets.yml`); generates missing secrets with
   openssl on the control node, never rotates existing values, and prints
-  generated secrets at run end.
+  generated secrets at run end. Vault keys are `pve_admin_pass` /
+  `ansible_password` (per-host), `pbs_backup_password` / `nut_slave_password`
+  (shared), `nut_admin_password` (pve vault).
 - **First-run root connection**: the first `pve.yml` run connects as `root`
   with EITHER `ansible_password` or `ansible_ssh_private_key_file`
-  (operator's choice; the role's `preflight.yml` asserts at least one).
-  Subsequent runs use the `ansible` user. The project does NOT preset
-  `PermitRootLogin`; sshd hardening (`PasswordAuthentication no` +
-  `PermitRootLogin prohibit-password`) is applied only when the effective
-  value differs.
-- **Adding a managed device**:
-  - Terraform-managed VMs: add an entry to the `vms` map in
-    `terraform/environments/<env>/terraform.tfvars` (IPAM is the source of
-    truth); the inventory is re-rendered on `tf-apply`. Each VM may declare
-    `hypervisor` (default `"pve"`, extension point for future hypervisors) and
-    an optional `backup = { storage, schedule?, keep_* }` block (drives one
-    PVE backup job per VM via the `vm` role). VMs land **only** in their
-    functional role group (`groups`/`role` in tfvars) — there is **no
-    catch-all `[vms]` group**; `[vm_baseline:children]` is the union of all VM
-    role groups so the `vm` playbook still reaches every VM.
-  - Bare metal machines: add them to the static inventory **explicitly** in
-    `ansible/inventory/bare_metal.yml`; never invent implicit groups or
-    default hosts. If unspecified, defaults are "none".
-  - Appliance OSes that cannot be apt-managed (Home Assistant OS, TrueNAS
-    Core/SCALE, ...) must **NOT** be forced into apt-based groups or roles.
-    Manage them via their own UI/API and document them as self-managed
-    consumers instead.
-- **VM baseline (`vm` role)**: dispatches per **OS family** via
-  `install_<family>.yml` task files (`install_debian.yml`, `install_archlinux.yml`)
-  — adding an OS = add one task file + extend the support assert. Shared
-  concerns (users, sshd) come from the `common` role. node-exporter is
-  **host-installed on every node by default** (`vm_install_node_exporter: true`,
-  incl. the Docker host); the container stack provides container-level metrics
-  via its own Alloy + Docker socket proxy and must NOT expect a node_exporter
-  container.
+  (operator's choice; if both are given the KEY wins; the role's
+  `preflight.yml` asserts at least one). Subsequent runs use the `ansible`
+  user. The project does NOT preset `PermitRootLogin`; sshd hardening
+  (`PasswordAuthentication no` + `PermitRootLogin prohibit-password`) is
+  applied only when the effective value differs, via
+  `/etc/ssh/sshd_config.d/99-security-hardening.conf` (same filename as the
+  cloud-init hardening in VMs).
+- **Terraform-managed VMs**: add an entry to the `vms` map in
+  `terraform/environments/pve/terraform.tfvars` (IPAM `docs/ipam.md` is the
+  source of truth for `ip_cidr`). Each VM may override its cloud-init admin
+  user (`admin_user` / `admin_pass` / `admin_groups` / `ssh_pubkey_file` /
+  `sshd_harden_enable`), falling back to `common_admin_user` /
+  `common_admin_pass` / `common_admin_groups` / `common_ssh_pubkey_file` /
+  `common_sshd_harden_enable`. Per-VM backup jobs are declared with
+  `backup = { storage, schedule?, keep_* }` and created by Terraform
+  (`proxmox_backup_job`).
+- **Cloud-init VM user-data (Terraform, snippet-based)**: users/groups/
+  password/ssh-key/sshd-hardening are injected at VM creation via a rendered
+  `#cloud-config` snippet (`terraform/modules/pve_vm/user-data.yaml.tpl`,
+  uploaded as a PVE snippet and attached with `user_data_file_id`). The
+  template MUST set `hostname: <vm_name>` explicitly (custom user-data
+  overrides the PVE-injected local-hostname). `ip_config`/`dns` stay inline on
+  the VM resource. `common_admin_pass` is REQUIRED (password sudo); sshd
+  hardening is applied only when a public key is present AND
+  `sshd_harden_enable`/`common_sshd_harden_enable` is true. This is the ONLY
+  place VM users/hardening are configured — never in the cloud-init template
+  build (Part B).
 - **Automation paths** are named end-to-end flows, one Make target each
-  (`pve-day0`, `vm-fleet`, `ans-backup-prune`, `deploy-all`), documented in
+  (`pve-day0`, `vm-fleet`, `ans-templates`, `deploy-all`), documented in
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
-  decoupled: the PVE host phase (Ansible: baseline + PBS storage) never deals
-  with VMs; each VM carries its own create → init → per-VM backup-job chain.
-- **PVE RBAC (pve role baseline slice)**: the standard PAM users created by the
-  `common` role get PVE Web/API roles via `pvesh` (user metadata + ACL at `/`):
-  `ansible@pam` -> **PVEAdmin** (automation: VMs/storage, cannot touch
-  user/ACL/realm or host system config), `<common_admin_user>@pam` ->
-  **Administrator** (operator daily-driver) when set. pvesh never creates PAM
-  users (OS-layer, `common` role does).
+  decoupled: `pve-day0` (Ansible: base + upgrade + NUT + PBS + templates)
+  runs before `vm-fleet` (Terraform: create VMs + backup jobs + RBAC).
+- **PVE RBAC (split by tool)**: `ansible@pam` -> PVEAdmin and
+  `<pve_admin_user>@pam` -> Administrator (ACL at `/`) are managed by
+  TERRAFORM (`proxmox_virtual_environment_user` / `proxmox_acl`). The ONLY
+  Ansible-side RBAC item is the **`terraform@pve` bootstrap API token**
+  (`pve role rbac slice`, day-0, `pveum`), whose secret is printed once for
+  the operator to paste into tfvars/env; Terraform then adopts it
+  (`proxmox_user_token`, `terraform import`). pvesh/pveum never creates PAM
+  users (OS-layer, Ansible users slice does).
 - **PVE online upgrade (pve role upgrade slice)**: guarded dist-upgrade
   (fresh-install guard) + kernel-change reboot; once the newest kernel is
   booted it also purges Proxmox kernels older than the running one
   (`pve_upgrade_remove_old_kernels`).
-- **PVE host networking (pve role baseline slice)**: every `vmbr*` bridge is
+- **PVE host networking (pve role base slice)**: every `vmbr*` bridge is
   made VLAN-aware (re-rendered idempotently). Applying is intentionally left
   to the operator — `ifreload -a` from the console or at reboot — NEVER
   reloading the management bridge mid-play (that would drop the SSH session).
@@ -129,7 +137,8 @@ converged convention is decided.
   skips** the whole setup (no kernel cmdline / VFIO changes). Targets:
   **TrueNAS SCALE VM (HBA passthrough) manages all ZFS** — the PVE host does
   NOT run ZFS/ZED, and no ZFS module is added; the **docker-host VM gets the
-  GPU**. Device->VM assignment happens at the VM layer, not in this slice.
+  GPU**. Device->VM assignment happens at the VM layer (Terraform/PVE), not in
+  this slice.
 - **Deferred PVE features (extension interface reserved, NOT implemented)**:
   cluster / multi-node / corosync / Ceph / HA groups / watchdog (IPMI/NMI).
   `pve/tasks/main.yml` documents the reserved tags and the add-one-import wiring
@@ -146,88 +155,103 @@ converged convention is decided.
   files; the vault password stays OUTSIDE the repo at
   `~/.config/projects/homelab-iac/vault_pass`. Auto-generated secrets (e.g.
   NUT passwords) are written by the role on the controller, accumulated in a
-  `generated_secrets` fact, and printed in a unified summary at the end of the
-  run.
-- **Debian base apt mirror (common role `apt_mirror` slice)**: every
-  apt-managed Debian host (PVE, Debian VMs, bare-metal PBS) redirects its
+  `pve_generated_secrets` fact, and printed in a unified summary at the end of
+  the run. `pbs_backup_password` stays Ansible-generated (vault) — Terraform's
+  backup jobs reference storage IDs only, so **no shared secret layer is
+  extracted**; if a future PBS storage migration to Terraform needs the
+  password, extract a shared secret generation layer FIRST (recorded as
+  roadmap TODO).
+- **Debian base apt mirror (pve role `apt_mirror` slice)**: the PVE host's
   **Debian archive** sources (deb.debian.org / security.debian.org, one-line
-  and deb822) to a CN mirror — TUNA by default (`apt_mirror_provider: tuna`
-  in `group_vars/all/vars.yml`), selectable `ustc` or a custom
-  `apt_mirror_base_url`. Only the standard Debian repos are rewritten;
-  Proxmox repositories (enterprise / no-subscription) are NEVER redirected.
-  Opt out with `apt_mirror_enabled: false`. The slice is invoked by the
-  `pve` baseline (repo), `vm` Debian install, and `pbs` role before any apt
-  operation.
+  and deb822) are redirected to a CN mirror — TUNA by default
+  (`apt_mirror_provider: tuna` in `group_vars/all/vars.yml`), selectable
+  `ustc` or a custom `apt_mirror_base_url`. Proxmox repositories (enterprise /
+  no-subscription) are NEVER redirected. Opt out with
+  `apt_mirror_enabled: false`. The same mirror is baked into cloud-init VM
+  templates during Part B (`pve_template_defaults.apt_mirror_*`).
 - **PVE apt sources**: repository configuration (enterprise removal +
-  no-subscription enable) is owned by the **`pve` role's baseline slice**,
+  no-subscription enable) is owned by the **`pve` role's base slice**,
   which also provides `proxmox-backup-server` from the `pve-no-subscription`
   repo — so the `pve` role's pbs slice installs PBS without adding a separate
   PBS repository or key.
-- **PBS (backup)**: Proxmox Backup Server is deployed in two modes:
-  - **`pve` role (pbs slice)** — `apt install proxmox-backup-server` on the PVE
-    host (playbook `pve.yml`, hosts `pve`).
-  - **`pbs` role** — a dedicated bare metal machine from the PBS ISO (playbook
-    `pbs.yml`, hosts `pbs`, defined in `bare_metal.yml`).
-  - Both delegate the datastore/mount/service logic to the shared **`common`**
-    role (single source of truth).
-  - PBS runs **only** when `pbs_datastore_device` is explicitly set; otherwise
-    it skips. Default datastore path is
-    `/mnt/pbs_datastore`; mounts use `defaults,noatime,nofail`. Repositories
-    should live on a dedicated internal disk or external PSSD — never on the
-    system disk by default.
-  - Both modes can run **simultaneously** (different host groups) so different
-    backup jobs can target different repositories.
-  - The dedicated **`backup@pbs`** user (DatastoreBackup ACL on the
-    datastore) is created by the `common` role; its password is auto-generated
-    into `all/vault.yml` (`pbs_backup_password`) and printed at run end.
+- **PBS (backup)**: Proxmox Backup Server runs **locally on the PVE host**
+  (pve role pbs slice). PBS runs **only** when `pbs_datastore_device` is
+  explicitly set; otherwise it skips. Default datastore path is
+  `/mnt/pbs_datastore`; mounts use `defaults,noatime,nofail`. Repositories
+  should live on a dedicated internal disk or external PSSD — never on the
+  system disk by default.
+  - The dedicated **`backup@pbs`** user (`pve_pbs_user`, `DatastoreBackup`
+    ACL = `pve_pbs_role` on the datastore) is created by the pve role; its
+    password is auto-generated into `all/vault.yml` (`pbs_backup_password`)
+    and printed at run end.
   - **PVE-side storage registration is Ansible** (pve role pbs slice): one
     entry per repository in `group_vars/pve/vars.yml`
     (`pve_pbs_storage_entries`: `id`/`server`/`datastore`/`fingerprint`).
     The password comes from the vault (`pbs_backup_password`), the username
-    defaults to `backup@pbs`; no tfvars mirroring.
-  - **Per-VM backup jobs are created by the `vm` role** (atomic with the VM's
-    init, delegated to the PVE host): each VM declares `backup = { storage,
-    schedule?, keep_daily?, keep_weekly?, keep_monthly? }` in the `vms` map of
-    `terraform.tfvars`, which is rendered into the inventory as `vm_backup_*`
-    host vars. Defaults: snapshot/zstd, nightly `0 2 * * *`, GFS retention
-    (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`). The `pve` role's
-    `backup` tag only **prunes** orphaned jobs (`make ans-backup-prune`).
+    defaults to `pve_pbs_user` (`backup@pbs`); no tfvars mirroring.
+  - **Per-VM backup jobs are created by TERRAFORM** (`proxmox_backup_job`):
+    each VM declares `backup = { storage, schedule?, keep_daily?,
+    keep_weekly?, keep_monthly? }` in the `vms` map of `terraform.tfvars`.
+    Defaults: snapshot/zstd, nightly `0 2 * * *`, GFS retention
+    (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`).
+- **Cloud-init VM templates (pve role templates slice)**: builds cloud-init
+  templates from official generic/genericcloud images. Supported OSes:
+  Debian / Ubuntu / Rocky / AlmaLinux / Fedora / openSUSE / Arch / Kali
+  (NixOS is intentionally excluded — no official prebuilt cloud-init image and
+  a declarative rootfs is not virt-customize friendly). Each
+  `pve_templates[]` entry requires an explicit `vm_id` (no auto-increment);
+  base images are downloaded ONCE per `(os, os_version, flavor)` into
+  `pve_template_cache_dir` (dedup), then each template runs its own
+  `virt-customize` pass (timezone / NTP / mirror / qemu-guest-agent /
+  packages / cleanup / `--truncate /etc/machine-id`; Debian-family also
+  disables os-prober + runs `update-grub` + disables `deb-src` + freezes
+  cloud-init mirrorlists). `flavor` defaults to `generic` for distros that
+  ship multiple flavors (family-friendly: includes USB kernel modules).
+  Checksums are verified when published. Images are `virt-sparsify --compress`
+  ed before `qm template`. **No sshd hardening / users / password here** —
+  those belong to the Terraform cloud-init user-data at VM creation.
 
 ## Roadmap / Future Work (decided, not yet implemented)
 
 - **Container stacks on Docker host VMs — ownership split**: Terraform owns
-  the **clean node** (VM lifecycle, static IP, cloud-init, guest agent); the
-  Docker container stack (networks, volumes, images, compose files,
-  config/secrets) is deployed by Ansible (`community.docker.docker_compose`)
-  or the external project `ansible-docker-stack-deployer` — NOT by adding
-  per-container Terraform resources.
+  the **clean node** (VM lifecycle, static IP, cloud-init user-data, guest
+  agent); the Docker container stack (networks, volumes, images, compose
+  files, config/secrets) is deployed by the external project
+  `ansible-docker-stack-deployer` — NOT by adding per-container Terraform
+  resources.
+- **user_data_extra (per-VM cloud-init fragment)**: v1 uses a single
+  `user-data.yaml.tpl` + `admin_groups` only. If instance-level one-offs are
+  later needed (e.g. a VM that installs packages at first boot), implement it
+  via cloud-init's NATIVE merge (`#cloud-config-archive` / MIME multi-part),
+  NOT string concatenation. Keep the base user-data template as the single
+  source for users/groups/keys/hardening.
 - **NetBox sync (Direction A — one-way from tfvars)**: decision made. Keep
   `terraform.tfvars` as the single source of truth (IPAM). When a NetBox
   instance exists (future, running inside the container stack), Terraform
   writes IPAM/DCIM objects **one-way** into NetBox
   (`netbox-community/netbox` provider) from the same `vms` map. Ordering in
-  `deploy-all`: tf-apply (creates VMs) → Ansible deploys NetBox → second
-  Terraform pass syncs NetBox objects. DNS record sync is covered by the
-  "DNS authoritative layer" item below. Direction B (NetBox as the actual
-  source of truth driving tfvars/inventory) is explicitly deferred for now.
-- **DNS authoritative layer (options pending decision)**: the OpenWrt
-  dnsmasq and AdGuard Home forwarders do NOT support RFC 2136 dynamic
-  updates, so "DNS records as code" requires an authoritative node. Two
-  candidate options, NOT yet decided:
+  `deploy-all`: tf-apply (creates VMs) → external stack deploys NetBox →
+  second Terraform pass syncs NetBox objects. DNS record sync is covered by
+  the "DNS authoritative layer" item below. Direction B (NetBox as the actual
+  source of truth driving tfvars) is explicitly deferred for now.
+- **DNS authoritative layer (options pending decision)**: the home router /
+  AdGuard forwarders do NOT support RFC 2136 dynamic updates, so "DNS records
+  as code" requires an authoritative node. Two candidate options, NOT yet
+  decided:
   - **Option A — RFC 2136**: run **Bind9/NSD** as the authoritative `.lan`
-    master (in the container stack); dnsmasq/AdGuard become pure forwarders;
+    master (in the container stack); forwarders become pure forwarders;
     Terraform manages records via `panubo/dns` / `hashicorp/dns`
     (RFC 2136 + TSIG, incl. PTR).
   - **Option B — REST**: run **PowerDNS** (authoritative) and manage zones
     and records via `pan-net/powerdns` (REST, auto-PTR via `set_ptr`).
-  - Either way, AdGuard Home keeps its own REST API / Ansible management for
-    its rewrites. Decide when NetBox sync is implemented.
+  - Either way, AdGuard Home keeps its own REST API / management for its
+    rewrites. Decide when NetBox sync is implemented.
 - **PBS provider migration (TODO)**: evaluate moving PBS-side object
   management from Ansible CLI to a community PBS provider (`yavasura/pbs`):
   migrate **`pbs_user` (`backup@pbs`) + `pbs_acl` (DatastoreBackup)**
   first (non-destructive), optionally `pbs_datastore` registration. Keep
   OS-level work (datastore device mount/fstab, systemd services) and the
-  PVE-side per-VM backup jobs in Ansible. Ordering stays "Ansible (mount +
-  services + PVE storage registration) → Terraform"; the vault→Terraform
-  password flow must be solved. Adopt only after the NetBox two-pass
-  Terraform flow works.
+  PVE-side storage registration in Ansible. **The vault→Terraform password
+  flow must be solved FIRST** (extract a shared secret generation layer) before
+  any Terraform-side PBS resource that needs `pbs_backup_password`. Adopt only
+  after the NetBox two-pass Terraform flow works.

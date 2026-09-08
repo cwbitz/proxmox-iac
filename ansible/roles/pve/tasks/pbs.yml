@@ -1,4 +1,27 @@
 ---
+# --- PBS datastore + services (formerly shared common role pbs slice) --------
+
+- name: Determine whether PBS is configured
+  ansible.builtin.set_fact:
+    pve_pbs_configured: "{{ pbs_datastore_device | default('') != '' }}"
+
+- name: Skip PBS (no datastore device configured)
+  ansible.builtin.debug:
+    msg: >-
+      PBS skipped: set pbs_datastore_device (e.g. UUID=...) to enable.
+      Datastore path defaults to {{ pbs_datastore_path }}. Prefer a
+      dedicated internal disk or external PSSD over the system disk.
+  when: not pve_pbs_configured
+
+- name: Assert valid PBS identifiers
+  ansible.builtin.assert:
+    that:
+      - pbs_datastore_name is match('^[a-zA-Z0-9_-]+$')
+      - pve_pbs_user is match('^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$')
+    fail_msg: >-
+      pbs_datastore_name must match ^[a-zA-Z0-9_-]+$ and pve_pbs_user
+      must be a valid PBS identity (user@realm).
+
 - name: Install proxmox-backup-server
   ansible.builtin.apt:
     name: proxmox-backup-server
@@ -6,17 +29,89 @@
     update_cache: true
     cache_valid_time: 3600
 
-- name: Configure PBS datastore and services (shared common role)
-  ansible.builtin.include_role:
-    name: common
-    tasks_from: pbs
+- name: Configure PBS datastore and services
+  when: pve_pbs_configured
+  become: true
+  block:
+    - name: Ensure pbs_backup_password exists in the shared vault
+      ansible.builtin.include_tasks: ensure_secrets.yml
+      vars:
+        pve_ensure_secrets_component: pbs
+        pve_ensure_secrets_vault_file: "{{ pve_vault_all_file }}"
+        pve_ensure_secrets_list:
+          - { var: pbs_backup_password, type: hex, length: 24 }
+
+    - name: Create datastore mount point
+      ansible.builtin.file:
+        path: "{{ pbs_datastore_path }}"
+        state: directory
+        owner: backup
+        group: backup
+        mode: "0755"
+
+    - name: Mount datastore device via fstab
+      ansible.posix.mount:
+        path: "{{ pbs_datastore_path }}"
+        src: "{{ pbs_datastore_device }}"
+        fstype: "{{ pbs_datastore_fs | default('ext4') }}"
+        opts: "{{ pbs_datastore_mount_opts | default('defaults,noatime,nofail') }}"
+        state: mounted
+
+    - name: Check if datastore is already registered
+      ansible.builtin.shell: >-
+        grep -q '^\s*\[{{ pbs_datastore_name }}\]'
+        /etc/proxmox-backup/datastore.cfg 2>/dev/null
+      changed_when: false
+      failed_when: false
+      register: pve_pbs_datastore_registered
+
+    - name: Create PBS datastore
+      ansible.builtin.command: "proxmox-backup-manager datastore create {{ pbs_datastore_name }} {{ pbs_datastore_path }}"
+      changed_when: true
+      when: pve_pbs_datastore_registered.rc != 0
+
+    - name: Enable and start PBS services
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - proxmox-backup
+        - proxmox-backup-proxy
+        - proxmox-backup-verify
+        - proxmox-backup-gc
+        - proxmox-backup-daily-update
+
+    - name: List PBS users
+      ansible.builtin.command: proxmox-backup-manager user list --output-format json
+      changed_when: false
+      register: pve_pbs_users
+
+    - name: Create the dedicated PBS backup user
+      ansible.builtin.command: >-
+        proxmox-backup-manager user create {{ pve_pbs_user }}
+        --password {{ pbs_backup_password }}
+      no_log: true
+      changed_when: true
+      when: >-
+        pve_pbs_user not in
+        (pve_pbs_users.stdout | from_json | map(attribute='userid') | list)
+
+    - name: Grant datastore ACL to the backup user
+      ansible.builtin.command: >-
+        proxmox-backup-manager acl update /datastore/{{ pbs_datastore_name }}
+        --auth-id {{ pve_pbs_user }} --role {{ pve_pbs_role }} --enable
+      changed_when: false
+
+    - name: List registered datastores
+      ansible.builtin.command: proxmox-backup-manager datastore list
+      changed_when: false
 
 # --- PVE-side storage registration (Ansible, not Terraform) -----------------
 # Registers each configured PBS repository as PVE storage (writes
 # /etc/pve/storage.cfg via `pvesm add`). The datastore + backup@pbs user are
-# created by the common role above; this step wires the repository into PVE.
-# Credentials come from the vault (pbs_backup_password), so no tfvars
-# mirroring is needed.
+# created above; this step wires the repository into PVE. Credentials come
+# from the vault (pbs_backup_password), so no tfvars mirroring is needed.
 
 - name: List existing PVE storages
   ansible.builtin.command: pvesm status
@@ -29,7 +124,7 @@
     pvesm add pbs {{ item.id }}
     --server {{ item.server }}
     --datastore {{ item.datastore }}
-    --username {{ item.username | default('backup@pbs') }}
+    --username {{ item.username | default(pve_pbs_user) }}
     --password {{ pbs_backup_password }}
     --fingerprint {{ item.fingerprint }}
     --content backup

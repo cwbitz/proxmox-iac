@@ -1,5 +1,5 @@
 variable "vm_name" {
-  description = "VM display name (also used as Ansible inventory_hostname)"
+  description = "VM display name (PVE name == cloud-init hostname)"
   type        = string
 }
 
@@ -14,7 +14,7 @@ variable "node_name" {
 }
 
 variable "clone" {
-  description = "Cloud-Init template to clone from (Debian 12 genericcloud recommended)"
+  description = "Cloud-Init template to clone from (built by the pve role templates slice)"
   type = object({
     datastore_id = string
     vm_id        = number
@@ -74,16 +74,75 @@ variable "dns" {
   default = {}
 }
 
-variable "ci_user" {
-  description = "Cloud-Init bootstrap user with SSH public key"
-  type = object({
-    username       = string
-    ssh_public_key = string
-  })
+# --- Per-VM admin user (explicit override > common_* shared defaults) --------
+
+variable "common_admin_user" {
+  description = "Shared default cloud-init admin username for all VMs"
+  type        = string
+}
+
+variable "common_admin_pass" {
+  description = "Shared default cloud-init admin password (REQUIRED for password sudo; no default)"
+  type        = string
+  sensitive   = true
+}
+
+variable "common_admin_groups" {
+  description = "Shared default supplementary groups for the admin user (e.g. sudo)"
+  type        = list(string)
+  default     = ["sudo"]
+}
+
+variable "admin_user" {
+  description = "Per-VM override: admin username"
+  type        = string
+  default     = ""
+}
+
+variable "admin_pass" {
+  description = "Per-VM override: admin password"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "admin_groups" {
+  description = "Per-VM override: supplementary groups"
+  type        = list(string)
+  default     = []
+}
+
+variable "ssh_pubkey_file" {
+  description = "Per-VM override: SSH public key FILE path on the control node"
+  type        = string
+  default     = ""
+}
+
+variable "common_ssh_pubkey_file" {
+  description = "Shared default SSH public key FILE path on the control node (optional)"
+  type        = string
+  default     = ""
+}
+
+variable "sshd_harden_enable" {
+  description = "Per-VM override: harden sshd (only effective when a public key is set)"
+  type        = bool
+  default     = false
+}
+
+variable "common_sshd_harden_enable" {
+  description = "Shared default: harden sshd on VMs (only effective when a public key is set)"
+  type        = bool
+  default     = false
+}
+
+variable "snippet_datastore_id" {
+  description = "PVE datastore that stores cloud-init snippets (must enable 'Snippets' content)"
+  type        = string
 }
 
 variable "tags" {
-  description = "Proxmox tags, e.g. [\"vm_baseline\", \"k8s\"]. Also drive Ansible groups"
+  description = "Proxmox tags, e.g. [\"infra\"]"
   type        = list(string)
   default     = []
 }

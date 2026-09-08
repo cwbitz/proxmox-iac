@@ -1,27 +1,25 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-ENV      ?= homelab
+ENV      ?= pve
 TF       ?= terraform
 TF_DIR   := terraform/environments/$(ENV)
 TFVARS   := -var-file=terraform.tfvars
 
 ANS_DIR  := ansible
 ANS_PLAY := ansible-playbook
-INV      := $(ANS_DIR)/inventory/hosts.ini
+INV      := $(ANS_DIR)/inventory/hosts.yml
 
-# OpenWrt ansible-vault: password file lives OUTSIDE the repo
 VAULT_PASS := $(HOME)/.config/projects/homelab-iac/vault_pass
-VAULT_FILE := $(ANS_DIR)/inventory/group_vars/openwrt/vault.yml
+VAULT_FILE ?= $(ANS_DIR)/inventory/group_vars/pve/vault.yml
 
 export ANSIBLE_HOST_KEY_CHECKING = False
 export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
 
 .PHONY: help tf-init tf-fmt tf-plan tf-apply tf-destroy \
-        ans-deps ans-lint pve-day0 vm-fleet ans-pve ans-upgrade ans-pbs \
-        ans-openwrt ans-vm ans-backup-prune ans-site \
-        ans-vault-init ans-vault-create ans-vault-edit ans-vault-view \
+        ans-deps ans-lint pve-day0 ans-pve ans-upgrade ans-templates \
+        ans-vault-init ans-vault-edit ans-vault-view \
         deploy-all clean
 
 help: ## Show available targets
@@ -39,7 +37,7 @@ tf-fmt: ## Format all Terraform code
 tf-plan: tf-init ## Plan changes (does not touch anything)
 	$(TF) -chdir=$(TF_DIR) plan $(TFVARS)
 
-tf-apply: tf-init ## Apply; renders ansible/inventory/hosts.ini
+tf-apply: tf-init ## Apply; creates VMs + backup jobs + RBAC (no inventory render)
 	$(TF) -chdir=$(TF_DIR) apply $(TFVARS) -auto-approve
 
 tf-destroy: tf-init ## Destroy all resources of the environment
@@ -47,12 +45,11 @@ tf-destroy: tf-init ## Destroy all resources of the environment
 
 # ------------------------------------------------------------ Automation paths ----
 # Named end-to-end paths (see docs/runbooks.md -> Automation Paths):
-#   A. PVE host day-0   : pve-day0
-#   B. VM lifecycle     : vm-fleet (create + init + per-VM backup) + ans-backup-prune
-#   C. Operational      : ans-upgrade / ans-pbs / ans-openwrt
-#   D. Full converge    : deploy-all (PVE must already be day-0'd)
+#   A. PVE host day-0 : pve-day0 (base + upgrade + NUT + PBS + templates)
+#   B. VM lifecycle    : tf-apply (create VMs + backup jobs + RBAC via cloud-init)
+#   C. Operational     : ans-upgrade / ans-templates / ans-pve
 
-pve-day0: ## Path A: PVE host day-0 (baseline, upgrade, NUT, PBS-local + storage)
+pve-day0: ## Path A: PVE host day-0 (base, upgrade, NUT, PBS-local, templates)
 	@echo ""
 	@echo "!! First run connects as root: ansible_user=root with EITHER"
 	@echo "!!   -e ansible_password='<root-password>'   or"
@@ -61,11 +58,8 @@ pve-day0: ## Path A: PVE host day-0 (baseline, upgrade, NUT, PBS-local + storage
 	@echo ""
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml
 
-vm-fleet: tf-apply ans-vm ## Path B: create VMs (Terraform) -> init each VM + per-VM backup job (Ansible)
-	@echo "vm-fleet done; optionally reconcile backup jobs: make ans-backup-prune"
-
-ans-backup-prune: ## Reconcile PVE backup jobs against the VM fleet (remove orphans)
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml --tags backup
+vm-fleet: tf-apply ## Path B: create VMs (Terraform; cloud-init injects users/groups/keys/hardening)
+	@echo "vm-fleet done: VMs created; backup jobs + RBAC managed by Terraform"
 
 # -------------------------------------------------------------- Ansible ----
 
@@ -73,8 +67,7 @@ ans-deps: ## Install collections from ansible/requirements.yml
 	ansible-galaxy collection install -r $(ANS_DIR)/requirements.yml -p $(ANS_DIR)/collections
 
 ans-lint: ans-deps ## Syntax check + ansible-lint
-	@test -s $(INV) || printf '[pve]\n[vm_baseline]\n[openwrt]\n' > $(INV)
-	@for p in $(ANS_DIR)/site.yml $(ANS_DIR)/playbooks/*.yml; do \
+	@for p in $(ANS_DIR)/playbooks/*.yml; do \
 		$(ANS_PLAY) --syntax-check -i $(INV) "$$p" || exit 1; \
 	done
 	@if command -v ansible-lint >/dev/null 2>&1; then \
@@ -83,7 +76,7 @@ ans-lint: ans-deps ## Syntax check + ansible-lint
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
 
-ans-pve: ## PVE host (users, baseline, upgrade, NUT, PBS-local + storage)
+ans-pve: ## PVE host (users, base, upgrade, NUT, PBS-local + storage)
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml
 
 ans-upgrade: ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
@@ -95,21 +88,12 @@ ans-upgrade: ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
 	@echo ""
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml -e pve_upgrade_require_fresh_install=false
 
-ans-pbs: ## Proxmox Backup Server (bare metal PBS ISO machine, hosts: [pbs])
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pbs.yml
-
-ans-openwrt: ## OpenWrt router (interfaces + firewall)
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/openwrt.yml
-
-ans-vm: ## Linux VM baseline (hosts: [vm_baseline], all VM role groups)
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/vm.yml
-
-ans-site: ## Converge all managed devices via site.yml
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/site.yml
+ans-templates: ## Build cloud-init VM templates (pve role templates slice)
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml --tags templates
 
 # ------------------------------------------------------------- Vault ----
 
-ans-vault-init: ## One-time: generate vault password (idempotent) + encrypted OpenWrt vault
+ans-vault-init: ## One-time: generate vault password (idempotent)
 	@mkdir -p $(dir $(VAULT_PASS))
 	@if [ ! -s $(VAULT_PASS) ]; then \
 		openssl rand -base64 32 > $(VAULT_PASS); \
@@ -119,30 +103,18 @@ ans-vault-init: ## One-time: generate vault password (idempotent) + encrypted Op
 		echo "vault password exists: $(VAULT_PASS)"; \
 	fi
 	@test "$$(wc -c < $(VAULT_PASS))" -ge 44 || { echo "ERROR: vault password too weak"; exit 1; }
-	@if [ ! -s $(VAULT_FILE) ]; then \
-		printf 'vault_openwrt_pppoe_username: ""\nvault_openwrt_pppoe_password: ""\n' > .vault_plain.yml; \
-		ansible-vault encrypt --output=$(VAULT_FILE) .vault_plain.yml; \
-		rm -f .vault_plain.yml; \
-		echo "encrypted vault created: $(VAULT_FILE) (fill via 'make ans-vault-edit')"; \
-	else \
-		echo "vault file exists: $(VAULT_FILE)"; \
-	fi
 
-ans-vault-create: ## Create encrypted OpenWrt vault interactively (skip if exists)
-	@test -s $(VAULT_FILE) || ansible-vault create $(VAULT_FILE)
+ans-vault-edit: ## Edit a vault file (vi); pass FILE=<path> (default pve vault)
+	@ansible-vault edit $(VAULT_FILE)
 
-ans-vault-edit: ## Edit encrypted OpenWrt vault (vi)
-	ansible-vault edit $(VAULT_FILE)
-
-ans-vault-view: ## View decrypted OpenWrt vault (read-only)
-	ansible-vault view $(VAULT_FILE)
+ans-vault-view: ## View a vault file (read-only); pass FILE=<path>
+	@ansible-vault view $(VAULT_FILE)
 
 # ------------------------------------------------------------ Pipeline ----
 
-deploy-all: tf-apply ans-site ## Day0->Day2: Terraform create -> inventory -> Ansible converge
-	@echo "deploy-all done: $(ENV) provisioned and converged"
+deploy-all: pve-day0 vm-fleet ## Day0->Day2: PVE host day-0 -> Terraform VM lifecycle
+	@echo "deploy-all done: $(ENV) provisioned"
 
-clean: ## Remove generated inventory, caches, collections
-	rm -f $(INV)
+clean: ## Remove caches and collections
 	rm -rf $(ANS_DIR)/.cache $(ANS_DIR)/collections
 	rm -rf $(TF_DIR)/.terraform
