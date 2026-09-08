@@ -3,3 +3,12 @@ exclude_paths:
   - collections/
   - inventory/
   - .cache/
+
+# Pure layout/style rules from yamllint. This repo embeds Jinja templates and
+# shell/awk commands in YAML, where these heuristics false-positive and
+# "fixing" them would alter expression semantics. Skipped per ansible-lint
+# guidance; correctness rules stay enabled.
+skip_list:
+  - yaml[line-length]
+  - yaml[comments]
+  - yaml[braces]
