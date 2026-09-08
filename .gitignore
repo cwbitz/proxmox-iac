@@ -20,6 +20,11 @@ ansible/.cache/
 *.retry
 *.log
 
+# Per-host config: only the example/ template is committed (operator copies
+# it to <host>/main.yml and fills in real values locally).
+ansible/inventory/host_vars/*/main.yml
+!ansible/inventory/host_vars/example/main.yml
+
 # ===== Secrets / keys =====
 *.pem
 id_rsa
