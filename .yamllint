@@ -7,6 +7,16 @@
 extends: default
 
 rules:
+  # Compatibility requirements enforced by ansible-lint when it merges this
+  # file into its own yaml rule evaluation.
+  comments:
+    min-spaces-from-content: 1
+  comments-indentation: false
+  braces:
+    max-spaces-inside: 1
+  octal-values:
+    forbid-implicit-octal: true
+    forbid-explicit-octal: true
   # Ansible/handwritten YAML commonly omits the --- document start.
   document-start:
     present: true
