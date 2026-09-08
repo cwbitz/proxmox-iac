@@ -1,9 +1,8 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-ENV      ?= pve
 TF       ?= terraform
-TF_DIR   := terraform/environments/$(ENV)
+TF_DIR   := terraform
 TFVARS   := -var-file=terraform.tfvars
 
 ANS_DIR  := ansible
@@ -28,7 +27,7 @@ help: ## Show available targets
 
 # ------------------------------------------------------------- Terraform ----
 
-tf-init: ## Init environment (terraform/environments/$(ENV))
+tf-init: ## Init environment (terraform/)
 	$(TF) -chdir=$(TF_DIR) init
 
 tf-fmt: ## Format all Terraform code
@@ -113,7 +112,7 @@ ans-vault-view: ## View a vault file (read-only); pass FILE=<path>
 # ------------------------------------------------------------ Pipeline ----
 
 deploy-all: pve-day0 vm-fleet ## Day0->Day2: PVE host day-0 -> Terraform VM lifecycle
-	@echo "deploy-all done: $(ENV) provisioned"
+	@echo "deploy-all done: PVE host + VM fleet provisioned"
 
 clean: ## Remove caches and collections
 	rm -rf $(ANS_DIR)/.cache $(ANS_DIR)/collections

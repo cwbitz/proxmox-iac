@@ -19,7 +19,7 @@ make pve-day0 -e ansible_user=root -e ansible_password='<root-password>'
 # or: make pve-day0 -e ansible_user=root -e ansible_ssh_private_key_file=~/.ssh/id_ed25519
 
 # 4) The run prints the terraform@pve API token secret ONCE.
-#    Paste it into terraform/environments/pve/terraform.tfvars (proxmox_api_token)
+#    Paste it into terraform/terraform.tfvars (proxmox_api_token)
 #    or export PROXMOX_VE_API_TOKEN.
 #    Then Terraform adopts the token: terraform import ...
 ```
@@ -54,9 +54,10 @@ users are provisioned with the right keys.
 ## Add a New VM
 
 1. Register IP / VMID in `docs/ipam.md`
-2. Add an entry to the `vms` map in `terraform/environments/pve/terraform.tfvars`
-   (optionally with per-VM `admin_*` overrides and a `backup` block)
-3. `make tf-apply`
+2. Add an entry to the `vms` map in `terraform/terraform.tfvars`
+   (with `template` = a key of `templates`, plus optional per-VM `admin_*`
+   overrides and a `backup` block)
+3. `make tf-apply` (runs the template precheck, then creates the VM)
 
 ## Resize an Existing VM (vertical scaling)
 
@@ -116,7 +117,7 @@ make deploy-all    # pve-day0 (PVE host) + vm-fleet (Terraform VMs)
 ## Cloud-Init VM user-data (users / groups / keys / hardening)
 
 At VM creation, Terraform renders a `#cloud-config` snippet
-(`terraform/modules/pve_vm/user-data.yaml.tpl`) uploaded as a PVE snippet and
+(`terraform/user-data.yaml.tpl`) uploaded as a PVE snippet and
 attached via `user_data_file_id`. It configures:
 
 - `hostname` = VM name (`vms` map key) — set explicitly because custom
@@ -165,6 +166,38 @@ pve_templates:
 - Checksums are verified when published.
 - **No users / password / sshd hardening here** — that happens at VM creation
   via the Terraform cloud-init user-data snippet.
+
+## Terraform: choosing a template per VM + precheck
+
+Terraform never builds templates — it clones templates built by `make
+ans-templates`. Template references live in `terraform/terraform.tfvars`:
+
+- `templates` map: each key is a **logical template** short name (matches
+  `pve_templates[].name`) mapped to the **per-node entries** that exist on each
+  PVE node: `[{ node, vm_id, datastore_id, retries }, ...]`. Two nodes can each
+  carry their own copy of the same logical template.
+- Each VM declares `vms.<name>.template` = one of those logical names
+  (**REQUIRED, no default** — Terraform errors if it is missing/unknown).
+  The entry whose `node` matches the VM's `node_name` is cloned, so the same
+  logical template can be used by VMs living on different nodes.
+- On apply, `terraform_data.template_precheck` SSHes to each referenced node
+  (host from `proxmox_nodes`, or `proxmox_host` fallback; via the `terraform`
+  user) and asserts the node's referenced template `vm_id` exists; if a template
+  was not built on that node yet it fails with `run 'make ans-templates' first`
+  instead of a confusing clone error.
+
+```hcl
+templates = {
+  debian-13-generic = [
+    { node = "pve-a", vm_id = 91000, datastore_id = "local-lvm" },
+    { node = "pve-b", vm_id = 91000, datastore_id = "local-lvm" },
+  ]
+}
+vms = {
+  web-01 = { vm_id = 401, node_name = "pve-a", template = "debian-13-generic", ... }
+  db-01  = { vm_id = 402, node_name = "pve-b", template = "debian-13-generic", ... }
+}
+```
 
 ## PVE Online Upgrade (minor version, dist-upgrade)
 
@@ -288,8 +321,8 @@ After the PBS side is ready:
 
 2. **Per-VM backup jobs** (Terraform, `proxmox_backup_job`): declare a
    `backup = { storage = ..., schedule?, keep_daily?, keep_weekly?,
-   keep_monthly? }` block on the VM in `terraform/environments/pve/
-   terraform.tfvars` (`vms` map). Defaults: snapshot/zstd, nightly
+   keep_monthly? }` block on the VM in `terraform/terraform.tfvars`
+   (`vms` map). Defaults: snapshot/zstd, nightly
    `0 2 * * *`, GFS retention (`keep_daily=7`, `keep_weekly=4`,
    `keep_monthly=3`). Omit the block → no backup job for that VM.
 

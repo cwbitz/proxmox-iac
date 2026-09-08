@@ -25,15 +25,34 @@ variable "proxmox_ssh_username" {
   default     = "terraform"
 }
 
-# --- Cloud-init template to clone (built by the pve role templates slice) ---
+variable "proxmox_host" {
+  description = "Default PVE host for the SSH template precheck (defaults to the endpoint hostname). Used when proxmox_nodes is empty (single node)."
+  type        = string
+  default     = ""
+}
 
-variable "clone_template" {
-  description = "Cloud-Init template to clone (vm_id of a template built by `make ans-templates`)"
-  type = object({
-    datastore_id = string
+variable "proxmox_nodes" {
+  description = "Per-node SSH host map for the template precheck in multi-node setups: node_name -> host (e.g. { pve-a = \"pve-a.lan\", pve-b = \"pve-b.lan\" }). When empty, all nodes precheck against proxmox_host."
+  type        = map(string)
+  default     = {}
+}
+
+variable "snippet_datastore_id" {
+  description = "PVE datastore that stores cloud-init snippets (must enable 'Snippets' content)"
+  type        = string
+  default     = "local"
+}
+
+# --- Cloud-init templates to clone (built by the pve role templates slice) ---
+
+variable "templates" {
+  description = "Cloud-Init template table. Each key is a logical template short name (align with pve_templates[].name built by `make ans-templates`) mapped to the per-node template entries that exist on each PVE node. Each VM references one logical name via vms.<name>.template and clones the entry whose `node` matches the VM's node_name."
+  type = map(list(object({
+    node         = string
     vm_id        = number
+    datastore_id = string
     retries      = optional(number, 3)
-  })
+  })))
 }
 
 # --- Shared VM admin user (all VMs; per-VM overrides live in the vms map) ----
@@ -77,7 +96,7 @@ variable "dns" {
 }
 
 variable "vms" {
-  description = "VM fleet definition. IPAM (docs/ipam.md) is the source of truth for ip_cidr. Per-VM cloud-init admin overrides: admin_user / admin_pass / admin_groups / ssh_pubkey_file / sshd_harden_enable"
+  description = "VM fleet definition. IPAM (docs/ipam.md) is the source of truth for ip_cidr. Each VM must reference a template via vms.<name>.template (key into var.templates; no default). Per-VM cloud-init admin overrides: admin_user / admin_pass / admin_groups / ssh_pubkey_file / sshd_harden_enable"
   type = map(object({
     vm_id             = number
     node_name         = string
@@ -92,6 +111,8 @@ variable "vms" {
     tags              = optional(list(string), [])
     on_boot           = optional(bool, true)
     startup_order     = optional(number, 0)
+    # Template to clone from (key into var.templates). REQUIRED — no default.
+    template = optional(string, "")
     # Per-VM cloud-init admin overrides (fall back to common_* shared defaults).
     admin_user         = optional(string, "")
     admin_pass         = optional(string, "")

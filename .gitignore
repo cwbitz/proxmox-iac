@@ -11,8 +11,8 @@
 terraform.rc
 
 # Sensitive variable files (keep terraform.tfvars.example in git)
-terraform/environments/*/terraform.tfvars
-terraform/environments/*/*.auto.tfvars
+terraform/terraform.tfvars
+terraform/*.auto.tfvars
 
 # ===== Ansible =====
 ansible/collections/

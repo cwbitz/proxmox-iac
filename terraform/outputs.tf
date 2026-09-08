@@ -1,10 +1,10 @@
 output "vm_summary" {
   description = "Fleet summary for humans (VMID / node / IP / tags)"
   value = {
-    for name, vm in module.vms : name => {
+    for name, vm in proxmox_virtual_environment_vm.this : name => {
       vm_id  = vm.vm_id
       node   = vm.node_name
-      ip     = vm.ansible_host
+      ip     = split("/", var.vms[name].ip_cidr)[0]
       tags   = vm.tags
       backup = var.vms[name].backup != null ? var.vms[name].backup.storage : null
     }

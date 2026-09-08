@@ -20,8 +20,8 @@ are out of scope and live in their own projects.
 make deploy-all
   ├── pve-day0    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
   │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs + templates
-  └── vm-fleet    terraform/environments/pve        (bpg/proxmox)
-        ├── modules/pve_vm   Cloud-Init clone + user-data snippet (users/groups/keys/hardening)
+  └── vm-fleet    terraform/                        (bpg/proxmox)
+        ├── VM resource + user-data snippet   (for_each over the vms map)
         ├── proxmox_backup_job  per-VM backup jobs
         └── proxmox_acl / proxmox_user_token    PVE RBAC
 ```
@@ -30,12 +30,12 @@ Core design decisions:
 - **Two layers only**: the PVE host is the only Ansible-managed device; VMs are
   fully owned by Terraform and never Ansible-managed (no `ansible` user on VMs).
 - **IPAM is the source of truth**: static IPs are declared only in
-  `terraform/environments/pve/terraform.tfvars` (`vms` map); the PVE host is
+  `terraform/terraform.tfvars` (`vms` map); the PVE host is
   static in `ansible/inventory/hosts.yml`. No inventory is rendered by
   Terraform.
 - **cloud-init user-data snippet**: users/groups/password/ssh-key/sshd-hardening
   are injected at VM creation via a rendered `#cloud-config`
-  (`terraform/modules/pve_vm/user-data.yaml.tpl`); `common_admin_*` shared
+  (`terraform/user-data.yaml.tpl`); `common_admin_*` shared
   defaults + per-VM `admin_*` overrides in the `vms` map.
 - **cloud-init VM templates** are built by the `pve` role (`make ans-templates`)
   from official images (Debian/Ubuntu/Rocky/Alma/Fedora/openSUSE/Arch/Kali)
@@ -50,12 +50,11 @@ Core design decisions:
 
 ```
 homelab-iac/
-├── terraform/
-│   ├── environments/pve/      # the single environment root
-│   │   ├── main.tf            # module calls + backup jobs + RBAC
-│   │   ├── variables.tf / terraform.tfvars.example
-│   │   └── providers.tf       # bpg/proxmox (ssh user = terraform)
-│   └── modules/pve_vm/        # Cloud-Init VM clone + user-data snippet
+├── terraform/                  # single flat configuration (no environments/modules split)
+│   ├── main.tf                 # VM resources (for_each over vms) + backup jobs + RBAC
+│   ├── variables.tf / terraform.tfvars.example
+│   ├── providers.tf            # bpg/proxmox (ssh user = terraform)
+│   └── user-data.yaml.tpl      # cloud-init user-data snippet template
 ├── ansible/
 │   ├── inventory/             # hosts.yml ([pve]) + group_vars/{all,pve} + host_vars/
 │   ├── playbooks/             # pve.yml (the only playbook)
@@ -75,8 +74,8 @@ cp ansible/inventory/host_vars/example/main.yml \
    ansible/inventory/host_vars/pve-node-1/main.yml
 
 # 2) Credentials
-cp terraform/environments/pve/terraform.tfvars.example \
-   terraform/environments/pve/terraform.tfvars   # fill token / keys / IPAM
+cp terraform/terraform.tfvars.example \
+   terraform/terraform.tfvars   # fill token / keys / IPAM
 
 make ans-deps        # install collections
 make ans-vault-init  # one-time: vault password (back it up)
@@ -115,6 +114,7 @@ make vm-fleet
   (`group_vars/pve` is shared across hosts).
 - **More VMs**: add an entry to the `vms` map in tfvars (per-VM `admin_*`
   overrides + optional `backup` block), then `make tf-apply`.
-- **More environments**: copy `terraform/environments/pve` → `environments/dev`,
-  then `make deploy-all ENV=dev`.
+- **More environments**: for a separate state/backend, copy `terraform/` to a
+  new directory (e.g. `terraform-dev/`) and run the Makefile targets with
+  `TF_DIR=terraform-dev`; the code has no environment coupling.
 - **Remote state**: providers.tf ships commented pg / S3 backends; enable them for shared use.

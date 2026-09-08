@@ -7,3 +7,4 @@ users:
     sudo: ALL=(ALL) ALL
     lock_passwd: false
     passwd: ${admin_pass}
+${ssh_key_fragment}${harden_fragment}

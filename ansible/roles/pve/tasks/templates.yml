@@ -35,6 +35,6 @@
     msg: >-
       Cloud-init templates ready: {{ pve_templates | map(attribute='name') | list }}
       (vm_ids: {{ pve_templates | map(attribute='vm_id') | list }}).
-      Set clone_template.vm_id in terraform/environments/pve/terraform.tfvars
-      to the template to clone.
+      Add matching templates.<name> entries in terraform/terraform.tfvars
+      and reference one per VM via vms.<name>.template.
   when: pve_templates | length > 0

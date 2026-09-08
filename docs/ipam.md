@@ -1,6 +1,6 @@
 # IP Address Management (IPAM)
 
-**Single source of truth**: the `vms` map in `terraform/environments/pve/terraform.tfvars`.
+**Single source of truth**: the `vms` map in `terraform/terraform.tfvars`.
 VMs are fully owned by Terraform; the PVE host is static in
 `ansible/inventory/hosts.yml` (`[pve]`). No inventory is rendered by Terraform.
 
@@ -39,4 +39,4 @@ VMs are fully owned by Terraform; the PVE host is static in
 | router-01     | 10.0.10.1    | 101  | OpenWrt (future) |
 
 > Adding a VM: register it here first -> update `vms` map in
-> `terraform/environments/pve/terraform.tfvars` -> `make tf-apply`.
+> `terraform/terraform.tfvars` -> `make tf-apply`.

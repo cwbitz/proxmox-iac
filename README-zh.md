@@ -19,8 +19,8 @@
 make deploy-all
   ├── pve-day0    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
   │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs + templates
-  └── vm-fleet    terraform/environments/pve        (bpg/proxmox)
-        ├── modules/pve_vm   Cloud-Init clone + user-data 片段（用户/组/密钥/加固）
+  └── vm-fleet    terraform/                        (bpg/proxmox)
+        ├── VM 资源 + user-data 片段  （for_each 遍历 vms map）
         ├── proxmox_backup_job  逐台备份任务
         └── proxmox_acl / proxmox_user_token   PVE RBAC
 ```
@@ -28,10 +28,10 @@ make deploy-all
 核心设计决策：
 - **只有两层**：PVE 宿主是唯一被 Ansible 管理的设备；VM 完全归 Terraform，
   永不被 Ansible 管理（VM 上没有 `ansible` 用户）。
-- **IPAM 即事实源**：静态 IP 只写在 `terraform/environments/pve/terraform.tfvars`
+- **IPAM 即事实源**：静态 IP 只写在 `terraform/terraform.tfvars`
   （`vms` map）；PVE 宿主静态写在 `ansible/inventory/hosts.yml`。Terraform 不渲染清单。
 - **cloud-init user-data 片段**：用户在创建 VM 时通过渲染的 `#cloud-config`
-  （`terraform/modules/pve_vm/user-data.yaml.tpl`）注入（用户名/密码/组/公钥/sshd 加固）；
+  （`terraform/user-data.yaml.tpl`）注入（用户名/密码/组/公钥/sshd 加固）；
   支持全局 `common_admin_*` 默认值 + `vms` map 内逐台 `admin_*` 覆盖。
 - **cloud-init VM 模板** 由 `pve` 角色构建（`make ans-templates`）：从官方镜像
   （Debian/Ubuntu/Rocky/Alma/Fedora/openSUSE/Arch/Kali）离线 `virt-customize` 定制。
@@ -44,12 +44,11 @@ make deploy-all
 
 ```
 homelab-iac/
-├── terraform/
-│   ├── environments/pve/      # 唯一环境 root
-│   │   ├── main.tf            # module 调用 + 备份任务 + RBAC
-│   │   ├── variables.tf / terraform.tfvars.example
-│   │   └── providers.tf       # bpg/proxmox（ssh 用户 = terraform）
-│   └── modules/pve_vm/        # Cloud-Init 克隆 VM + user-data 片段
+├── terraform/                  # 单层扁平配置（无 environments/modules 拆分）
+│   ├── main.tf                 # VM 资源（for_each 遍历 vms）+ 备份任务 + RBAC
+│   ├── variables.tf / terraform.tfvars.example
+│   ├── providers.tf            # bpg/proxmox（ssh 用户 = terraform）
+│   └── user-data.yaml.tpl      # cloud-init user-data 片段模板
 ├── ansible/
 │   ├── inventory/             # hosts.yml ([pve]) + group_vars/{all,pve} + host_vars/
 │   ├── playbooks/             # pve.yml（唯一 playbook）
@@ -69,8 +68,8 @@ cp ansible/inventory/host_vars/example/main.yml \
    ansible/inventory/host_vars/pve-node-1/main.yml
 
 # 2) 凭据
-cp terraform/environments/pve/terraform.tfvars.example \
-   terraform/environments/pve/terraform.tfvars   # 填 token / 密钥 / IPAM
+cp terraform/terraform.tfvars.example \
+   terraform/terraform.tfvars   # 填 token / 密钥 / IPAM
 
 make ans-deps        # 安装 collections
 make ans-vault-init  # 一次性: 生成 vault 口令（记得备份）
@@ -108,5 +107,6 @@ make vm-fleet
 - **多台 PVE**：在 `ansible/inventory/hosts.yml` 的 `[pve]` 中追加（`group_vars/pve` 为共享配置）。
 - **更多 VM**：在 tfvars 的 `vms` map 中新增条目（逐台 `admin_*` 覆盖 + 可选 `backup`），
   然后 `make tf-apply`。
-- **多环境**：复制 `terraform/environments/pve` → `environments/dev`，`make deploy-all ENV=dev`。
+- **多环境**：需要独立 state/后端时，复制 `terraform/` 到新目录（如 `terraform-dev/`），
+  以 `TF_DIR=terraform-dev` 运行 Makefile 目标；代码与环境无耦合。
 - **远程 state**：providers.tf 已内置 pg / S3 后端注释，多人协作时启用即可。

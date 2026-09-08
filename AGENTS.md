@@ -62,7 +62,7 @@ whenever a new converged convention is decided.
 - **The `pve_*` prefix = PVE host (Ansible). The `common_*` prefix = VM fleet
   shared defaults (Terraform)**. The two are separate tool domains and never
   cross: Ansible reads `inventory/`, Terraform reads
-  `terraform/environments/pve/terraform.tfvars`.
+  `terraform/terraform.tfvars`.
 - **Standard users (Ansible side, PVE host)**: the `ansible` automation user
   (always, key-only, NOPASSWD sudo), the `terraform` SSH user (key-only,
   NOPASSWD sudo, for the bpg provider node access — NEVER root), and an
@@ -91,17 +91,28 @@ whenever a new converged convention is decided.
   `/etc/ssh/sshd_config.d/99-security-hardening.conf` (same filename as the
   cloud-init hardening in VMs).
 - **Terraform-managed VMs**: add an entry to the `vms` map in
-  `terraform/environments/pve/terraform.tfvars` (IPAM `docs/ipam.md` is the
-  source of truth for `ip_cidr`). Each VM may override its cloud-init admin
+  `terraform/terraform.tfvars` (IPAM `docs/ipam.md` is the
+  source of truth for `ip_cidr`). Each VM MUST set `template` = a key of the
+  `templates` map in the same tfvars (no default — Terraform errors if a VM
+  omits it); `templates` keys align with `pve_templates[].name` built by
+  `make ans-templates`. `templates` maps each logical name to **per-node
+  entries** `[{ node, vm_id, datastore_id, retries }, ...]`; the entry whose
+  `node` equals the VM's `node_name` is cloned, so the same logical template
+  can be used across nodes (each node carries its own copy built by
+  `make ans-templates` on that node). Each VM may override its cloud-init admin
   user (`admin_user` / `admin_pass` / `admin_groups` / `ssh_pubkey_file` /
   `sshd_harden_enable`), falling back to `common_admin_user` /
   `common_admin_pass` / `common_admin_groups` / `common_ssh_pubkey_file` /
   `common_sshd_harden_enable`. Per-VM backup jobs are declared with
   `backup = { storage, schedule?, keep_* }` and created by Terraform
-  (`proxmox_backup_job`).
+  (`proxmox_backup_job`). Terraform NEVER builds templates; before cloning it
+  runs `terraform_data.template_precheck` — an SSH check (via the `terraform`
+  user, host from `proxmox_nodes` or `proxmox_host`) that each referenced node's
+  template `vm_id` exists, failing with
+  `run 'make ans-templates' first` if not.
 - **Cloud-init VM user-data (Terraform, snippet-based)**: users/groups/
   password/ssh-key/sshd-hardening are injected at VM creation via a rendered
-  `#cloud-config` snippet (`terraform/modules/pve_vm/user-data.yaml.tpl`,
+  `#cloud-config` snippet (`terraform/user-data.yaml.tpl`,
   uploaded as a PVE snippet and attached with `user_data_file_id`). The
   template MUST set `hostname: <vm_name>` explicitly (custom user-data
   overrides the PVE-injected local-hostname). `ip_config`/`dns` stay inline on
