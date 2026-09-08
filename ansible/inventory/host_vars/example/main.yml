@@ -15,6 +15,12 @@
 # Set an admin user for personal daily maintenance (password sudo);
 # leave pve_admin_user empty to skip the admin user.
 pve_admin_user: "admin"
+# Fixed UIDs (defaults: admin=1000, ansible=1001, terraform=1002). The three
+# standard users never collide and ownership stays stable across rebuilds.
+# Override only if a specific uid is required on this host.
+# pve_admin_uid: 1000
+# pve_ansible_uid: 1001
+# pve_terraform_uid: 1002
 # Public key FILES on the control node (private keys stay with the operator).
 # ansible_ssh_pubkey_file is the automation key; pve_ssh_pubkey_file is the
 # operator's personal key; terraform_ssh_pubkey_file is the provider SSH key.

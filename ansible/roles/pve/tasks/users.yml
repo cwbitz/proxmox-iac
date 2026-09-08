@@ -25,6 +25,7 @@
 - name: Create the ansible automation user
   ansible.builtin.user:
     name: ansible
+    uid: "{{ pve_ansible_uid }}"
     shell: /bin/bash
     create_home: true
     home: /home/ansible
@@ -54,6 +55,7 @@
     - name: Create the terraform user
       ansible.builtin.user:
         name: terraform
+        uid: "{{ pve_terraform_uid }}"
         shell: /bin/bash
         create_home: true
         home: /home/terraform
@@ -96,6 +98,7 @@
     - name: Create the admin user
       ansible.builtin.user:
         name: "{{ pve_admin_user }}"
+        uid: "{{ pve_admin_uid }}"
         shell: /bin/bash
         create_home: true
         home: "/home/{{ pve_admin_user }}"

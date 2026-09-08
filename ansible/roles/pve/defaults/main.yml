@@ -110,6 +110,13 @@ pve_upgrade_remove_old_kernels: true
 # consolidated per host in inventory/host_vars/<host>/main.yml -- see the example.
 pve_admin_user: ""
 pve_admin_groups: "sudo"
+# Fixed, explicit UIDs so ownership is stable across rebuilds/hosts and the
+# three standard users never collide. Admin (human) = 1000; the automation
+# users (ansible/terraform) live in a reserved 1001+ band below future human
+# users. Override per host in host_vars/<host>/main.yml if needed.
+pve_admin_uid: 1000
+pve_ansible_uid: 1001
+pve_terraform_uid: 1002
 # Public key FILES on the CONTROL node (placeholder; must be set per host in
 # host_vars/<host>/main.yml). Private keys stay with the operator.
 ansible_ssh_pubkey_file: "" # noqa: var-naming[no-role-prefix]

@@ -66,7 +66,11 @@ whenever a new converged convention is decided.
 - **Standard users (Ansible side, PVE host)**: the `ansible` automation user
   (always, key-only, NOPASSWD sudo), the `terraform` SSH user (key-only,
   NOPASSWD sudo, for the bpg provider node access — NEVER root), and an
-  `admin` user (password sudo) when `pve_admin_user` is set. User-facing
+  `admin` user (password sudo) when `pve_admin_user` is set. All three use
+  **fixed explicit UIDs** (defaults: `pve_admin_uid`=1000, `pve_ansible_uid`=1001,
+  `pve_terraform_uid`=1002; overridable per host) so ownership stays stable across
+  rebuilds/hosts and the human user never collides with the automation users.
+  User-facing
   per-host values (`pve_admin_user`, `pve_admin_groups`,
   `ansible_ssh_pubkey_file`, `pve_ssh_pubkey_file`,
   `terraform_ssh_pubkey_file`, `pve_sshd_harden_enable`) are consolidated in
