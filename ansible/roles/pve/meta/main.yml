@@ -1,6 +1,8 @@
 ---
 galaxy_info:
   author: cwbitz
+  company: ""
+  license: MIT
   description: >-
     PVE hypervisor host role (users, base, upgrade, NUT, PBS-local,
     cloud-init templates)
@@ -14,4 +16,5 @@ galaxy_info:
     - name: Debian
       versions:
         - bookworm
+        - trixie
 dependencies: []
