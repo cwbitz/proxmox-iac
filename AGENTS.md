@@ -99,8 +99,9 @@ whenever a new converged convention is decided.
   (encrypted `group_vars/pve/vault.yml`) first then the optional
   `pve_root_ssh_key_file` (`group_vars/pve/vars.yml`) via
   `PreferredAuthentications=password,publickey`. The chosen connection vars are
-  injected per-run with `add_host`, so hosts.yml keeps `ansible_user: ansible`
-  and no flags are needed; `deploy-all` is idempotent and re-runnable.
+  injected per-run with `add_host`, so hosts.yml does NOT set a connection user;
+  the fallback default `remote_user = ansible` lives in `ansible.cfg`, and no
+  flags are needed; `deploy-all` is idempotent and re-runnable.
   `hosts.yml` is local-only (gitignored, like `host_vars/`); the committed
   template is `inventory/hosts.yml.example`.
   `preflight.yml` asserts at least one root credential whenever the connection
