@@ -288,3 +288,27 @@ whenever a new converged convention is decided.
   flow must be solved FIRST** (extract a shared secret generation layer) before
   any Terraform-side PBS resource that needs `pbs_backup_password`. Adopt only
   after the NetBox two-pass Terraform flow works.
+- **PVE HA (future, design doc only)**: goal = real failure self-healing across
+  multiple PVE hosts (shared storage + PVE cluster + `ha-manager`). NOT
+  implemented — see `docs/design-pve-ha.md` for the full phased design. Planned
+  path (reserved slices `cluster` / `ha` / `watchdog` / `ceph` already
+  documented in `pve/tasks/main.yml`, NOT implemented):
+  - **Phase 0 — multi-node WITHOUT cluster** (usable today): add a second PVE
+    host to `ansible/inventory/hosts.yml` + a `host_vars/<host>/` pair; gives
+    capacity + per-VM placement. Already supported end-to-end: per-host role
+    runs, `pve_templates[]`/`terraform.tfvars` `templates` per-node entries,
+    VM `node_name`, `proxmox_nodes` SSH hosts. No live migration, no self-heal.
+  - **Phase 1 — `cluster` slice** (corosync): ordered orchestration play
+    `pve-cluster.yml` (probe leader, `pvecm create` on leader, `pvecm add` on
+    the rest, idempotent via `pvecm status`), gated default-off
+    (`pve_cluster_enabled`), run during day-0 BEFORE creating VMs (joining
+    nodes must be clean to avoid storage/VMID conflicts). Prereqs: `/etc/hosts`
+    interop, consistent NTP, unicast on the management network.
+  - **Phase 2 — `ha` + `watchdog`**: `ha-manager` groups/resources (Terraform
+    `proxmox_virtual_environment_haresource`) + fencing watchdog.
+  - **Phase 3 — `ceph` slice (accepted major change)**: shared storage for
+    live migration. Deliberate conflict with the "PVE host runs NO
+    ZFS / TrueNAS SCALE owns storage via HBA passthrough" convention — resolve
+    in the design (see doc). Ceph itself prefers >= 3 monitors/OSD hosts.
+  - **Quorum constraint**: a 2-node corosync cluster is NOT HA — needs a 3rd
+    vote (corosync-qdevice) or a 3rd PVE node. Decide in the design doc.

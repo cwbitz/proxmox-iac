@@ -1,0 +1,216 @@
+# Design: PVE HA (multi-host failure self-healing)
+
+> **STATUS: DESIGN ONLY — NOT IMPLEMENTED.**
+> This document is the decided roadmap for real HA across multiple PVE hosts.
+> Nothing here is implemented yet; the reserved slices `cluster` / `ceph` /
+> `ha` / `watchdog` stay documented-but-inert in `pve/tasks/main.yml`. The
+> AGENTS.md "Roadmap / Future Work" section carries the short version.
+
+## 1. Goals / Non-Goals
+
+**Goals**
+
+- Real failure **self-healing**: if a PVE host dies (or is fenced), its HA VMs
+  restart on a surviving host with no operator action.
+- A clean, gated, idempotent path from the current single-node setup to that
+  state, following the repo conventions (one playbook per concern, tag slices,
+  default-off gates, everything English).
+
+**Non-Goals**
+
+- Deploying or operating Kubernetes. K8s is out of scope for this repo; this
+  design only concerns the PVE layer (VMs + shared storage).
+- A "one-command chain". PVE clustering is an ordered, partially destructive,
+  day-0 operation that must be run deliberately, not part of `deploy-all`.
+- Ceph on the current hardware today. Phase 3 is design work that must be
+  reconciled with the storage conventions before any code exists.
+
+## 2. Problem statement
+
+Today the repo manages exactly one PVE host (`pve-node-1`). That gives:
+
+- **No host-failure tolerance**: a dead PVE host takes all its VMs down.
+- **No live migration**: every VM's disk lives on the node's own `local-lvm`;
+  a second host has nothing to start the VM from even if it could.
+- **No HA quorum concept**: single node always has quorum by construction.
+
+Introducing HA changes three things at once:
+
+1. **Cluster membership** (corosync/`pvecm`) — makes the hosts one PVE.
+2. **Quorum** — ≥ 3 votes, otherwise split-brain (a 2-node cluster is NOT HA).
+3. **Shared storage** — VMs must be able to start/run on any surviving node.
+
+These are independent axes and are deliberately phased (below).
+
+## 3. Current state: what already exists vs. what is missing
+
+### Already multi-node-ready (works today)
+
+- **Inventory**: `ansible/inventory/hosts.yml` already nests hosts under a `pve`
+  group; adding `pve-prod-02` is an append. The Ansible role already runs
+  per-host; per-host values are already factored into
+  `host_vars/<host>/main.yml` + the per-host encrypted `vault.yml`
+  (`ansible`/`terraform`/`admin` users, fixed UIDs, sshd hardening toggle).
+- **Terraform per-node placement**: `terraform/terraform.tfvars` `templates`
+  maps each logical template to per-node entries `[{ node, vm_id,
+  datastore_id, retries }, ...]`; each VM picks its node via `node_name` and
+  clones the entry whose `node` matches. `proxmox_nodes`
+  (`node_name -> SSH host`) drives the template precheck per node
+  (`terraform/main.tf`).
+- **Templates per node**: `pve_templates[]`/`templates` entries carry one
+  template copy per node, built by `make ans-templates` on that node.
+- **Reserved slice wiring**: `pve/tasks/main.yml` documents the `cluster` /
+  `ceph` / `ha` / `watchdog` tags and the add-one-import extension pattern.
+
+### Missing / single-node assumptions to remove
+
+- **Ordered cross-host orchestration**: forming a cluster is an ordered
+  multi-host operation (`pvecm create` on one leader, then `pvecm add` on the
+  rest). The role dispatches per-host independently; this needs a dedicated
+  orchestration play, not a per-host slice.
+- **Quorum/3rd vote**: with exactly two hosts there is no safe HA. See §5.
+- **Shared storage**: VMs currently live on per-node `local-lvm`.
+- **Fencing**: HA needs a watchdog/`ha-manager` fencing path so a wedged node
+  does not keep running split-brain VMs.
+- **Local-only services**: PBS (local datastore `pbs_datastore_device`) and the
+  NUT master are node-local today; a multi-node fleet needs a stated policy for
+  "which node owns them" (out of scope to solve now — see §8).
+- **Cluster-wide side effects**: PVE users/tokens/ACLs and storage configs are
+  cluster-wide once joined; the `terraform@pve` bootstrap token created on the
+  leader (day-0, `rbac` slice) is usable cluster-wide after join.
+
+## 4. Phased plan
+
+### Phase 0 — multi-node WITHOUT a cluster (usable today)
+
+Add a second PVE host purely for **capacity + per-VM placement**. No corosync,
+no live migration, no self-heal.
+
+- Add the host under `pve:` in `ansible/inventory/hosts.yml`.
+- Copy `host_vars/example/` -> `host_vars/pve-prod-02/` (`main.yml` + encrypted
+  `vault.yml`), assign its UIDs/keys/IP.
+- Build templates on it (`make ans-templates` runs across the `pve` group;
+  each host builds its own `pve_templates[]` copies) — or target it with
+  `--limit`.
+- Place VMs on either node via `node_name` + per-node `templates` entries in
+  `terraform/terraform.tfvars`; keep the precheck hosts in `proxmox_nodes`.
+- Run `make ans-pve` / `make deploy-all` as usual; the auto-connect probe picks
+  the right user per host.
+
+Expected result: two independent PVE hosts, each with its own fleet slice, one
+Terraform state, per-node template clones. VM count and placement flexibility
+double; nothing is HA yet.
+
+### Phase 1 — `cluster` slice (corosync / `pvecm`)
+
+Turn the hosts into one PVE cluster. **Gated default-off**
+(`pve_cluster_enabled: false` in `group_vars/pve/vars.yml`).
+
+- New orchestration play `ansible/playbooks/pve-cluster.yml` (the single entry,
+  analogous to `pve.yml`), NOT a per-host slice: cluster formation is an
+  ordered, one-shot, multi-host operation.
+  - Play 1 (localhost): reuse the connection probe style from `pve.yml` to pick
+    the connection user per host.
+  - Play 2 (leader, `run_once`): `pvecm create <name>` when not yet in a
+    cluster. Leader = first host in the sorted `pve` group, or an explicit
+    `pve_cluster_leader` host var.
+  - Play 3 (the rest): `pvecm add <leader-ip>` when not yet in a cluster.
+  - Every step idempotent via `pvecm status` (already a cluster -> skip).
+- Group vars: `pve_cluster_name`, `pve_cluster_enabled`, optional
+  `pve_cluster_leader`; per-host ring address if the management iface is not
+  the default (`pve_cluster_link_addr`, unicast on the management network).
+- Prerequisites (asserted, not silently fixed): `/etc/hosts` name interop
+  between nodes, consistent NTP, no local storage/VMID conflicts on the joiner.
+- **Timing: during day-0, BEFORE creating VMs.** Joining nodes must be clean —
+  a node that already owns VMs/storage from a standalone life risks ID conflicts
+  when its `pmxcfs` joins the cluster. Keep in line with the existing
+  "upgrade/templates before VMs" ordering.
+
+After join: one API endpoint, cluster-wide PVE users/token/ACL/storage, VMs
+still pinned by `node_name` (no automatic failover yet).
+
+### Phase 2 — `ha` + `watchdog` slices
+
+- **`ha` slice** (Ansible) + Terraform HA resources: create HA groups and add
+  VMs to them. Terraform side uses
+  `proxmox_virtual_environment_haresource` (the bpg provider resource the
+  Mafyuh/iac repo leaves as a commented example in its `blocky.tf`); groups may
+  need `pvesh`/API if no native resource exists.
+- **`watchdog` slice**: fencing — `ha-manager` needs a hardware/IPMI watchdog so
+  a dead-but-not-yet-absent node is fenced rather than split-brain. Reserved,
+  not designed in detail here.
+- VM `startup_order` / `on_boot` semantics change meaning under HA; review the
+  per-VM `startup_order` convention already used in `terraform.tfvars`.
+- Still requires shared storage (Phase 3) to be meaningful; HA groups over
+  node-local disks give "restart on the same host after fence", not failover.
+
+### Phase 3 — `ceph` slice (shared storage, accepted major change)
+
+- Ceph on the PVE hosts themselves (or on dedicated hosts) provides a shared
+  datastore so any cluster node can start any VM; enables live migration +
+  real self-heal.
+- **Deliberate conflict with the current storage convention** ("PVE host runs
+  NO ZFS; TrueNAS SCALE VM owns all ZFS via HBA passthrough"): introducing Ceph
+  means PVE hosts take back a storage role. Decide the boundary in this design
+  before any implementation:
+  - Option A: Ceph OSDs on the PVE hosts on disks NOT passed through to the
+    TrueNAS VM (PVE keeps some internal disks for Ceph; TrueNAS keeps ZFS for
+    media/backup).
+  - Option B: Ceph on separate small hosts (mirrors the "PBS mini-PC" idea) —
+    keeps the PVE hosts disk-less, at extra hardware cost.
+- Ceph itself prefers ≥ 3 monitors and ≥ 3 OSD hosts; see the quorum note §5.
+
+## 5. Quorum constraint (decide before Phase 1)
+
+A corosync cluster needs a majority to act. With 2 nodes, losing one leaves 1/2
+— no quorum, no failover (and a network partition is a split-brain hazard).
+
+Options:
+
+| Topology | HA viable? | Cost / notes |
+|---|---|---|
+| 2 PVE + no 3rd vote | NO (2-node cluster is not HA) | only management/migration convenience |
+| 2 PVE + `corosync-qdevice` | Marginal (fencing + one OSD-host failure caveats) | qnetd runs on a 3rd small device — that device is currently out of this repo's scope (needs its own maintenance project) |
+| 3 PVE nodes | YES (clean) | matches Ceph's ≥3 monitors/OSDs; recommended end-state |
+
+Recommendation: design for **3 PVE nodes**; treat "2 nodes + qdevice" as a
+documented fallback only.
+
+## 6. Interaction with existing repo conventions
+
+- **One playbook per concern**: cluster formation gets its own
+  `pve-cluster.yml`; the per-host `pve.yml` role stays unchanged except the
+  reserved slices being filled in later. Do NOT fold cross-host ordering into
+  the per-host role.
+- **Gates default-off**: `pve_cluster_enabled`, and later HA/ceph toggles,
+  mirror the existing `pbs_datastore_device` pattern (skip unless set).
+- **Day-0 before VMs**: cluster + upgrade + templates all precede
+  `vm-fleet`; keep the runbook ordering.
+- **Terraform is cluster-wide post-join**: one API token (created by the
+  `rbac` slice on the leader) covers all nodes; VM `node_name` still controls
+  placement; `proxmox_nodes` only feeds the SSH precheck and may shrink once
+  one API endpoint serves all nodes.
+- **Reserved slices stay inert**: nothing in §4 is implemented by this doc.
+
+## 7. Risks / rollback
+
+- **Cluster join is one-way-ish**: unjoining (`pvecm delnode`) and re-creating
+  a standalone node is painful and can lose `pmxcfs` state. Mitigation: only
+  join clean day-0 nodes; snapshot/note configs first; document the unjoin
+  procedure when Phase 1 is implemented.
+- **Watchdog/fencing misconfiguration** can fence healthy nodes or fail to
+  fence dead ones. Gate Phase 2 behind explicit tests.
+- **Ceph** adds real operational load (mon quorum, OSD health, network). This
+  is accepted as a major change but must stay optional/opt-in.
+- **Split-brain on 2 nodes**: mitigated by refusing 2-node HA without qdevice
+  (§5).
+- Rollback to single-node remains possible at any phase boundary (before the
+  next phase's destructive step).
+
+## 8. Out of scope (this doc does not decide)
+
+- Which single node owns the local PBS datastore / NUT master once the fleet
+  has multiple hosts, and whether PBS/NUT should move to a VM or shared device.
+- Ceph OSD disk sourcing / sizing (hardware-dependent, Phase 3).
+- Watchdog hardware (IPMI vs NMI) details (Phase 2).
+- Any Kubernetes concerns.
