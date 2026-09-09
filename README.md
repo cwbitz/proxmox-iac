@@ -56,7 +56,7 @@ homelab-iac/
 │   ├── providers.tf            # bpg/proxmox (ssh user = terraform)
 │   └── user-data.yaml.tpl      # cloud-init user-data snippet template
 ├── ansible/
-│   ├── inventory/             # hosts.yml ([pve]) + group_vars/{all,pve} + host_vars/
+│   ├── inventory/             # hosts.yml ([pve]) + group_vars/pve + host_vars/
 │   ├── playbooks/             # pve.yml (the only playbook)
 │   ├── roles/pve/             # device-as-role (the only role; common folded in)
 │   ├── requirements.yml       # collections
@@ -77,24 +77,34 @@ cp ansible/inventory/host_vars/example/main.yml \
 cp terraform/terraform.tfvars.example \
    terraform/terraform.tfvars   # fill token / keys / IPAM
 
-make ans-deps        # install collections
+make ans-deps        # install collections + sshpass (control-node prereq)
 make ans-vault-init  # one-time: vault password (back it up)
 
-# 3) PVE day-0 (first run as root):
-make pve-day0 -e ansible_user=root -e ansible_password='<root-password>'
-#    prints the terraform@pve API token ONCE -> paste into tfvars / env
+# 3) PVE day-0 (auto-connects as root on a fresh host, 'ansible' otherwise):
+#    fill root credentials ONCE:
+make ans-vault-edit                  # add pve_root_password to group_vars/pve/vault.yml
+#    optional: pve_root_ssh_key_file in group_vars/pve/vars.yml
+make pve-day0
+#    creates the terraform@pve API token and persists it to
+#    terraform/ansible.auto.tfvars (gitignored, auto-loaded by Terraform)
 
 # 4) VM lifecycle (Terraform): create VMs + backup jobs + RBAC
 make vm-fleet
 ```
 
-> **First bootstrap on a fresh PVE host** connects as `root` with EITHER the root
-> password or a root SSH key (if both are given the KEY wins). It creates the
-> standard users — `ansible` (key-only, NOPASSWD sudo), `terraform` (key-only,
-> NOPASSWD sudo, for the provider), and an optional `admin` user
+> **First bootstrap on a fresh PVE host** is detected automatically: a localhost
+> probe tries the `ansible` automation user (password then key); if it is not
+> reachable the host is fresh and the run connects as `root` (password first,
+> then the optional root key — from `pve_root_password` in
+> `group_vars/pve/vault.yml` / `pve_root_ssh_key_file` in `vars.yml`). It
+> creates the standard users — `ansible` (key-only, NOPASSWD sudo), `terraform`
+> (key-only, NOPASSWD sudo, for the provider), and an optional `admin` user
 > (`pve_admin_user`) — and hardens sshd only when the effective value differs.
-> All three use fixed UIDs (admin=1000, ansible=1001, terraform=1002 by default).
-> Per-host user values are set in `ansible/inventory/host_vars/<host>/main.yml`.
+> All three use fixed UIDs (admin=1000, ansible=1001, terraform=1002 by
+> default). Per-host user values are set in
+> `ansible/inventory/host_vars/<host>/main.yml`. `-e ansible_user=root
+> -e ansible_password=...` remains a supported alternative. `sshpass` is a
+> control-node prerequisite (`make ans-deps`).
 
 ## Makefile Targets
 

@@ -1,5 +1,5 @@
 ---
-# --- PBS datastore + services (formerly shared common role pbs slice) --------
+# --- PBS datastore + services -------------------------------------------------
 
 - name: Determine whether PBS is configured
   ansible.builtin.set_fact:
@@ -33,11 +33,11 @@
   when: pve_pbs_configured
   become: true
   block:
-    - name: Ensure pbs_backup_password exists in the shared vault
+    - name: Ensure pbs_backup_password exists in the project vault
       ansible.builtin.include_tasks: ensure_secrets.yml
       vars:
         pve_ensure_secrets_component: pbs
-        pve_ensure_secrets_vault_file: "{{ pve_vault_all_file }}"
+        pve_ensure_secrets_vault_file: "{{ pve_vault_file }}"
         pve_ensure_secrets_list:
           - { var: pbs_backup_password, type: hex, length: 24 }
 
@@ -108,10 +108,8 @@
       changed_when: false
 
 # --- PVE-side storage registration (Ansible, not Terraform) -----------------
-# Registers each configured PBS repository as PVE storage (writes
-# /etc/pve/storage.cfg via `pvesm add`). The datastore + backup@pbs user are
-# created above; this step wires the repository into PVE. Credentials come
-# from the vault (pbs_backup_password), so no tfvars mirroring is needed.
+# Register each configured PBS repository as PVE storage. Credentials come from
+# the vault (pbs_backup_password); no tfvars mirroring needed.
 
 - name: List existing PVE storages
   ansible.builtin.command: pvesm status

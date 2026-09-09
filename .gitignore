@@ -10,7 +10,7 @@
 .terraformrc
 terraform.rc
 
-# Sensitive variable files (keep terraform.tfvars.example in git)
+# Real tfvars files carry secrets; only *.example templates are committed.
 terraform/terraform.tfvars
 terraform/*.auto.tfvars
 
@@ -20,8 +20,7 @@ ansible/.cache/
 *.retry
 *.log
 
-# Per-host config: only the example/ template is committed (operator copies
-# it to <host>/main.yml and fills in real values locally).
+# Per-host config is local; only the example/ template is committed.
 ansible/inventory/host_vars/*/main.yml
 !ansible/inventory/host_vars/example/main.yml
 
@@ -39,11 +38,8 @@ id_ed25519.*
 ansible/inventory/group_vars/**/vault.yml
 ansible/inventory/host_vars/**/vault.yml
 **/*vault*.yml
-# Encrypted vault files are safe to commit for backup/audit.
-# The vault PASSWORD stays outside the repo (~/.config/projects/homelab-iac/vault_pass).
-!ansible/inventory/group_vars/all/vault.yml
-!ansible/inventory/group_vars/pve/vault.yml
-!ansible/inventory/host_vars/**/vault_secrets.yml
+# All vault*.yml stay OUT of the repo (secrets are local-only, not committed).
+# Only *.example templates are committed.
 !**/*.example
 
 # ===== Python / tooling =====

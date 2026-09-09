@@ -1,20 +1,13 @@
 ---
-# --- Secrets (shared vault, auto-generated via ensure_secrets) ---------------
+# --- Secrets (project vault, auto-generated via ensure_secrets) ----------------
 
-- name: Ensure nut_slave_password exists in the shared vault
+- name: Ensure NUT secrets exist in the project vault
   ansible.builtin.include_tasks: ensure_secrets.yml
   vars:
     pve_ensure_secrets_component: nut
-    pve_ensure_secrets_vault_file: "{{ pve_nut_vault_all_file }}"
+    pve_ensure_secrets_vault_file: "{{ pve_vault_file }}"
     pve_ensure_secrets_list:
       - { var: nut_slave_password, type: hex, length: 24 }
-
-- name: Ensure nut_admin_password exists in the pve vault
-  ansible.builtin.include_tasks: ensure_secrets.yml
-  vars:
-    pve_ensure_secrets_component: nut
-    pve_ensure_secrets_vault_file: "{{ pve_nut_vault_pve_file }}"
-    pve_ensure_secrets_list:
       - { var: nut_admin_password, type: hex, length: 24 }
 
 - name: Remind distributing nut_slave_password to self-managed slaves
@@ -37,9 +30,9 @@
     cache_valid_time: 3600
   when: pve_nut_install_packages
 
-# --- Hardware compatibility pre-detection ------------------------------------
-# nut-scanner inspects the USB bus and reports the driver NUT recommends. If no
-# supported UPS is detected the UPS configuration tasks are skipped entirely.
+# --- Hardware detection ------------------------------------------------------
+# nut-scanner inspects the USB bus; if no supported UPS is found the UPS
+# configuration is skipped.
 
 - name: Scan for supported UPS hardware (nut-scanner)
   ansible.builtin.shell:

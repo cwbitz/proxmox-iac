@@ -71,29 +71,44 @@ whenever a new converged convention is decided.
   `pve_terraform_uid`=1002; overridable per host) so ownership stays stable across
   rebuilds/hosts and the human user never collides with the automation users.
   User-facing
-  per-host values (`pve_admin_user`, `pve_admin_groups`,
-  `ansible_ssh_pubkey_file`, `pve_ssh_pubkey_file`,
-  `terraform_ssh_pubkey_file`, `pve_sshd_harden_enable`) are consolidated in
-  `inventory/host_vars/<host>/main.yml` (operator-maintained; see the example);
-  role defaults must NOT hardcode user paths/values. VMs are configured
+  per-host values (`pve_admin_user`, `ansible_ssh_pubkey_file`,
+  `admin_ssh_pubkey_file`, `terraform_ssh_pubkey_file`, `pve_sshd_harden_enable`)
+  are consolidated in `inventory/host_vars/<host>/main.yml` (operator-maintained;
+  see the example). The SENSITIVE ones (`pve_admin_user` and the three key
+  paths) are held in the encrypted per-host `vault.yml` as `vault_*`
+  keys and referenced from `main.yml` via `{{ vault_* }}`; non-sensitive
+  settings (`pve_admin_groups`, UIDs, `pve_sshd_harden_enable`) stay inline.
+  Role defaults must NOT hardcode user paths/values. VMs are configured
   identically via Terraform `common_admin_*` shared defaults + per-VM overrides
   in the `vms` map — no `host_vars/<vm>/main.yml`.
 - **Reusable secrets (`roles/pve/tasks/ensure_secrets.yml`)**: parameterized
-  secret provisioning (shared `all/vault.yml` or per-host
-  `host_vars/<host>/vault_secrets.yml`); generates missing secrets with
-  openssl on the control node, never rotates existing values, and prints
+  secret provisioning (the single project vault `group_vars/pve/vault.yml` or
+  per-host `host_vars/<host>/vault.yml`); generates missing secrets
+  with openssl on the control node, never rotates existing values, and prints
   generated secrets at run end. Vault keys are `pve_admin_pass` /
-  `ansible_password` (per-host), `pbs_backup_password` / `nut_slave_password`
-  (shared), `nut_admin_password` (pve vault).
-- **First-run root connection**: the first `pve.yml` run connects as `root`
-  with EITHER `ansible_password` or `ansible_ssh_private_key_file`
-  (operator's choice; if both are given the KEY wins; the role's
-  `preflight.yml` asserts at least one). Subsequent runs use the `ansible`
-  user. The project does NOT preset `PermitRootLogin`; sshd hardening
-  (`PasswordAuthentication no` + `PermitRootLogin prohibit-password`) is
-  applied only when the effective value differs, via
-  `/etc/ssh/sshd_config.d/99-security-hardening.conf` (same filename as the
-  cloud-init hardening in VMs).
+  `ansible_password` (per-host, auto-generated), `vault_pve_admin_user` /
+  `vault_ansible_ssh_pubkey_file` / `vault_admin_ssh_pubkey_file` /
+  `vault_terraform_ssh_pubkey_file` (per-host, operator-set),
+  `pbs_backup_password` / `nut_slave_password` / `nut_admin_password`
+  (pve vault).
+- **First-run root connection (auto probe)**: `pve.yml` starts with a localhost
+  probe that tries the `ansible` automation user — password (per-host vault,
+  non-interactive via `sshpass`) first, then key (SSH agent, `BatchMode`). If
+  reachable, day-0 was done and the run connects as `ansible`; otherwise the
+  host is fresh and the run connects as `root`, trying `pve_root_password`
+  (encrypted `group_vars/pve/vault.yml`) first then the optional
+  `pve_root_ssh_key_file` (`group_vars/pve/vars.yml`) via
+  `PreferredAuthentications=password,publickey`. The chosen connection vars are
+  injected per-run with `add_host`, so hosts.yml keeps `ansible_user: ansible`
+  and no flags are needed; `deploy-all` is idempotent and re-runnable.
+  `preflight.yml` asserts at least one root credential whenever the connection
+  user is `root` (also covers the `-e ansible_user=root` alternative).
+  `sshpass` is a control-node prerequisite (`make ans-deps`). The project does
+  NOT preset `PermitRootLogin`; sshd hardening (`PasswordAuthentication no` +
+  `PermitRootLogin prohibit-password`) is applied only when the effective value
+  differs, via `/etc/ssh/sshd_config.d/99-security-hardening.conf` (same
+  filename as the cloud-init hardening in VMs). Root PASSWORD login stops
+  working after hardening (one-shot); a root KEY survives it.
 - **Terraform-managed VMs**: add an entry to the `vms` map in
   `terraform/terraform.tfvars` (IPAM `docs/ipam.md` is the
   source of truth for `ip_cidr`). Each VM MUST set `template` = a key of the
@@ -134,10 +149,11 @@ whenever a new converged convention is decided.
   `<pve_admin_user>@pam` -> Administrator (ACL at `/`) are managed by
   TERRAFORM (`proxmox_virtual_environment_user` / `proxmox_acl`). The ONLY
   Ansible-side RBAC item is the **`terraform@pve` bootstrap API token**
-  (`pve role rbac slice`, day-0, `pveum`), whose secret is printed once for
-  the operator to paste into tfvars/env; Terraform then adopts it
-  (`proxmox_user_token`, `terraform import`). pvesh/pveum never creates PAM
-  users (OS-layer, Ansible users slice does).
+  (`pve role rbac slice`, day-0, `pveum`), whose secret is persisted to the
+  gitignored `terraform/ansible.auto.tfvars` (auto-loaded by Terraform) and
+  printed once; Terraform then adopts it (`proxmox_user_token`,
+  `terraform import`). pvesh/pveum never creates PAM users (OS-layer,
+  Ansible users slice does).
 - **PVE online upgrade (pve role upgrade slice)**: guarded dist-upgrade
   (fresh-install guard) + kernel-change reboot; once the newest kernel is
   booted it also purges Proxmox kernels older than the running one
@@ -166,20 +182,22 @@ whenever a new converged convention is decided.
   defined in `upsd.users`. The shared `nut_slave_password` is auto-generated,
   stored in the encrypted vault, and printed at the end of the run so operators
   can distribute it to slaves.
-- **Secrets**: project secrets are committed as **encrypted** ansible-vault
-  files; the vault password stays OUTSIDE the repo at
-  `~/.config/projects/homelab-iac/vault_pass`. Auto-generated secrets (e.g.
-  NUT passwords) are written by the role on the controller, accumulated in a
-  `pve_generated_secrets` fact, and printed in a unified summary at the end of
-  the run. `pbs_backup_password` stays Ansible-generated (vault) — Terraform's
-  backup jobs reference storage IDs only, so **no shared secret layer is
-  extracted**; if a future PBS storage migration to Terraform needs the
-  password, extract a shared secret generation layer FIRST (recorded as
+- **Secrets**: all `vault*.yml` files are **gitignored** (NOT committed) —
+  secrets stay local-only on the control node; only the `*.example` templates
+  (`host_vars/example/vault.yml.example`) are committed. The vault password
+  stays OUTSIDE the repo at `~/.config/projects/homelab-iac/vault_pass`.
+  Auto-generated secrets (e.g. NUT passwords) are written by the role on the
+  controller, accumulated in a `pve_generated_secrets` fact, and printed in a
+  unified summary at the end of the run. `pbs_backup_password` stays
+  Ansible-generated (vault) — Terraform's backup jobs reference storage IDs
+  only, so **no shared secret layer is extracted**; if a future PBS storage
+  migration to Terraform needs the password, extract a shared secret
+  generation layer FIRST (recorded as
   roadmap TODO).
 - **Debian base apt mirror (pve role `apt_mirror` slice)**: the PVE host's
   **Debian archive** sources (deb.debian.org / security.debian.org, one-line
   and deb822) are redirected to a CN mirror — TUNA by default
-  (`apt_mirror_provider: tuna` in `group_vars/all/vars.yml`), selectable
+  (`apt_mirror_provider: tuna` in `group_vars/pve/vars.yml`), selectable
   `ustc` or a custom `apt_mirror_base_url`. Proxmox repositories (enterprise /
   no-subscription) are NEVER redirected. Opt out with
   `apt_mirror_enabled: false`. The same mirror is baked into cloud-init VM
@@ -197,8 +215,8 @@ whenever a new converged convention is decided.
   system disk by default.
   - The dedicated **`backup@pbs`** user (`pve_pbs_user`, `DatastoreBackup`
     ACL = `pve_pbs_role` on the datastore) is created by the pve role; its
-    password is auto-generated into `all/vault.yml` (`pbs_backup_password`)
-    and printed at run end.
+    password is auto-generated into `group_vars/pve/vault.yml`
+    (`pbs_backup_password`) and printed at run end.
   - **PVE-side storage registration is Ansible** (pve role pbs slice): one
     entry per repository in `group_vars/pve/vars.yml`
     (`pve_pbs_storage_entries`: `id`/`server`/`datastore`/`fingerprint`).

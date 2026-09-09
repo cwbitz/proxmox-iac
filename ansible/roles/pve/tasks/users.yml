@@ -5,7 +5,7 @@
     pve_ensure_secrets_component: users
     pve_ensure_secrets_per_host: true
     pve_ensure_secrets_vault_file: >-
-      {{ playbook_dir }}/../inventory/host_vars/{{ inventory_hostname }}/vault_secrets.yml
+      {{ playbook_dir }}/../inventory/host_vars/{{ inventory_hostname }}/vault.yml
     pve_ensure_secrets_list:
       - var: pve_admin_pass
         type: hex
@@ -46,8 +46,8 @@
     validate: /usr/sbin/visudo -cf %s
 
 # --- terraform SSH user (provider node access, key-only + NOPASSWD sudo) ----
-# The bpg provider connects over SSH as this user (replaces root) for file
-# uploads / disk imports. Created only when terraform_ssh_pubkey_file is set.
+# The bpg provider connects as this user (file uploads / disk imports).
+# Created only when terraform_ssh_pubkey_file is set.
 
 - name: Provision the terraform SSH user
   when: terraform_ssh_pubkey_file | default('') | string | length > 0
@@ -90,9 +90,9 @@
     - name: Assert the admin public key file is configured
       ansible.builtin.assert:
         that:
-          - pve_ssh_pubkey_file | default('') | string | length > 0
+          - admin_ssh_pubkey_file | default('') | string | length > 0
         fail_msg: >-
-          Set pve_ssh_pubkey_file to the path of the admin user's public key on
+          Set admin_ssh_pubkey_file to the path of the admin user's public key on
           the control node.
 
     - name: Create the admin user
@@ -110,7 +110,7 @@
     - name: Install the admin user's public key
       ansible.posix.authorized_key:
         user: "{{ pve_admin_user }}"
-        key: "{{ lookup('file', pve_ssh_pubkey_file) }}"
+        key: "{{ lookup('file', admin_ssh_pubkey_file) }}"
         state: present
 
     - name: Grant the admin user password sudo

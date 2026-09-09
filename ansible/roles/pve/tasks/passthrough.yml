@@ -1,12 +1,8 @@
 ---
-# PCIe/GPU passthrough preparation. Opt-in via pve_pcie_passthrough_enabled.
-# The BIOS prerequisites are detected BEFORE any change: if CPU virtualization
-# (vmx/svm) or IOMMU (VT-d/AMD-Vi -> /sys/kernel/iommu_groups) is missing, a
-# warning is printed and the ENTIRE passthrough setup is skipped — nothing is
-# configured, so a mis-configured BIOS cannot leave the host half-prepared.
-# Target devices (pve_pci_device_ids) are bound via vfio-pci and drivers are
-# blacklisted (pve_vfio_blacklist_drivers); assigning a device to a VM is done
-# at the VM layer (Terraform/PVE), not here.
+# PCIe/GPU passthrough preparation (opt-in via pve_pcie_passthrough_enabled).
+# If the BIOS prerequisites (CPU virt + IOMMU) are missing it warns and skips,
+# changing nothing. Device->VM assignment is done at the VM layer
+# (Terraform/PVE), not here.
 
 - name: Configure PCIe/GPU passthrough
   when: pve_pcie_passthrough_enabled

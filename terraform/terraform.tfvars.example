@@ -1,30 +1,26 @@
 # ============================================================
 # terraform.tfvars.example
 # Copy to terraform.tfvars (gitignored) and fill in real values.
+# [REQUIRED] = must set; [OPTIONAL] = has a working default.
 #
-# Credentials may be provided EITHER here OR via environment
-# variables (empty value in tfvars -> env fallback):
+# Credentials may be provided here OR via env (empty -> env fallback):
 #   PROXMOX_VE_ENDPOINT / PROXMOX_VE_API_TOKEN
-# Recommended: keep secrets out of files, export them in your shell.
+# The bootstrap API token is auto-written by `make pve-day0` to the gitignored
+# terraform/ansible.auto.tfvars (auto-loaded, higher precedence) — you do NOT
+# set proxmox_api_token here.
 # ============================================================
 
-proxmox_endpoint     = "https://pve-node-1.lan:8006/"
-proxmox_insecure     = true
-proxmox_api_token    = "terraform@pve!terraform=00000000-0000-0000-0000-000000000000"
-proxmox_ssh_username = "terraform"   # dedicated provider SSH user (NOPASSWD sudo)
-proxmox_host         = "pve-node-1.lan"  # default SSH host for the precheck (endpoint host)
-# Multi-node only: node_name -> SSH host for the precheck. When empty, every
-# node prechecks against proxmox_host.
+proxmox_endpoint     = "https://pve-node-1.lan:8006/"   # [REQUIRED]
+proxmox_insecure     = true                               # [OPTIONAL]
+proxmox_ssh_username = "terraform"                        # [OPTIONAL] dedicated provider SSH user (never root)
+proxmox_host         = "pve-node-1.lan"                  # [REQUIRED] SSH host for the template precheck
+# [OPTIONAL] Multi-node only: node_name -> SSH host for the precheck.
 # proxmox_nodes = { pve-a = "pve-a.lan", pve-b = "pve-b.lan" }
-snippet_datastore_id = "local"       # datastore with 'Snippets' content
+snippet_datastore_id = "local"                            # [OPTIONAL] datastore with 'Snippets' content
 
-# Cloud-Init template table. Each key is a logical template short name (align
-# with pve_templates[].name built by the pve role templates slice:
-#   make ans-templates  (pve_templates in group_vars/pve/vars.yml)
-# mapped to the per-node template entries that exist on each PVE node. Each VM
-# references one logical name via vms.<name>.template (REQUIRED, no default);
-# the entry whose `node` matches the VM's node_name is cloned. Two nodes can
-# each carry their own copy of the same logical template and create VMs from it.
+# [REQUIRED] Template lookup table. Keys align with pve_templates[].name in
+# group_vars/pve/vars.yml (built by `make ans-templates`). Each entry is a
+# per-node copy; each VM clones the entry whose node matches its node_name.
 templates = {
   debian-13-generic = [
     {
@@ -43,25 +39,24 @@ templates = {
 }
 
 # --- Shared VM admin user (all VMs; override per VM in the vms map) ----------
-# common_admin_pass is REQUIRED (password sudo). Should match pve_admin_user /
-# pve_admin_groups / pve_ssh_pubkey_file on the PVE host.
-common_admin_user          = "admin"
-common_admin_pass          = "CHANGE_ME_STRONG_PASSWORD"
-common_admin_groups        = ["sudo"]
-common_ssh_pubkey_file     = "/home/ubuntu/.ssh/id_ed25519.pub"  # optional
-common_sshd_harden_enable  = false  # harden only when a pubkey is set
+# Should match pve_admin_user / pve_admin_groups / admin_ssh_pubkey_file on PVE.
+common_admin_user          = "admin"                       # [REQUIRED]
+common_admin_pass          = "CHANGE_ME_STRONG_PASSWORD"   # [REQUIRED] (password sudo)
+common_admin_groups        = ["sudo"]                      # [OPTIONAL]
+common_ssh_pubkey_file     = "/home/ubuntu/.ssh/id_ed25519.pub"  # [OPTIONAL] empty = no SSH key on VMs
+common_sshd_harden_enable  = false                         # [OPTIONAL] harden only when a pubkey is set
 
+# [OPTIONAL] DNS injected via Cloud-Init.
 dns = {
   domain  = "lan"
   servers = ["10.0.10.1"]
 }
 
-# VM fleet. IPAM (docs/ipam.md) is the source of truth for ip_cidr.
-# template = key into the `templates` map above (REQUIRED, no default).
-# The same logical template can be used on VMs that live on different nodes —
-# each node's own template copy is cloned.
-# Per-VM cloud-init admin overrides (all optional): admin_user / admin_pass /
+# [REQUIRED] VM fleet. IPAM (docs/ipam.md) is the source of truth for ip_cidr.
+#   template = key into the `templates` map above (REQUIRED, no default).
+# Per-VM admin overrides (all OPTIONAL): admin_user / admin_pass /
 # admin_groups / ssh_pubkey_file / sshd_harden_enable.
+# Per-VM backup job (OPTIONAL): backup = { storage, schedule?, keep_* }.
 vms = {
   truenas-prod-01 = {
     vm_id             = 201
@@ -69,13 +64,13 @@ vms = {
     template          = "debian-13-generic"
     ip_cidr           = "10.0.10.21/24"
     gateway           = "10.0.10.1"
-    cores             = 2
-    memory_mb         = 2048
+    cores             = 2            # [OPTIONAL]
+    memory_mb         = 2048         # [OPTIONAL]
     disk_datastore_id = "local-lvm"
-    disk_size_gb      = 20
-    tags              = ["infra"]
-    startup_order     = 10
-    backup = {
+    disk_size_gb      = 20           # [OPTIONAL]
+    tags              = ["infra"]    # [OPTIONAL]
+    startup_order     = 10           # [OPTIONAL]
+    backup = {                       # [OPTIONAL]
       storage = "pbs-local"
     }
   }
@@ -97,8 +92,7 @@ vms = {
 
 # --- PBS storage registration (PVE side) -------------------------------------
 # PBS repositories are registered by ANSIBLE (pve role pbs slice), not
-# Terraform. Configure them in:
+# Terraform. Configure in:
 #   ansible/inventory/group_vars/pve/vars.yml -> pve_pbs_storage_entries
-# (id/server/datastore/fingerprint; username defaults to pve_pbs_user
-#  backup@pbs; password comes from the vault pbs_backup_password).
+# (id/server/datastore/fingerprint; password comes from the vault).
 # Per-VM backup jobs reference these storage ids via vms.<name>.backup.storage.

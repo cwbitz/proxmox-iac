@@ -1,14 +1,10 @@
-# Day 0-1: create VMs from cloud-init templates (built by the pve role
-# templates slice on the PVE host). Per-VM backup jobs and PVE RBAC are also
-# managed by Terraform (proxmox_backup_job / proxmox_acl). The provider's SSH
-# access uses the dedicated `terraform` user (key-only, NOPASSWD sudo).
-#
-# Single flat configuration (no environments/ modules split — this project
-# manages exactly one PVE host and one VM fleet). Each vms map entry gets its
-# own cloud-init user-data snippet + VM resource via for_each.
+# Creates VMs from the cloud-init templates (built by `make ans-templates`),
+# plus per-VM backup jobs and PVE RBAC. The provider connects over SSH as the
+# dedicated `terraform` user. Single flat configuration; each entry in the
+# `vms` map gets its own user-data snippet + VM resource.
 
 locals {
-  # Effective per-VM credentials: explicit override > shared default.
+  # Effective per-VM credentials: per-VM override > shared default.
   vm_admin = {
     for name, vm in var.vms : name => {
       admin_user   = vm.admin_user != "" ? vm.admin_user : var.common_admin_user
@@ -18,10 +14,7 @@ locals {
     }
   }
 
-  # Template each VM clones from. vms.<name>.template is REQUIRED; the entry is
-  # selected by matching its `node` to the VM's node_name. Missing template name
-  # or missing node entry surfaces as a natural Terraform lookup error (the
-  # terraform_data.template_precheck below reports missing templates clearly).
+  # Template each VM clones from (matched by node == VM's node_name).
   vm_template = {
     for name, vm in var.vms : name => {
       for t in var.templates[vm.template] : t.node => t
@@ -31,16 +24,15 @@ locals {
   # Nodes referenced by the fleet (used to precheck each node's templates).
   fleet_nodes = distinct([for name, vm in var.vms : vm.node_name])
 
-  # The set of (node, vm_id) pairs to precheck on each node.
+  # (node, vm_id) pairs to precheck on each node.
   node_template_ids = {
     for node in local.fleet_nodes : node =>
     distinct([for name, vm in var.vms :
     local.vm_template[name].vm_id if vm.node_name == node])
   }
 
-  # PVE host for the SSH template precheck. In multi-node setups resolve each
-  # node's host from proxmox_nodes; otherwise fall back to proxmox_host (which
-  # itself defaults to the endpoint hostname).
+  # PVE host for the SSH template precheck (multi-node: per node from
+  # proxmox_nodes; otherwise proxmox_host, defaulting to the endpoint host).
   default_host = var.proxmox_host != "" ? var.proxmox_host : regex("^https?://([^:/]+)", var.proxmox_endpoint)[0]
 
   node_host = {
@@ -73,10 +65,8 @@ locals {
 }
 
 # --- Per-VM cloud-init user-data snippet -------------------------------- ----
-# Rendered from the shared template, uploaded as a PVE snippet and attached via
-# user_data_file_id. ip_config/dns stay inline on the VM resource
-# (provider-managed, reliable); hostname is rendered explicitly here because
-# custom user-data overrides the PVE-injected local-hostname.
+# Rendered from user-data.yaml.tpl, uploaded as a PVE snippet and attached to
+# the VM. IP config / DNS stay inline on the VM resource.
 
 resource "proxmox_virtual_environment_file" "user_data" {
   for_each = var.vms
@@ -99,10 +89,8 @@ resource "proxmox_virtual_environment_file" "user_data" {
 }
 
 # --- Per-VM VM resource (clone from the per-VM template) ----------------- ----
-#
-# Templates are built OUTSIDE Terraform by the pve role (make ans-templates);
-# the precheck below fails the apply with a clear message if a referenced
-# template vm_id does not exist yet, instead of a confusing clone error.
+# Templates are built OUTSIDE Terraform (`make ans-templates`); the precheck
+# fails with a clear message if a referenced template vm_id does not exist.
 
 resource "terraform_data" "template_precheck" {
   input = {
@@ -216,8 +204,7 @@ resource "proxmox_backup_job" "this" {
   }
 }
 
-# --- PVE RBAC (managed by Terraform; the terraform@pve bootstrap token is ---
-# --- created by Ansible day-0 and `terraform import`ed below) -----------------
+# --- PVE RBAC (Terraform owns the PAM-user grants) ----------------------------
 
 resource "proxmox_virtual_environment_user" "ansible" {
   user_id = "ansible@pam"
@@ -245,8 +232,8 @@ resource "proxmox_acl" "admin_administrator" {
   path    = "/"
 }
 
-# The terraform@pve bootstrap token was created by Ansible (rbac slice). Adopt
-# it here so Terraform owns the resource lifecycle going forward.
+# Adopt the terraform@pve bootstrap token (created by Ansible day-0) so
+# Terraform owns its lifecycle going forward.
 resource "proxmox_user_token" "terraform_bootstrap" {
   user_id    = "terraform@pve"
   token_name = "terraform"

@@ -8,4 +8,8 @@
       First-run provisioning requires ansible_user=root plus EITHER
       ansible_password (root password) or ansible_ssh_private_key_file
       (root SSH key). Subsequent runs use the 'ansible' user.
-  when: pve_first_run | default(false)
+      Configure root credentials once in group_vars/pve: pve_root_password
+      (vault.yml, make ans-vault-edit) and/or pve_root_ssh_key_file (vars.yml).
+  # Triggered automatically whenever the connection user is root (bootstrap.yml
+  # or -e ansible_user=root); pve_first_run remains an explicit override.
+  when: (pve_first_run | default(false)) or ((ansible_user | default('ansible')) == 'root')

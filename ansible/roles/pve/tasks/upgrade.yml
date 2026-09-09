@@ -12,9 +12,8 @@
       [pve] inventory group.
 
 # --- Fresh-install guard ---------------------------------------------------
-# When require_fresh_install is true (site.yml path), the upgrade only runs on
-# nodes with no RUNNING guests (a stopped Cloud-Init template does not block).
-# make ans-upgrade forces execution (guard off) and prints a risk warning.
+# With the guard on, the upgrade only runs when no guest is RUNNING (a stopped
+# template does not block). `make ans-upgrade` forces it (guard off).
 
 - name: Count running guests (fresh-install guard)
   ansible.builtin.shell:

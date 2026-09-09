@@ -50,7 +50,7 @@ homelab-iac/
 │   ├── providers.tf            # bpg/proxmox（ssh 用户 = terraform）
 │   └── user-data.yaml.tpl      # cloud-init user-data 片段模板
 ├── ansible/
-│   ├── inventory/             # hosts.yml ([pve]) + group_vars/{all,pve} + host_vars/
+│   ├── inventory/             # hosts.yml ([pve]) + group_vars/pve + host_vars/
 │   ├── playbooks/             # pve.yml（唯一 playbook）
 │   ├── roles/pve/             # device-as-role（唯一 role；common 已折叠进来）
 │   ├── requirements.yml       # collections
@@ -71,24 +71,31 @@ cp ansible/inventory/host_vars/example/main.yml \
 cp terraform/terraform.tfvars.example \
    terraform/terraform.tfvars   # 填 token / 密钥 / IPAM
 
-make ans-deps        # 安装 collections
+make ans-deps        # 安装 collections + sshpass（控制机前置）
 make ans-vault-init  # 一次性: 生成 vault 口令（记得备份）
 
-# 3) PVE day-0（首次以 root 连接）:
-make pve-day0 -e ansible_user=root -e ansible_password='<root-password>'
-#    运行结束会一次性打印 terraform@pve API token -> 填入 tfvars / env
+# 3) PVE day-0（新机自动以 root 连接，否则用 ansible 用户）:
+#    一次性填入 root 凭据：
+make ans-vault-edit                  # 在 group_vars/pve/vault.yml 加 pve_root_password
+#    可选：group_vars/pve/vars.yml 里的 pve_root_ssh_key_file
+make pve-day0
+#    会创建 terraform@pve API token 并写入
+#    terraform/ansible.auto.tfvars（gitignored，Terraform 自动加载）
 
 # 4) VM 生命周期（Terraform）：创建 VM + 备份任务 + RBAC
 make vm-fleet
 ```
 
-> **PVE 全新首次 bootstrap** 以 `root` 连接，凭据二选一（root 密码或 root 密钥，
-> 两者都给时密钥优先）。随后创建标准用户——`ansible`（密钥-only、NOPASSWD sudo、
-> 恒建）、`terraform`（密钥-only、NOPASSWD sudo，供 provider 使用）、以及可选
-> 管理员用户（`pve_admin_user`）——并仅在 sshd 有效值不同时加固。
+> **PVE 全新首次 bootstrap 自动检测**：localhost 探测 play 先试 `ansible` 自动化用户
+> （先密码后密钥）；若不可达则判定为全新主机，改以 `root` 连接（先密码后可选 root
+> 密钥，来自 `group_vars/pve/vault.yml` 的 `pve_root_password` / `vars.yml` 的
+> `pve_root_ssh_key_file`）。随后创建标准用户——`ansible`（密钥-only、NOPASSWD sudo）、
+> `terraform`（密钥-only、NOPASSWD sudo，供 provider 使用）、以及可选管理员用户
+> （`pve_admin_user`）——并仅在 sshd 有效值不同时加固。
 > 三个用户使用固定 UID（默认 admin=1000、ansible=1001、terraform=1002）。
 > 每台主机用户配置写在 `ansible/inventory/host_vars/<host>/main.yml`
-> （见 `example/` 模板）。
+> （见 `example/` 模板）。`-e ansible_user=root -e ansible_password=...`
+> 仍是支持的备选方式。`sshpass` 是控制机前置（`make ans-deps`）。
 
 ## Makefile 目标
 

@@ -1,12 +1,6 @@
 ---
-# Subscription nag: version-proof, locate by content fingerprint then patch.
-# The nag check string differs across versions:
-#   PVE <= 8.0 : res.data.status.toLowerCase() !== 'active'
-#   PVE >= 8.1 : data.status !== 'Active'   (also used by PVE 9.x)
-# In the real files these expressions are often wrapped across lines
-# (e.g. "res\n    .data.status..."), so the regexps use \s* to bridge
-# line breaks. replace() is a no-op when the pattern is absent, so running
-# both keeps the role version-proof regardless of which pattern is present.
+# Remove the "no subscription" popup by patching the JS check (version-proof:
+# both known patterns are replaced; no-op when absent).
 
 - name: Locate Proxmox subscription-check script(s) by content fingerprint
   ansible.builtin.command: >-

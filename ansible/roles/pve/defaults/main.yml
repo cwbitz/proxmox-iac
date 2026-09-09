@@ -1,18 +1,12 @@
 ---
-# PVE host role: device-as-role for the PVE hypervisor (the only Ansible-managed
-# host in this project). Task files are dispatched from tasks/main.yml by tags:
-#   base (users/sshd/repo/nag/monitoring/rbac/network) / upgrade / nut /
-#   pbs / templates / passthrough
-# NOTE: pbs_datastore_* variables use the project-level namespace (user
-# convention), hence the var-naming noqa.
+# PVE role internal defaults (fallback values). Operator-facing settings live
+# in inventory/group_vars/pve/vars.yml and host_vars/<host>/main.yml.
+# Slices are selected with tags: base (users/sshd/repo/nag/monitoring/rbac/
+# network) / upgrade / nut / pbs / templates / passthrough.
 
 # --- Debian apt mirror --------------------------------------------------------
-# Default provider preset is TUNA (Tsinghua). Select with apt_mirror_provider
-# (group_vars/all): "tuna" | "ustc". For a custom mirror, set apt_mirror_base_url
-# to the mirror ROOT that mirrors both /debian and /debian-security (e.g.
-# "https://mirrors.aliyun.com"); the /debian and /debian-security path components
-# are appended automatically. Set apt_mirror_enabled=false to keep the
-# OS-provided Debian sources.
+# Internal presets. The mirror you actually configure is
+# apt_mirror_provider / apt_mirror_base_url in group_vars/pve/vars.yml.
 pve_apt_mirror_presets:
   tuna:
     root: "https://mirrors.tuna.tsinghua.edu.cn"
@@ -22,25 +16,13 @@ pve_apt_mirror_provider: "{{ apt_mirror_provider | default('tuna') }}"
 pve_apt_mirror_base_url: "{{ apt_mirror_base_url | default('') }}"
 
 # --- base -------------------------------------------------------------
-# APT repo scheme (https avoids metadata sniffing on the wire).
 pve_repo_scheme: https
-pve_enterprise_repo_remove: true
-pve_no_subscription_repo: true
-pve_remove_subscription_nag: true
-pve_install_monitoring: true
 
-# Subscription popup removal is version-proof: the nag JS file location has
-# changed across PVE history (pvemanagerlib.js -> proxmoxlib.js, and it may
-# move again), so the file is LOCATED by a content fingerprint at runtime
-# instead of relying on a hardcoded path.
+# Internal: version-proof nag removal (locates the nag JS by content fingerprint).
 pve_nag_scan_dir: "/usr/share/"
 pve_nag_fingerprint: "checked_command:\\s*function\\s*(orig_cmd)"
 
-# Per-release repository profile:
-#   enterprise: host of the enterprise repo (removal patterns)
-#   download:   host of the no-subscription repo
-#   path:       URI path (debian for PVE <= 4, debian/pve for PVE >= 5)
-# Archived releases (PVE <= 6) use archive.proxmox.com per upstream docs.
+# Internal: per-PVE-release repo profile (enterprise removal + no-subscription).
 pve_repo_profiles:
   wheezy:
     enterprise: archive.proxmox.com
@@ -71,6 +53,7 @@ pve_repo_profiles:
     download: download.proxmox.com
     path: debian/pve
 
+# [OPTIONAL] Extra packages installed on the PVE host.
 pve_extra_packages:
   - curl
   - git
@@ -81,8 +64,7 @@ pve_extra_packages:
   - tmux
   - vim
 
-# Node exporter binds to the node's primary IP (scrapeable on the LAN) instead
-# of 0.0.0.0, avoiding unrestricted exposure of host metrics.
+# Internal: node exporter binds to the node IP (scrapeable on the LAN only).
 pve_node_exporter_listen: "{{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
 pve_node_exporter_args: >-
   --web.listen-address={{ pve_node_exporter_listen }}:9100
@@ -90,102 +72,84 @@ pve_node_exporter_args: >-
   --collector.textfile.directory=/var/lib/prometheus/node-exporter
 
 # --- upgrade ---------------------------------------------------------------
+# [OPTIONAL] Upgrade behaviour. Defaults are safe; `make ans-upgrade` forces
+# the dist-upgrade regardless of the fresh-install guard.
 pve_upgrade_dist_upgrade: true
 pve_upgrade_autoremove: true
 pve_upgrade_reboot_on_kernel: true
 pve_upgrade_require_fresh_install: true
 pve_upgrade_reboot_timeout: 600
 pve_upgrade_show_pveversion: true
-# Remove Proxmox kernels older than the currently RUNNING one (keeps the
-# running + newest kernels). Only runs once the newest kernel is booted.
+# [OPTIONAL] Remove Proxmox kernels older than the running one (after reboot).
 pve_upgrade_remove_old_kernels: true
 
 # --- Standard users ----------------------------------------------------------
-# The 'ansible' automation user is ALWAYS created (this project connects as it
-# over SSH, key-only). The admin user is created only when pve_admin_user is
-# set (a personal daily-maintenance account with password sudo). The terraform
-# user is created only when terraform_ssh_pubkey_file is set (provider SSH).
-# User-facing values (pve_admin_user, pve_admin_groups, ansible_ssh_pubkey_file,
-# pve_ssh_pubkey_file, terraform_ssh_pubkey_file, pve_sshd_harden_enable) are
-# consolidated per host in inventory/host_vars/<host>/main.yml -- see the example.
+# 'ansible' user is always created (key-only, NOPASSWD sudo). 'admin' is created
+# only when pve_admin_user is set (password sudo). 'terraform' is created only
+# when terraform_ssh_pubkey_file is set (provider SSH).
+# These are set per host in inventory/host_vars/<host>/main.yml (see example):
+#   pve_admin_user          [OPTIONAL] empty = skip admin user
+#   ansible_ssh_pubkey_file [REQUIRED]  automation user key
+#   admin_ssh_pubkey_file     [REQUIRED]  if pve_admin_user is set
+#   terraform_ssh_pubkey_file [OPTIONAL] enables the terraform user
 pve_admin_user: ""
 pve_admin_groups: "sudo"
-# Fixed, explicit UIDs so ownership is stable across rebuilds/hosts and the
-# three standard users never collide. Admin (human) = 1000; the automation
-# users (ansible/terraform) live in a reserved 1001+ band below future human
-# users. Override per host in host_vars/<host>/main.yml if needed.
+# [OPTIONAL] Fixed UIDs (defaults: admin=1000, ansible=1001, terraform=1002).
 pve_admin_uid: 1000
 pve_ansible_uid: 1001
 pve_terraform_uid: 1002
-# Public key FILES on the CONTROL node (placeholder; must be set per host in
-# host_vars/<host>/main.yml). Private keys stay with the operator.
+# Public key FILES on the control node (private keys stay with the operator).
 ansible_ssh_pubkey_file: "" # noqa: var-naming[no-role-prefix]
-pve_ssh_pubkey_file: "" # noqa: var-naming[no-role-prefix]
+admin_ssh_pubkey_file: "" # noqa: var-naming[no-role-prefix]
 terraform_ssh_pubkey_file: "" # noqa: var-naming[no-role-prefix]
 
-# --- sshd hardening (applied only when the effective value differs) ---------
+# --- sshd hardening ----------------------------------------------------------
+# [OPTIONAL] true = disable password/root-password login; false = skip.
 pve_sshd_harden_enable: true
 
-# --- PVE RBAC (Web/API users, base slice) --------------------------------
-# ansible@pam -> PVEAdmin (automation: VMs/storage, not user/ACL/system).
-# RBAC grants for the standard PAM users are managed by TERRAFORM
-# (proxmox_virtual_environment_user/_role/proxmox_acl); the only Ansible-side
-# RBAC item is the terraform@pve bootstrap API token (rbac.yml, day-0).
+# --- PVE RBAC (base slice) ----------------------------------------------------
+# Internal: RBAC grants for standard PAM users are managed by TERRAFORM; the
+# only Ansible-side item is the terraform@pve bootstrap API token (day-0).
 pve_rbac_grants_base:
   - { user: ansible@pam, role: PVEAdmin }
 pve_terraform_token_id: terraform
 pve_terraform_token_user: terraform@pve
+# Internal: path of the generated tfvars that Terraform auto-loads
+# (terraform/ansible.auto.tfvars, gitignored) with the bootstrap token.
+pve_terraform_auto_tfvars_file: "{{ playbook_dir }}/../../terraform/ansible.auto.tfvars"
 
 # --- NUT master -------------------------------------------------------------
+# UPS identity (pve_nut_ups_name / pve_nut_driver / pve_nut_battery_charge_low)
+# is configured in group_vars/pve/vars.yml.
 pve_nut_install_packages: true
-pve_nut_ups_name: ups
 pve_nut_ups_port: auto
 pve_nut_desc: "HomeLab Central UPS"
-pve_nut_driver: "" # empty => auto-detected via nut-scanner (e.g. usbhid-ups)
-pve_nut_battery_charge_low: 30
-# NUT netserver listens on loopback (for the local upsmon primary monitor)
-# AND the node's primary IP (for LAN slaves over TCP 3493).
+# Listeners: loopback (local upsmon) + node IP (LAN slaves on TCP 3493).
 pve_nut_listen_ips:
   - 127.0.0.1
   - "{{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
-
-# Paths of the encrypted vault files on the controller.
-pve_nut_vault_all_file: "{{ playbook_dir }}/../inventory/group_vars/all/vault.yml"
-pve_nut_vault_pve_file: "{{ playbook_dir }}/../inventory/group_vars/pve/vault.yml"
 pve_nut_config_group: nut
 
+# Internal: the project's single encrypted vault on the controller.
+pve_vault_file: "{{ playbook_dir }}/../inventory/group_vars/pve/vault.yml"
+
 # --- PBS local ----------------------------------------------------------------
-# NOTE: pbs_datastore_* variables use the project-level namespace (user
-# convention), hence the var-naming noqa.
-pbs_datastore_device: "" # noqa: var-naming[no-role-prefix] PBS runs only when this is explicitly set
-pbs_datastore_path: /mnt/pbs_datastore # noqa: var-naming[no-role-prefix]
+# Datastore selection (pbs_datastore_device / pbs_datastore_path) is configured
+# in group_vars/pve/vars.yml (PBS runs only when the device is set).
 pbs_datastore_name: local # noqa: var-naming[no-role-prefix]
 pbs_datastore_fs: ext4 # noqa: var-naming[no-role-prefix]
 pbs_datastore_mount_opts: defaults,noatime,nofail # noqa: var-naming[no-role-prefix]
 
-# Shared vault (controller side) + dedicated least-privilege PBS user used for
-# PVE-side storage registration (pbs_backup_password is auto-generated into
-# all/vault.yml). pve_pbs_role is the PBS built-in ACL role granted to the user
-# on the datastore (DatastoreBackup = create/restore backups only).
-pve_vault_all_file: "{{ playbook_dir }}/../inventory/group_vars/all/vault.yml"
+# Internal: least-privilege PBS user for storage registration
+# (DatastoreBackup = backup/restore only).
 pve_pbs_user: backup@pbs
 pve_pbs_role: DatastoreBackup
 
-# PVE-side PBS storage registration (pbs slice): one entry per repository.
-# Set in group_vars/pve/vars.yml (pve_pbs_storage_entries); the password comes
-# from the vault (pbs_backup_password), username defaults to pve_pbs_user.
-# Per-VM backup jobs are created by TERRAFORM (proxmox_backup_job).
-pve_pbs_storage_entries: []
-
 # --- Cloud-init VM templates (slice templates) -------------------------------
-# Presets: official cloud-init image URL patterns per (os, os_version, arch).
-# arch_naming maps ansible_facts.architecture (x86_64/aarch64) to each distro's
-# convention. checksum_url is the sum file published next to the image.
-# flavor: the image flavor in the filename (default "generic"); only distros
-# shipping multiple flavors use it (Debian generic/genericcloud, Kali
-# genericcloud, Fedora Generic). NixOS is intentionally NOT included (no
-# official prebuilt cloud-init image; declarative rootfs is not virt-customize
-# friendly).
+# Template table (pve_templates / pve_template_defaults / pve_template_cache_dir)
+# is configured in group_vars/pve/vars.yml.
+# Internal: official cloud-init image URL patterns per (os, os_version, arch).
+# NixOS is not included (no official cloud-init image).
 pve_template_presets:
   debian:
     url: "https://cloud.debian.org/images/cloud/{{ os_version }}/latest/debian-{{ os_version }}-{{ flavor }}-{{ arch }}.qcow2"
@@ -257,10 +221,7 @@ pve_template_presets:
     flavor_default: genericcloud
     archive: tar.xz
 
-# Common virt-customize customization (timezone/NTP/mirror/guest-agent/packages/
-# cleanup/machine-id). Debian family gets os-prober disable + update-grub +
-# deb-src disable + cloud-init mirrorlist freeze.
-pve_template_cache_dir: /var/lib/vz/template/iso/cloud-init
+# Internal: base packages baked into every VM template image.
 pve_template_base_packages:
   - wget
   - curl
@@ -272,13 +233,11 @@ pve_template_base_packages:
   - ca-certificates
 
 # --- PCIe/GPU passthrough ----------------------------------------------------
-# Prerequisites are detected BEFORE any change: if the BIOS prerequisites are
-# missing (CPU virtualization / IOMMU groups), a warning is printed and the
-# whole passthrough setup is SKIPPED (no kernel cmdline / VFIO changes).
-pve_pcie_passthrough_enabled: false
-# "vendor:device" ids to bind via vfio-pci (e.g. TrueNAS SCALE HBA, docker-host GPU).
+# Master toggle pve_pcie_passthrough_enabled is in group_vars/pve/vars.yml
+# (off by default; BIOS prerequisites are checked before any change).
+# [OPTIONAL] "vendor:device" ids to bind via vfio-pci (GPU for docker host, HBA for TrueNAS).
 pve_pci_device_ids: []
-# Kernel drivers to blacklist so the host stops claiming passed-through devices.
+# [OPTIONAL] Kernel drivers to blacklist so the host stops claiming the devices.
 pve_vfio_blacklist_drivers: []
 pve_iommu_passthrough_mode: false
 pve_iommu_unsafe_interrupts: false

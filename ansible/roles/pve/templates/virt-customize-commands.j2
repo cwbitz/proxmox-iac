@@ -1,6 +1,5 @@
 # virt-customize commands file (--commands-from-file)
-# Rendered per template; common customization + distro-specific blocks.
-# Reference: https://blog.skk.moe/post/proxmox-ve-customize-debian-cloud-image/
+# Rendered per template: common customization + distro-specific blocks.
 
 --timezone {{ pve_template_defaults.timezone }}
 --install {{ (pve_template_base_packages + pve_template_extra_packages) | join(',') }}

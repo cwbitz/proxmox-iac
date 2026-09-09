@@ -4,11 +4,14 @@ exclude_paths:
   - inventory/
   - .cache/
 
-# Pure layout/style rules from yamllint. This repo embeds Jinja templates and
-# shell/awk commands in YAML, where these heuristics false-positive and
-# "fixing" them would alter expression semantics. Skipped per ansible-lint
-# guidance; correctness rules stay enabled.
+# Layout/style rules that false-positive on the Jinja/awk embedded here.
 skip_list:
   - yaml[line-length]
   - yaml[comments]
   - yaml[braces]
+
+# Not a false-positive, but must stay non-fatal: encrypted vault files cannot
+# have a YAML `---` document start (their first line is the $ANSIBLE_VAULT
+# header). Downgrade to warning, matching .yamllint's document-start=warning.
+warn_list:
+  - yaml[document-start]

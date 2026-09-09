@@ -1,12 +1,7 @@
 ---
 # Switch the Debian base apt sources to a CN mirror (TUNA by default).
-# Invoked by device roles BEFORE any apt operation (PVE base, Debian VMs,
-# PBS). Only the standard Debian repositories are redirected:
-#   - one-line style  /etc/apt/sources.list
-#   - deb822 style    /etc/apt/sources.list.d/debian.sources
-# Repository-specific sources (e.g. Proxmox enterprise / no-subscription in the
-# pve role) are NEVER rewritten - this slice only maps the Debian archive host
-# (deb.debian.org / security.debian.org) to the chosen mirror root.
+# Only the standard Debian archive hosts (deb.debian.org / security.debian.org,
+# one-line and deb822) are redirected. Proxmox repositories are never touched.
 # Opt out entirely with apt_mirror_enabled: false.
 
 - name: Resolve the apt mirror base URLs

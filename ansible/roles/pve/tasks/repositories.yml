@@ -1,14 +1,11 @@
 ---
-# Debian base apt mirror first: switches deb.debian.org / security.debian.org
-# to the configured CN mirror (TUNA default). The Proxmox repositories below
-# are NEVER redirected - only the standard Debian archive.
+# Debian base apt mirror first (only the standard Debian archive is redirected,
+# never the Proxmox repositories).
 
 - name: Configure the Debian base apt mirror
   ansible.builtin.import_tasks: apt_mirror.yml
 
-# Version detection: PVE maps 1:1 to its Debian base (8.x -> bookworm,
-# 9.x -> trixie), so the Debian codename from OS facts is the single version
-# signal used to derive the apt repository configuration below.
+# Detect the Debian codename (PVE maps 1:1 to its Debian base).
 
 - name: Detect PVE Debian codename from OS facts
   ansible.builtin.set_fact:
@@ -38,14 +35,8 @@
       {{ pve_debian_codename }} pve-no-subscription
 
 # --- Repositories ----------------------------------------------------------
-# The enterprise repository has used several formats across PVE history:
-#   - one-line .list  (pve-enterprise.list,  PVE 3-8)
-#   - deb822 .sources (pve-enterprise.sources, PVE 9+)
-#   - a legacy line inside /etc/apt/sources.list (early PVE 3 installs)
-# File-level removal is format-agnostic and idempotent, so all historical
-# versions are covered regardless of the running format.
-# The resulting pve-no-subscription repo also provides proxmox-backup-server,
-# so the pbs slice can install PBS without adding a separate PBS repo or key.
+# Remove the enterprise repo (all historical formats) and enable the
+# no-subscription repo, which also provides proxmox-backup-server.
 
 - name: Remove PVE enterprise repository (one-line .list, PVE 3-8)
   ansible.builtin.file:

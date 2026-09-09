@@ -6,11 +6,8 @@
   register: pve_sshd_effective
   when: pve_sshd_harden_enable | default(true)
 
-# Hardening is applied through a drop-in file (ssh_config.d/*.conf) rather than
-# by editing the main sshd_config: this is idempotent, avoids Match-block
-# pollution, and survives distro-managed config rewrites. It is only written
-# when the effective value differs, and validated with `sshd -t` first to
-# prevent a lockout from a broken config.
+# Hardening is applied via a drop-in file (only when the effective value
+# differs) and validated with `sshd -t` before writing to avoid lockouts.
 
 - name: Apply sshd hardening via a drop-in file
   ansible.builtin.copy:

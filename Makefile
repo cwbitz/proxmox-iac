@@ -43,17 +43,19 @@ tf-destroy: tf-init ## Destroy all resources of the environment
 	$(TF) -chdir=$(TF_DIR) destroy $(TFVARS)
 
 # ------------------------------------------------------------ Automation paths ----
-# Named end-to-end paths (see docs/runbooks.md -> Automation Paths):
-#   A. PVE host day-0 : pve-day0 (base + upgrade + NUT + PBS + templates)
-#   B. VM lifecycle    : tf-apply (create VMs + backup jobs + RBAC via cloud-init)
-#   C. Operational     : ans-upgrade / ans-templates / ans-pve
+# End-to-end flows (details in docs/runbooks.md -> Automation Paths):
+#   A. pve-day0    provision the PVE host (auto-connects root/ansible)
+#   B. vm-fleet    create VMs + backup jobs + RBAC (Terraform)
+#   C. Operational ans-upgrade / ans-templates / ans-pve
 
 pve-day0: ## Path A: PVE host day-0 (base, upgrade, NUT, PBS-local, templates)
 	@echo ""
-	@echo "!! First run connects as root: ansible_user=root with EITHER"
-	@echo "!!   -e ansible_password='<root-password>'   or"
-	@echo "!!   -e ansible_ssh_private_key_file=~/.ssh/id_ed25519"
-	@echo "!! Subsequent runs use the 'ansible' user (created here)."
+	@echo "!! Connection user is AUTO-SELECTED (localhost probe):"
+	@echo "!!   - 'ansible' user reachable (password/key)  -> connect as ansible (re-run)"
+	@echo "!!   - otherwise (fresh host)                   -> connect as root"
+	@echo "!! Root credentials (filled once): pve_root_password in"
+	@echo "!!   group_vars/pve/vault.yml (make ans-vault-edit); optional"
+	@echo "!!   pve_root_ssh_key_file in group_vars/pve/vars.yml."
 	@echo ""
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml
 
@@ -62,7 +64,8 @@ vm-fleet: tf-apply ## Path B: create VMs (Terraform; cloud-init injects users/gr
 
 # -------------------------------------------------------------- Ansible ----
 
-ans-deps: ## Install collections from ansible/requirements.yml
+ans-deps: ## Install control-node prerequisites + collections
+	@command -v sshpass >/dev/null 2>&1 || sudo apt-get install -y sshpass
 	ansible-galaxy collection install -r $(ANS_DIR)/requirements.yml -p $(ANS_DIR)/collections
 
 ans-lint: ans-deps ## Syntax check + ansible-lint

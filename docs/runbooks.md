@@ -10,17 +10,21 @@
 #    Copy ansible/inventory/host_vars/example/main.yml to
 #    ansible/inventory/host_vars/pve-node-1/main.yml and fill the paths.
 
-# 2) Create the vault password (once) + encrypted vaults
+# 2) Control-node prerequisites + vault password (once)
+make ans-deps         # installs collections AND sshpass (for root-password login)
 make ans-vault-init
 
-# 3) First bootstrap on a fresh PVE host: connect as root with EITHER the root
-#    password or a root SSH key. If both are given the KEY wins.
-make pve-day0 -e ansible_user=root -e ansible_password='<root-password>'
-# or: make pve-day0 -e ansible_user=root -e ansible_ssh_private_key_file=~/.ssh/id_ed25519
+# 3) First bootstrap on a fresh PVE host: fill root credentials ONCE, then run.
+#    The playbook auto-detects a fresh host (localhost probe) and connects as
+#    root (password first, then optional key). After hardening, root PASSWORD
+#    login stops working — subsequent runs use the 'ansible' user.
+make ans-vault-edit                  # add pve_root_password to group_vars/pve/vault.yml
+#    optional: pve_root_ssh_key_file in group_vars/pve/vars.yml
+make pve-day0
 
-# 4) The run prints the terraform@pve API token secret ONCE.
-#    Paste it into terraform/terraform.tfvars (proxmox_api_token)
-#    or export PROXMOX_VE_API_TOKEN.
+# 4) The run creates the terraform@pve API token and persists it to
+#    terraform/ansible.auto.tfvars (gitignored, auto-loaded by Terraform).
+#    Optionally export PROXMOX_VE_API_TOKEN to override it.
 #    Then Terraform adopts the token: terraform import ...
 ```
 
@@ -33,15 +37,17 @@ make pve-day0 -e ansible_user=root -e ansible_password='<root-password>'
 
 ## Per-Host Configuration
 
-The PVE host keeps its user-facing variables in ONE file:
+The PVE host keeps its user-facing variables in TWO files:
 
 - `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
-  operator maintains: `pve_admin_user`, `pve_admin_groups`,
-  `ansible_ssh_pubkey_file`, `pve_ssh_pubkey_file`,
-  `terraform_ssh_pubkey_file`, `pve_sshd_harden_enable` (copy the committed
-  `example/` template).
-- `ansible/inventory/host_vars/<host>/vault_secrets.yml` — encrypted per-host
-  secrets (`pve_admin_pass`, `ansible_password` auto-generated).
+  operator maintains: non-sensitive settings inline (`pve_admin_groups`, UIDs,
+  `pve_sshd_harden_enable`) plus `{{ vault_* }}` references for the sensitive
+  ones (`pve_admin_user`, `ansible_ssh_pubkey_file`,
+  `admin_ssh_pubkey_file`, `terraform_ssh_pubkey_file`).
+- `ansible/inventory/host_vars/<host>/vault.yml` — encrypted per-host
+  vault (gitignored, NOT committed) holding the `vault_*` values
+  (operator-set) and auto-generated `pve_admin_pass` / `ansible_password`.
+  Copy `host_vars/example/vault.yml.example` to create it.
 
 **Only the PVE host needs a `host_vars/<host>/main.yml`.** Terraform-managed
 VMs are configured at creation via cloud-init user-data using the shared
@@ -90,9 +96,12 @@ decoupled: `pve-day0` (Ansible, the PVE host) runs before `vm-fleet`
 make pve-day0    # ans-pve: base/users, guarded upgrade, NUT, PBS-local
                  # + PBS storage registration + cloud-init VM templates
 ```
-- First run connects as root (`-e ansible_user=root -e ansible_password=...`
-  or a root SSH key); subsequent runs use the `ansible` user.
-- Prints the `terraform@pve` API token secret once (save it for Path B).
+- Connection user is auto-selected by a localhost probe: 'ansible' user if
+  reachable (password then key), else root on a fresh host
+  (`pve_root_password` in the vault / optional `pve_root_ssh_key_file` in
+  vars.yml). `-e ansible_user=root ...` remains an override.
+- Prints the `terraform@pve` API token secret once and persists it to
+  `terraform/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
 
 **Path B — VM lifecycle** (Terraform)
 ```bash
@@ -244,8 +253,9 @@ Behavior:
   `<pve_admin_user>@pam` -> Administrator (ACL at `/`) via
   `proxmox_virtual_environment_user` / `proxmox_acl`.
 - **Ansible** (pve role `rbac` slice, day-0) creates the **`terraform@pve`
-  bootstrap API token** (`pveum`), printing the secret ONCE for the operator to
-  paste into tfvars/env. Terraform then adopts it via `terraform import`.
+  bootstrap API token** (`pveum`), persisting the secret to the gitignored
+  `terraform/ansible.auto.tfvars` (auto-loaded by Terraform) and printing it once.
+  Terraform then adopts it via `terraform import`.
 
 ## PCIe/GPU passthrough
 
@@ -279,8 +289,8 @@ Role: `ansible/roles/pve` (nut slice; `--tags nut` for a solo run).
 - **Hardware pre-detection**: `nut-scanner` probes the USB bus; if no supported
   UPS is found the UPS configuration is skipped (no failure).
 - **Passwords**: `nut_admin_password` and `nut_slave_password` are
-  auto-generated (unless present) into the encrypted vaults
-  (`all/vault.yml`, `pve/vault.yml`) and **printed at the end of the run**.
+  auto-generated (unless present) into the encrypted project vault
+  (`group_vars/pve/vault.yml`) and **printed at the end of the run**.
 - **Slaves are SELF-MANAGED** — this repo does NOT run a `nut_slave` role.
   Every protected machine configures itself and connects to the master:
 
@@ -307,7 +317,7 @@ skips. Datastore path defaults to `/mnt/pbs_datastore` and is mounted with
   the UUID → set `pbs_datastore_device` in `group_vars/pve/vars.yml`.
 - The dedicated **`backup@pbs`** user (`pve_pbs_user`) gets a `DatastoreBackup`
   ACL (`pve_pbs_role`) on the datastore; its password is auto-generated into
-  `all/vault.yml` (`pbs_backup_password`) and printed at run end.
+  `group_vars/pve/vault.yml` (`pbs_backup_password`) and printed at run end.
 
 After the PBS side is ready:
 
@@ -331,7 +341,7 @@ After the PBS side is ready:
 The PVE host's **Debian base** sources (deb.debian.org / security.debian.org,
 one-line and deb822) are redirected to a CN mirror by the pve role's
 `apt_mirror` slice (before any apt operation). The same mirror is baked into
-cloud-init VM templates during Part B. Configure in `group_vars/all/vars.yml`:
+cloud-init VM templates during Part B. Configure in `group_vars/pve/vars.yml`:
 
 - `apt_mirror_enabled` — `true` (default) rewrites Debian base sources;
   `false` keeps the OS-provided official repos.
@@ -347,8 +357,10 @@ they are configured by the `pve` role.
 - Vault password: `~/.config/projects/homelab-iac/vault_pass` (**outside the
   repo**, chmod 600); decryption is automatic via
   `ANSIBLE_VAULT_PASSWORD_FILE` (exported by the Makefile).
-- Encrypted vault files (committed): `group_vars/all/vault.yml`,
-  `group_vars/pve/vault.yml`, per-host `vault_secrets.yml`.
+- Vault files are **gitignored (NOT committed)** — secrets stay local-only:
+  `group_vars/pve/vault.yml` (project secrets) and per-host
+  `host_vars/<host>/vault.yml`. Only the `*.example` templates are committed
+  (e.g. `host_vars/example/vault.yml.example`).
 
 ```bash
 make ans-vault-init   # generate the 256-bit vault password (once)
@@ -358,8 +370,9 @@ make ans-vault-view FILE=ansible/inventory/group_vars/pve/vault.yml
 
 Safety notes:
 - NEVER commit the password file or plaintext values.
-- `vault.yml` is safe to commit: AES-256 + PBKDF2, and with the auto-generated
-  256-bit password offline brute force is infeasible.
+- Vault files are excluded from git; back them up manually (the vault password
+  is the only recovery key — AES-256 + PBKDF2, offline brute force is
+  infeasible with a strong password).
 - Losing the password file loses the vault: keep a backup in a password manager.
 
 ## Troubleshooting

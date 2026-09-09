@@ -1,46 +1,67 @@
 ---
-# PVE host configuration shared across the pve role slices.
+# PVE host configuration (operator entry point): change how this PVE behaves.
+# The things you usually touch: mirror, UPS, PBS disk, VM templates, passthrough.
 
-# base slice (host base; owns the PVE apt sources)
-pve_enterprise_repo_remove: true
-pve_no_subscription_repo: true
-pve_remove_subscription_nag: true
-pve_install_monitoring: true
+# --- Time & mirror & NTP -----------------------------------------------------
+timezone: Asia/Shanghai  # [OPTIONAL] any tz name, e.g. "UTC"
 
-# --- NUT master (role: pve, slice nut) --------------------------------------
-# The PVE host is the only NUT master (netserver) for the single home-lab UPS.
-# Slaves (HAOS, TrueNAS, RPi) are SELF-MANAGED and connect via TCP 3493 using
-# the low-privilege 'slave' account. Passwords are auto-generated into the
-# encrypted vaults (all/vault.yml + pve/vault.yml) and printed at run end.
-pve_nut_ups_name: ups
-pve_nut_driver: "" # "" => auto-detected by nut-scanner (usbhid-ups etc.)
-pve_nut_battery_charge_low: 30
+# Debian apt mirror: true = use a CN mirror for speed, false = official repos.
+# Proxmox repositories are never redirected.
+apt_mirror_enabled: true  # [OPTIONAL]
+apt_mirror_provider: tuna  # [OPTIONAL] tuna (Tsinghua) | ustc (USTC)
+# [OPTIONAL] Custom mirror ROOT (must mirror both /debian and /debian-security);
+# leave empty to use the provider preset above.
+apt_mirror_base_url: ""
 
-# --- PBS on this PVE host (role: pve, slice pbs) ------------------------------
-# PBS runs only when pbs_datastore_device is explicitly set.
-# Prefer a dedicated internal disk or an external PSSD over the system disk.
-pbs_datastore_device: "" # e.g. "UUID=..." ; empty => PBS skipped
-pbs_datastore_path: /mnt/pbs_datastore
+# [OPTIONAL] NTP servers (also baked into new VM templates).
+ntp_servers:
+  - ntp.aliyun.com
+  - time1.cloud.tencent.com
 
-# --- PVE-side PBS storage registration (Ansible, pve role pbs slice) --------
-# Registers each repository as PVE storage via `pvesm add` (writes
-# /etc/pve/storage.cfg). The password is taken from the vault
-# (pbs_backup_password); username defaults to pve_pbs_user (backup@pbs);
-# fingerprint from the PBS dashboard / `proxmox-backup-manager cert info`.
-# Empty => no storage. Example:
+# Per-host user/key settings live in ansible/inventory/host_vars/<host>/main.yml
+# (see the example template), NOT in this file. Sensitive values (usernames /
+# SSH key paths) are held in the per-host encrypted vault.yml as
+# vault_* keys and referenced from main.yml as {{ vault_* }}.
+
+# --- First-run root credentials (auto probe) -----------------------------------
+# [REQUIRED] for the first run on a fresh host: pve_root_password must be filled
+# in the encrypted group_vars/pve/vault.yml (`make ans-vault-edit`). After sshd
+# hardening root PASSWORD login stops working (one-shot); a root KEY still works.
+pve_root_ssh_key_file: "" # [OPTIONAL] root private key path, e.g. "/home/ubuntu/.ssh/id_ed25519_root"
+
+# --- Base toggles (all on by default; usually leave as-is) --------------------
+pve_enterprise_repo_remove: true  # [OPTIONAL]
+pve_no_subscription_repo: true  # [OPTIONAL]
+pve_remove_subscription_nag: true  # [OPTIONAL]
+pve_install_monitoring: true  # [OPTIONAL]
+
+# --- NUT UPS master (only if you have a UPS) -----------------------------------
+# PVE is the only UPS master; slaves (HAOS/TrueNAS/RPi) self-connect on TCP 3493
+# using the 'slave' account.
+pve_nut_ups_name: ups  # [OPTIONAL]
+pve_nut_driver: "" # [OPTIONAL] empty => auto-detected (e.g. usbhid-ups)
+pve_nut_battery_charge_low: 30  # [OPTIONAL]
+
+# --- PBS backup (only if you want backups) --------------------------------------
+# PBS is installed/enabled ONLY when pbs_datastore_device is set. Prefer a
+# dedicated disk or external PSSD over the system disk.
+pbs_datastore_device: "" # [OPTIONAL] e.g. "UUID=..."; empty => PBS skipped
+pbs_datastore_path: /mnt/pbs_datastore  # [OPTIONAL]
+
+# [OPTIONAL] Register PBS repositories as PVE storage (referenced by VM backup
+# jobs). Password comes from the vault (pbs_backup_password); empty => no
+# registration. Example:
 # pve_pbs_storage_entries:
 #   - { id: pbs-local, server: "10.10.10.10", datastore: local, fingerprint: "AA:BB:..." }
 pve_pbs_storage_entries: []
 
-# --- Cloud-init VM templates (role: pve, slice templates) ---------------------
-# Builds cloud-init templates from official generic/genericcloud images.
-# pve_templates[].vm_id is REQUIRED (explicit, no auto-increment). The base
-# image is downloaded ONCE per (os, os_version, flavor) triple into
-# pve_template_cache_dir; each template runs its own virt-customize pass and is
-# converted into a PVE template. No sshd hardening is done here — instance
-# users/groups/password/keys/hardening are injected by Terraform at VM creation.
-pve_template_cache_dir: /var/lib/vz/template/iso/cloud-init
-pve_template_defaults:
+# --- Cloud-init VM templates (configure BEFORE creating VMs, then `make ans-templates`) -
+# [REQUIRED] if you create VMs: fill pve_templates below. vm_id is REQUIRED.
+# The base image is downloaded once per (os, os_version, flavor) into
+# pve_template_cache_dir. Users/passwords/keys/hardening are injected by
+# Terraform at VM creation, NOT here.
+pve_template_cache_dir: /var/lib/vz/template/iso/cloud-init  # [OPTIONAL]
+pve_template_defaults:  # [OPTIONAL]
   storage: local-lvm
   bridge: vmbr0
   cores: 1
@@ -53,7 +74,7 @@ pve_template_defaults:
   apt_mirror_base_url: "{{ apt_mirror_base_url | default('') }}"
   extra_packages: []
   extra_customize: []
-pve_templates: []
+pve_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tfvars `templates` keys
 # Example:
 # pve_templates:
 #   - name: debian-13-generic
@@ -69,14 +90,13 @@ pve_templates: []
 #     customize:
 #       extra_packages: [docker-ce, docker-ce-cli, containerd.io]
 
-# --- PCIe/GPU passthrough (role: pve, slice passthrough) ---------------------
-# BIOS prerequisites (VT-x/AMD-V + VT-d/AMD-Vi) are detected before any change;
-# if missing the slice warns and skips. TrueNAS SCALE VM uses an HBA passthrough
-# to manage ZFS; the docker-host VM gets the GPU. Which device goes to which VM
-# is decided at the VM layer (Terraform/PVE), this only prepares the host.
-pve_pcie_passthrough_enabled: false
-# pve_pci_device_ids: ["10de:xxxx"]          # GPU (docker host) + HBA (TrueNAS)
-# pve_vfio_blacklist_drivers: ["nouveau", "nvidia", "radeon"]
-# pve_iommu_passthrough_mode: true           # add iommu=pt
-# pve_iommu_unsafe_interrupts: false
-# pve_pcie_ignore_msrs: false
+# --- PCIe/GPU passthrough (off by default) --------------------------------------
+# If the BIOS prerequisites (VT-x/AMD-V + IOMMU) are missing it warns and skips,
+# changing nothing. Device->VM assignment happens at the VM layer (Terraform/PVE);
+# this only prepares the host.
+pve_pcie_passthrough_enabled: false  # [OPTIONAL]
+# [OPTIONAL] pve_pci_device_ids: ["10de:xxxx"]  # GPU (docker host) + HBA (TrueNAS)
+# [OPTIONAL] pve_vfio_blacklist_drivers: ["nouveau", "nvidia", "radeon"]
+# [OPTIONAL] pve_iommu_passthrough_mode: true   # add iommu=pt
+# [OPTIONAL] pve_iommu_unsafe_interrupts: false
+# [OPTIONAL] pve_pcie_ignore_msrs: false

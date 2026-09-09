@@ -1,6 +1,6 @@
 ---
-# Per-template build tasks (looped by templates.yml via include_tasks; loop_var
-# is `tpl`). Builds ONE cloud-init template from a cached base image.
+# Builds ONE cloud-init template from a cached base image (looped by
+# templates.yml with loop_var `tpl`).
 
 - name: Assert the template has an explicit vm_id
   ansible.builtin.assert:

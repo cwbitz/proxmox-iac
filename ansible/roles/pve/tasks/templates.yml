@@ -1,9 +1,7 @@
 ---
-# Cloud-init VM template creation (slice: templates).
-# Downloads official generic/genericcloud images (deduplicated per
-# (os, os_version, flavor)), customizes them offline with virt-customize, and
-# converts each into a PVE template. User/password/keys/hardening are NOT done
-# here — they are injected by Terraform at VM creation (cloud-init user-data).
+# Build cloud-init VM templates from official images (slice: templates).
+# Users/passwords/keys/hardening are NOT done here — Terraform injects them at
+# VM creation.
 
 - name: Resolve template source arch naming
   ansible.builtin.set_fact:
