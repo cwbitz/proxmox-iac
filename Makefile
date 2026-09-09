@@ -9,7 +9,7 @@ ANS_DIR  := ansible
 ANS_PLAY := ansible-playbook
 INV      := $(ANS_DIR)/inventory/hosts.yml
 
-VAULT_PASS := $(HOME)/.config/projects/homelab-iac/vault_pass
+VAULT_PASS := $(HOME)/.config/projects/proxmox-iac/vault_pass
 VAULT_FILE ?= $(ANS_DIR)/inventory/group_vars/pve/vault.yml
 
 export ANSIBLE_HOST_KEY_CHECKING = False

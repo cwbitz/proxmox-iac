@@ -20,9 +20,10 @@ ansible/.cache/
 *.retry
 *.log
 
-# Per-host config is local; only the example/ template is committed.
-ansible/inventory/host_vars/*/main.yml
-!ansible/inventory/host_vars/example/main.yml
+# Everything under host_vars/ (host dirs and their contents) is local-only,
+# EXCEPT the example/ folder which is committed.
+ansible/inventory/host_vars/*
+!ansible/inventory/host_vars/example/
 
 # ===== Secrets / keys =====
 *.pem
@@ -36,7 +37,6 @@ id_ed25519.*
 .env
 .env.*
 ansible/inventory/group_vars/**/vault.yml
-ansible/inventory/host_vars/**/vault.yml
 **/*vault*.yml
 # All vault*.yml stay OUT of the repo (secrets are local-only, not committed).
 # Only *.example templates are committed.

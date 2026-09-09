@@ -354,7 +354,7 @@ they are configured by the `pve` role.
 
 ## Vault (ansible-vault)
 
-- Vault password: `~/.config/projects/homelab-iac/vault_pass` (**outside the
+- Vault password: `~/.config/projects/proxmox-iac/vault_pass` (**outside the
   repo**, chmod 600); decryption is automatic via
   `ANSIBLE_VAULT_PASSWORD_FILE` (exported by the Makefile).
 - Vault files are **gitignored (NOT committed)** — secrets stay local-only:
@@ -364,7 +364,7 @@ they are configured by the `pve` role.
 
 ```bash
 make ans-vault-init   # generate the 256-bit vault password (once)
-# BACK UP the password: cat ~/.config/projects/homelab-iac/vault_pass
+# BACK UP the password: cat ~/.config/projects/proxmox-iac/vault_pass
 make ans-vault-view FILE=ansible/inventory/group_vars/pve/vault.yml
 ```
 

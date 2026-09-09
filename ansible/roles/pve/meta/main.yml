@@ -11,7 +11,6 @@ galaxy_info:
     - proxmox
     - pve
     - virtualization
-    - homelab
   platforms:
     - name: Debian
       versions:

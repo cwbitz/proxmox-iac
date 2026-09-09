@@ -16,7 +16,7 @@
     group: root
     mode: "0600"
     content: |
-      # Managed by Ansible - homelab-iac sshd hardening
+      # Managed by Ansible - proxmox-iac sshd hardening
       PasswordAuthentication no
       PermitRootLogin prohibit-password
     validate: /usr/sbin/sshd -t -f %s

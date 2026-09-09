@@ -1,4 +1,4 @@
-# homelab-iac
+# proxmox-iac
 
 统一管理个人机房基础设施的 IaC 仓库：**PVE 宿主机**（Ansible）与**其上的虚拟机**（Terraform）。
 其他物理设备（OpenWrt、TrueNAS、PBS 等）不在本仓库范围，由各自独立项目管理。
@@ -38,12 +38,12 @@ make deploy-all
 - **PVE 单一 playbook + 单一 role**：`pve.yml`（hosts `pve`）+ `roles/pve`；
   用 tags 选择切片（`--tags base`、`--tags nut` ...）。
 - **敏感信息隔离**：terraform.tfvars 被 gitignore；vault 口令与 `terraform@pve`
-  API token 均留在仓库外（环境变量 / `~/.config/projects/homelab-iac/`）。
+  API token 均留在仓库外（环境变量 / `~/.config/projects/proxmox-iac/`）。
 
 ## 目录结构
 
 ```
-homelab-iac/
+proxmox-iac/
 ├── terraform/                  # 单层扁平配置（无 environments/modules 拆分）
 │   ├── main.tf                 # VM 资源（for_each 遍历 vms）+ 备份任务 + RBAC
 │   ├── variables.tf / terraform.tfvars.example

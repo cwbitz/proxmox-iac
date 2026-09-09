@@ -185,7 +185,7 @@ whenever a new converged convention is decided.
 - **Secrets**: all `vault*.yml` files are **gitignored** (NOT committed) —
   secrets stay local-only on the control node; only the `*.example` templates
   (`host_vars/example/vault.yml.example`) are committed. The vault password
-  stays OUTSIDE the repo at `~/.config/projects/homelab-iac/vault_pass`.
+  stays OUTSIDE the repo at `~/.config/projects/proxmox-iac/vault_pass`.
   Auto-generated secrets (e.g. NUT passwords) are written by the role on the
   controller, accumulated in a `pve_generated_secrets` fact, and printed in a
   unified summary at the end of the run. `pbs_backup_password` stays

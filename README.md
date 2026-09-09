@@ -1,4 +1,4 @@
-# homelab-iac
+# proxmox-iac
 
 IaC for a personal homelab: manages the **PVE hypervisor host** (Ansible) and the
 **VMs on it** (Terraform). Other physical devices (OpenWrt, TrueNAS, PBS, ...)
@@ -44,12 +44,12 @@ Core design decisions:
   slices are selected with tags (`--tags base`, `--tags nut`, ...).
 - **Secret isolation**: terraform.tfvars is gitignored; the vault password and
   the `terraform@pve` API token stay outside the repo (env vars /
-  `~/.config/projects/homelab-iac/`).
+  `~/.config/projects/proxmox-iac/`).
 
 ## Directory Layout
 
 ```
-homelab-iac/
+proxmox-iac/
 ├── terraform/                  # single flat configuration (no environments/modules split)
 │   ├── main.tf                 # VM resources (for_each over vms) + backup jobs + RBAC
 │   ├── variables.tf / terraform.tfvars.example
