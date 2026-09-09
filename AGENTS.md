@@ -197,6 +197,10 @@ whenever a new converged convention is decided.
   migration to Terraform needs the password, extract a shared secret
   generation layer FIRST (recorded as
   roadmap TODO).
+- **Local-only operator config**: `group_vars/pve/vars.yml` (PVE operator entry
+  point) is **gitignored (NOT committed)** like `hosts.yml`; its committed
+  template is `vars.yml.example` next to it. Copy the example for new setups;
+  secrets still belong in the vaults, never in vars.yml.
 - **Debian base apt mirror (pve role `apt_mirror` slice)**: the PVE host's
   **Debian archive** sources (deb.debian.org / security.debian.org, one-line
   and deb822) are redirected to a CN mirror — TUNA by default

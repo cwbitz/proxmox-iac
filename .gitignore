@@ -17,6 +17,9 @@ terraform/*.auto.tfvars
 # ===== Ansible =====
 # hosts.yml is local-only (contains your real host/IP); hosts.yml.example is committed.
 ansible/inventory/hosts.yml
+# group_vars/pve/vars.yml is local-only (operator entry point); only the
+# *.example template next to it is committed.
+ansible/inventory/group_vars/**/vars.yml
 ansible/collections/
 ansible/.cache/
 *.retry

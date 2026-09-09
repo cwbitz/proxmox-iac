@@ -1,6 +1,12 @@
 ---
-# PVE host configuration (operator entry point): change how this PVE behaves.
+# Example PVE host configuration (operator entry point). Copy to `vars.yml` in
+# this same directory and fill in real values; vars.yml is gitignored
+# (local-only), only this *.example template is committed.
 # The things you usually touch: mirror, UPS, PBS disk, VM templates, passthrough.
+#
+# Sensitive values do NOT belong here: per-host usernames / SSH key paths live
+# in the encrypted host_vars/<host>/vault.yml (see host_vars/example/), and the
+# first-run root password lives in the encrypted vault.yml next to this file.
 
 # --- Time & mirror & NTP -----------------------------------------------------
 timezone: Asia/Shanghai  # [OPTIONAL] any tz name, e.g. "UTC"
@@ -94,9 +100,10 @@ pve_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tf
 # If the BIOS prerequisites (VT-x/AMD-V + IOMMU) are missing it warns and skips,
 # changing nothing. Device->VM assignment happens at the VM layer (Terraform/PVE);
 # this only prepares the host.
-pve_pcie_passthrough_enabled: false  # [OPTIONAL]
-# [OPTIONAL] pve_pci_device_ids: ["10de:xxxx"]  # GPU (docker host) + HBA (TrueNAS)
-# [OPTIONAL] pve_vfio_blacklist_drivers: ["nouveau", "nvidia", "radeon"]
-# [OPTIONAL] pve_iommu_passthrough_mode: true   # add iommu=pt
-# [OPTIONAL] pve_iommu_unsafe_interrupts: false
-# [OPTIONAL] pve_pcie_ignore_msrs: false
+# pve_pcie_passthrough_enabled: false  # [OPTIONAL]
+# pve_pcie_passthrough_enabled: true # [OPTIONAL]
+# pve_pci_device_ids: ["10de:xxxx"] # [OPTIONAL] GPU (docker host) + HBA (TrueNAS)
+# pve_vfio_blacklist_drivers: ["nouveau", "nvidia", "radeon"] # [OPTIONAL]
+# pve_iommu_passthrough_mode: true # [OPTIONAL]
+# pve_iommu_unsafe_interrupts: false # [OPTIONAL]
+# pve_pcie_ignore_msrs: false # [OPTIONAL]
