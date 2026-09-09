@@ -47,7 +47,7 @@ These are independent axes and are deliberately phased (below).
 ### Already multi-node-ready (works today)
 
 - **Inventory**: `ansible/inventory/hosts.yml` already nests hosts under a `pve`
-  group; adding `pve-prod-02` is an append. The Ansible role already runs
+  group; adding `pve-node-2` is an append. The Ansible role already runs
   per-host; per-host values are already factored into
   `host_vars/<host>/main.yml` + the per-host encrypted `vault.yml`
   (`ansible`/`terraform`/`admin` users, fixed UIDs, sshd hardening toggle).
@@ -87,7 +87,7 @@ Add a second PVE host purely for **capacity + per-VM placement**. No corosync,
 no live migration, no self-heal.
 
 - Add the host under `pve:` in `ansible/inventory/hosts.yml`.
-- Copy `host_vars/example/` -> `host_vars/pve-prod-02/` (`main.yml` + encrypted
+- Copy `host_vars/example/` -> `host_vars/pve-node-2/` (`main.yml` + encrypted
   `vault.yml`), assign its UIDs/keys/IP.
 - Build templates on it (`make ans-templates` runs across the `pve` group;
   each host builds its own `pve_templates[]` copies) — or target it with

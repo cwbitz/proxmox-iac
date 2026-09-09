@@ -50,12 +50,12 @@ proxmox-iac/
 │   ├── providers.tf            # bpg/proxmox（ssh 用户 = terraform）
 │   └── user-data.yaml.tpl      # cloud-init user-data 片段模板
 ├── ansible/
-│   ├── inventory/             # hosts.yml ([pve]) + group_vars/pve + host_vars/
+│   ├── inventory/             # hosts.yml（本地，由 .example 复制）+ group_vars/pve + host_vars/
 │   ├── playbooks/             # pve.yml（唯一 playbook）
 │   ├── roles/pve/             # device-as-role（唯一 role；common 已折叠进来）
 │   ├── requirements.yml       # collections
 │   └── ansible.cfg
-├── docs/                      # topology / ipam / runbooks
+├── docs/                      # runbooks / 设计文档
 ├── Makefile                   # 统一调度
 ├── README.md / README-zh.md
 ```
@@ -63,13 +63,20 @@ proxmox-iac/
 ## 快速开始
 
 ```bash
-# 1) PVE 主机：复制 host_vars 示例，填密钥路径
+# 0) 清单：从示例创建本地 hosts.yml，填入你的 PVE 主机名与 IP
+cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
+
+# 1) PVE 主机：复制 host_vars 示例，填密钥路径（改名为你的主机）
 cp ansible/inventory/host_vars/example/main.yml \
    ansible/inventory/host_vars/pve-node-1/main.yml
+cp ansible/inventory/host_vars/example/vault.yml.example \
+   ansible/inventory/host_vars/pve-node-1/vault.yml
+#    加密该 per-host vault：
+#    make ans-vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 2) 凭据
 cp terraform/terraform.tfvars.example \
-   terraform/terraform.tfvars   # 填 token / 密钥 / IPAM
+   terraform/terraform.tfvars   # 填 token / 密钥 / 地址
 
 make ans-deps        # 安装 collections + sshpass（控制机前置）
 make ans-vault-init  # 一次性: 生成 vault 口令（记得备份）

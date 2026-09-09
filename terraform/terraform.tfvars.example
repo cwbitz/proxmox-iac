@@ -3,6 +3,10 @@
 # Copy to terraform.tfvars (gitignored) and fill in real values.
 # [REQUIRED] = must set; [OPTIONAL] = has a working default.
 #
+# Addresses below use the RFC 5737 documentation range (192.0.2.0/24) — they
+# are placeholders. Keep your own IPAM; the ip_cidr values in this file are
+# the code-side source of truth for Terraform.
+#
 # Credentials may be provided here OR via env (empty -> env fallback):
 #   PROXMOX_VE_ENDPOINT / PROXMOX_VE_API_TOKEN
 # The bootstrap API token is auto-written by `make pve-day0` to the gitignored
@@ -15,22 +19,17 @@ proxmox_insecure     = true                               # [OPTIONAL]
 proxmox_ssh_username = "terraform"                        # [OPTIONAL] dedicated provider SSH user (never root)
 proxmox_host         = "pve-node-1.lan"                  # [REQUIRED] SSH host for the template precheck
 # [OPTIONAL] Multi-node only: node_name -> SSH host for the precheck.
-# proxmox_nodes = { pve-a = "pve-a.lan", pve-b = "pve-b.lan" }
+# proxmox_nodes = { pve-node-1 = "pve-node-1.lan", pve-node-2 = "pve-node-2.lan" }
 snippet_datastore_id = "local"                            # [OPTIONAL] datastore with 'Snippets' content
 
 # [REQUIRED] Template lookup table. Keys align with pve_templates[].name in
 # group_vars/pve/vars.yml (built by `make ans-templates`). Each entry is a
 # per-node copy; each VM clones the entry whose node matches its node_name.
+# For extra nodes, append another entry with the same vm_id on that node.
 templates = {
   debian-13-generic = [
     {
-      node         = "pve-a"
-      datastore_id = "local-lvm"
-      vm_id        = 91000
-      retries      = 3
-    },
-    {
-      node         = "pve-b"
+      node         = "pve-node-1"
       datastore_id = "local-lvm"
       vm_id        = 91000
       retries      = 3
@@ -49,21 +48,22 @@ common_sshd_harden_enable  = false                         # [OPTIONAL] harden o
 # [OPTIONAL] DNS injected via Cloud-Init.
 dns = {
   domain  = "lan"
-  servers = ["10.0.10.1"]
+  servers = ["192.0.2.1"]
 }
 
-# [REQUIRED] VM fleet. IPAM (docs/ipam.md) is the source of truth for ip_cidr.
+# [REQUIRED] VM fleet. Keep your own IPAM; the ip_cidr values below are the
+# code-side source of truth.
 #   template = key into the `templates` map above (REQUIRED, no default).
 # Per-VM admin overrides (all OPTIONAL): admin_user / admin_pass /
 # admin_groups / ssh_pubkey_file / sshd_harden_enable.
 # Per-VM backup job (OPTIONAL): backup = { storage, schedule?, keep_* }.
 vms = {
-  truenas-prod-01 = {
+  nas-01 = {
     vm_id             = 201
-    node_name         = "pve-a"
+    node_name         = "pve-node-1"
     template          = "debian-13-generic"
-    ip_cidr           = "10.0.10.21/24"
-    gateway           = "10.0.10.1"
+    ip_cidr           = "192.0.2.21/24"
+    gateway           = "192.0.2.1"
     cores             = 2            # [OPTIONAL]
     memory_mb         = 2048         # [OPTIONAL]
     disk_datastore_id = "local-lvm"
@@ -75,12 +75,12 @@ vms = {
     }
   }
 
-  docker-prod-01 = {
+  docker-01 = {
     vm_id             = 301
-    node_name         = "pve-b"
+    node_name         = "pve-node-1"
     template          = "debian-13-generic"
-    ip_cidr           = "10.0.10.31/24"
-    gateway           = "10.0.10.1"
+    ip_cidr           = "192.0.2.31/24"
+    gateway           = "192.0.2.1"
     cores             = 4
     memory_mb         = 8192
     disk_datastore_id = "local-lvm"

@@ -1,0 +1,14 @@
+---
+# Static inventory: the PVE bare-metal host(s). VMs are NOT listed here (they
+# are owned by Terraform). This file is local-only (gitignored) — copy this
+# example to `hosts.yml`, replace the host name and IP below with yours, and
+# add a matching `host_vars/<host>/main.yml` (see host_vars/example/).
+# Add another PVE host by appending under `pve:`.
+all:
+  children:
+    pve:
+      hosts:
+        pve-node-1:
+          ansible_host: 192.0.2.10 # TODO: your PVE host IP
+      vars:
+        ansible_user: ansible # connection user is auto-selected per-run by the probe

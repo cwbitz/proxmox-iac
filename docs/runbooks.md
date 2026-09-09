@@ -7,8 +7,15 @@
 #    - ~/.ssh/id_ed25519_ci.pub  (ansible automation user)
 #    - ~/.ssh/id_ed25519.pub     (operator admin user, host + VMs)
 #    - ~/.ssh/id_ed25519_tf.pub  (terraform provider SSH user)
-#    Copy ansible/inventory/host_vars/example/main.yml to
-#    ansible/inventory/host_vars/pve-node-1/main.yml and fill the paths.
+#    Create the local inventory and per-host vars (hosts.yml + host_vars are
+#    gitignored — only the *.example templates are committed):
+cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml   # set your host/IP
+mkdir ansible/inventory/host_vars/pve-node-1
+cp ansible/inventory/host_vars/example/main.yml \
+   ansible/inventory/host_vars/pve-node-1/main.yml                  # fill vault_* key paths
+cp ansible/inventory/host_vars/example/vault.yml.example \
+   ansible/inventory/host_vars/pve-node-1/vault.yml
+#   encrypt it: make ans-vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 2) Control-node prerequisites + vault password (once)
 make ans-deps         # installs collections AND sshpass (for root-password login)
@@ -59,7 +66,7 @@ users are provisioned with the right keys.
 
 ## Add a New VM
 
-1. Register IP / VMID in `docs/ipam.md`
+1. Pick a free IP / VMID and record it in your own IPAM
 2. Add an entry to the `vms` map in `terraform/terraform.tfvars`
    (with `template` = a key of `templates`, plus optional per-VM `admin_*`
    overrides and a `backup` block)

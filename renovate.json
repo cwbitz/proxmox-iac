@@ -1,0 +1,20 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "enabledManagers": ["terraform", "ansible"],
+  "labels": ["dependencies"],
+  "rangeStrategy": "auto",
+  "minimumReleaseAge": "3 days",
+  "prConcurrentLimit": 1,
+  "prHourlyLimit": 2,
+  "schedule": ["before 7am on monday"],
+  "packageRules": [
+    {
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchManagers": ["terraform", "ansible"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    }
+  ]
+}

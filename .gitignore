@@ -15,6 +15,8 @@ terraform/terraform.tfvars
 terraform/*.auto.tfvars
 
 # ===== Ansible =====
+# hosts.yml is local-only (contains your real host/IP); hosts.yml.example is committed.
+ansible/inventory/hosts.yml
 ansible/collections/
 ansible/.cache/
 *.retry

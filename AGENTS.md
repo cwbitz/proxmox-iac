@@ -101,6 +101,8 @@ whenever a new converged convention is decided.
   `PreferredAuthentications=password,publickey`. The chosen connection vars are
   injected per-run with `add_host`, so hosts.yml keeps `ansible_user: ansible`
   and no flags are needed; `deploy-all` is idempotent and re-runnable.
+  `hosts.yml` is local-only (gitignored, like `host_vars/`); the committed
+  template is `inventory/hosts.yml.example`.
   `preflight.yml` asserts at least one root credential whenever the connection
   user is `root` (also covers the `-e ansible_user=root` alternative).
   `sshpass` is a control-node prerequisite (`make ans-deps`). The project does
@@ -110,8 +112,8 @@ whenever a new converged convention is decided.
   filename as the cloud-init hardening in VMs). Root PASSWORD login stops
   working after hardening (one-shot); a root KEY survives it.
 - **Terraform-managed VMs**: add an entry to the `vms` map in
-  `terraform/terraform.tfvars` (IPAM `docs/ipam.md` is the
-  source of truth for `ip_cidr`). Each VM MUST set `template` = a key of the
+  `terraform/terraform.tfvars` (keep your own IPAM; the `ip_cidr` values in this
+  file are the code-side source of truth). Each VM MUST set `template` = a key of the
   `templates` map in the same tfvars (no default — Terraform errors if a VM
   omits it); `templates` keys align with `pve_templates[].name` built by
   `make ans-templates`. `templates` maps each logical name to **per-node

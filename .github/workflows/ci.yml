@@ -1,0 +1,86 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: Terraform fmt / validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Format check
+        run: terraform fmt -check -recursive terraform
+      - name: Init (no backend)
+        run: terraform -chdir=terraform init -backend=false -input=false
+      - name: Validate
+        run: terraform -chdir=terraform validate -no-color
+
+  ansible:
+    name: Ansible lint / syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install tooling
+        run: pip install "ansible-core>=2.16,<2.18" ansible-lint yamllint
+      - name: Install collections
+        run: ansible-galaxy collection install -r ansible/requirements.yml
+      - name: Prepare inventory from example
+        run: cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
+      - name: Syntax check
+        run: ansible-playbook --syntax-check -i ansible/inventory/hosts.yml ansible/playbooks/pve.yml
+      - name: Ansible lint
+        run: ansible-lint -c ansible/.ansible-lint ansible
+      - name: YAML lint
+        run: yamllint -c .yamllint ansible terraform .github renovate.json
+
+  gitleaks:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  lockfile-refresh:
+    name: Refresh Terraform lockfile (Renovate PRs)
+    runs-on: ubuntu-latest
+    if: github.actor == 'renovate[bot]' && github.event_name == 'pull_request'
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Upgrade providers (updates .terraform.lock.hcl)
+        run: terraform -chdir=terraform init -upgrade -backend=false -input=false
+      - name: Commit lockfile changes
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "chore(terraform): refresh lockfile for provider bump"
+          file_pattern: "terraform/.terraform.lock.hcl"

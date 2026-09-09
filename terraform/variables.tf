@@ -99,7 +99,7 @@ variable "dns" {
 }
 
 variable "vms" {
-  description = "[REQUIRED] VM fleet definition. IPAM (docs/ipam.md) is the source of truth for ip_cidr. Each VM must reference a template via vms.<name>.template (key into var.templates). Per-VM overrides: admin_user / admin_pass / admin_groups / ssh_pubkey_file / sshd_harden_enable"
+  description = "[REQUIRED] VM fleet definition. Keep your own IPAM; the ip_cidr values in the vms map are the code-side source of truth. Each VM must reference a template via vms.<name>.template (key into var.templates). Per-VM overrides: admin_user / admin_pass / admin_groups / ssh_pubkey_file / sshd_harden_enable"
   type = map(object({
     vm_id             = number
     node_name         = string

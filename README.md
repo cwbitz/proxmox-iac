@@ -56,12 +56,12 @@ proxmox-iac/
 │   ├── providers.tf            # bpg/proxmox (ssh user = terraform)
 │   └── user-data.yaml.tpl      # cloud-init user-data snippet template
 ├── ansible/
-│   ├── inventory/             # hosts.yml ([pve]) + group_vars/pve + host_vars/
+│   ├── inventory/             # hosts.yml (local, from .example) + group_vars/pve + host_vars/
 │   ├── playbooks/             # pve.yml (the only playbook)
 │   ├── roles/pve/             # device-as-role (the only role; common folded in)
 │   ├── requirements.yml       # collections
 │   └── ansible.cfg
-├── docs/                      # topology / ipam / runbooks
+├── docs/                      # runbooks / design docs
 ├── Makefile                   # unified orchestration
 ├── README.md / README-zh.md
 ```
@@ -69,13 +69,21 @@ proxmox-iac/
 ## Quick Start
 
 ```bash
-# 1) PVE host: copy host_vars example, fill key paths
+# 0) Inventory: create the local hosts.yml from the example and set your
+#    PVE host name + IP (a matching host_vars/<host>/ dir is required too).
+cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
+
+# 1) PVE host: copy host_vars example, fill key paths (rename to your host)
 cp ansible/inventory/host_vars/example/main.yml \
    ansible/inventory/host_vars/pve-node-1/main.yml
+cp ansible/inventory/host_vars/example/vault.yml.example \
+   ansible/inventory/host_vars/pve-node-1/vault.yml
+#    encrypt the per-host vault:
+#    make ans-vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 2) Credentials
 cp terraform/terraform.tfvars.example \
-   terraform/terraform.tfvars   # fill token / keys / IPAM
+   terraform/terraform.tfvars   # fill token / keys / addresses
 
 make ans-deps        # install collections + sshpass (control-node prereq)
 make ans-vault-init  # one-time: vault password (back it up)
