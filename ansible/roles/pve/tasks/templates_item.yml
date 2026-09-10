@@ -57,7 +57,8 @@
           {{ pve_template_preset.url
              | replace('{{ os_version }}', tpl.os_version)
              | replace('{{ flavor }}', pve_template_flavor)
-             | replace('{{ arch }}', pve_template_distro_arch) }}
+             | replace('{{ arch }}', pve_template_distro_arch)
+             | replace('{{ build }}', tpl.build | default(pve_template_preset.build | default('1.1'))) }}
 
     - name: Compose the checksum URL
       ansible.builtin.set_fact:
@@ -65,7 +66,8 @@
           {{ pve_template_preset.checksum_url
              | replace('{{ os_version }}', tpl.os_version)
              | replace('{{ flavor }}', pve_template_flavor)
-             | replace('{{ arch }}', pve_template_distro_arch) }}
+             | replace('{{ arch }}', pve_template_distro_arch)
+             | replace('{{ build }}', tpl.build | default(pve_template_preset.build | default('1.1'))) }}
 
     - name: Ensure the template cache directory exists
       ansible.builtin.file:

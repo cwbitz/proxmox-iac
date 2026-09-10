@@ -210,17 +210,14 @@ pve_template_presets:
       aarch64: aarch64
     flavor_default: GenericCloud
   fedora:
-    url: >-
-      https://download.fedoraproject.org/pub/fedora/linux/releases/{{ os_version }}/
-      Cloud/{{ arch }}/images/Fedora-Cloud-Base-{{ flavor }}-{{ os_version }}-1.1.{{ arch }}.qcow2
-    checksum_url: >-
-      https://download.fedoraproject.org/pub/fedora/linux/releases/{{ os_version }}/
-      Cloud/{{ arch }}/images/Fedora-Cloud-{{ os_version }}-1.1-{{ arch }}-CHECKSUM
+    url: "https://download.fedoraproject.org/pub/fedora/linux/releases/{{ os_version }}/Cloud/{{ arch }}/images/Fedora-Cloud-Base-{{ flavor }}-{{ os_version }}-{{ build }}.{{ arch }}.qcow2" # noqa: yaml[line-length]
+    checksum_url: "https://download.fedoraproject.org/pub/fedora/linux/releases/{{ os_version }}/Cloud/{{ arch }}/images/Fedora-Cloud-{{ os_version }}-{{ build }}-{{ arch }}-CHECKSUM" # noqa: yaml[line-length]
     checksum_algorithm: sha256
     arch_naming:
       x86_64: x86_64
       aarch64: aarch64
     flavor_default: Generic
+    build: "1.7"
   opensuse:
     url: "https://download.opensuse.org/distribution/leap/{{ os_version }}/appliances/Leap-{{ os_version }}-Minimal-VM.{{ arch }}-Cloud.qcow2"
     checksum_url: "https://download.opensuse.org/distribution/leap/{{ os_version }}/appliances/Leap-{{ os_version }}-Minimal-VM.{{ arch }}-Cloud.qcow2.sha256"
