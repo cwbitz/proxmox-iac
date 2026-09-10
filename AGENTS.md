@@ -233,11 +233,12 @@ whenever a new converged convention is decided.
     ACL = `pve_pbs_role` on the datastore) is created by the pve role; its
     password is auto-generated into `group_vars/pve/vault.yml`
     (`pbs_backup_password`) and printed at run end.
-  - **PVE-side storage registration is Ansible** (pve role pbs slice): one
-    entry per repository in `group_vars/pve/vars.yml`
-    (`pve_pbs_storage_entries`: `id`/`server`/`datastore`/`fingerprint`).
-    The password comes from the vault (`pbs_backup_password`), the username
-    defaults to `pve_pbs_user` (`backup@pbs`); no tfvars mirroring.
+  - **PVE-side storage registration is Ansible** (pve role pbs slice): the
+    local PBS datastore is registered AUTOMATICALLY as PVE storage id
+    `pve_pbs_local_storage_id` (`pbs-local`), fingerprint read from the local
+    PBS cert — no operator config needed. Only local PBS is supported (no
+    remote repos). Credentials: `pve_pbs_user` (`backup@pbs`) + vault
+    `pbs_backup_password`; no tfvars mirroring.
   - **Per-VM backup jobs are created by TERRAFORM** (`proxmox_backup_job`):
     each VM declares `backup = { storage, schedule?, keep_daily?,
     keep_weekly?, keep_monthly? }` in the `vms` map of `terraform.tfvars`.

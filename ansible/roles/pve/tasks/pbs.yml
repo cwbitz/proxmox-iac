@@ -138,27 +138,51 @@
       changed_when: false
 
 # --- PVE-side storage registration (Ansible, not Terraform) -----------------
-# Register each configured PBS repository as PVE storage. Credentials come from
-# the vault (pbs_backup_password); no tfvars mirroring needed.
+# The local PBS datastore (pbs_datastore_* + pbs_datastore_name) is registered
+# automatically as PVE storage id pve_pbs_local_storage_id (fingerprint read
+# from the local PBS certificate). Only local PBS is supported — no remote repos.
+
+- name: Read the local PBS certificate fingerprint
+  ansible.builtin.command: >-
+    openssl x509 -in /etc/proxmox-backup/proxy-ssl.pem
+    -noout -fingerprint -sha256
+  changed_when: false
+  register: pve_pbs_local_fingerprint_raw
+  when: pve_pbs_configured
+
+- name: Derive the local PBS storage entry
+  ansible.builtin.set_fact:
+    pve_pbs_local_storage_entry: >-
+      {{
+        [{
+          'id': pve_pbs_local_storage_id,
+          'server': 'localhost',
+          'datastore': pbs_datastore_name,
+          'fingerprint': pve_pbs_local_fingerprint_raw.stdout.split('=')[-1].strip()
+        }]
+      }}
+  when:
+    - pve_pbs_configured
+    - pve_pbs_local_fingerprint_raw.stdout != ''
 
 - name: List existing PVE storages
   ansible.builtin.command: pvesm status
   changed_when: false
   register: pve_pbs_storage_status
-  when: pve_pbs_storage_entries | default([]) | length > 0
+  when: pve_pbs_local_storage_entry | default([]) | length > 0
 
-- name: Register PBS repositories as PVE storage
+- name: Register the local PBS datastore as PVE storage
   ansible.builtin.command: >-
     pvesm add pbs {{ item.id }}
     --server {{ item.server }}
     --datastore {{ item.datastore }}
-    --username {{ item.username | default(pve_pbs_user) }}
+    --username {{ pve_pbs_user }}
     --password {{ pbs_backup_password }}
     --fingerprint {{ item.fingerprint }}
     --content backup
   no_log: true
   changed_when: true
-  loop: "{{ pve_pbs_storage_entries | default([]) }}"
+  loop: "{{ pve_pbs_local_storage_entry | default([]) }}"
   when:
-    - pve_pbs_storage_entries | default([]) | length > 0
+    - pve_pbs_local_storage_entry | default([]) | length > 0
     - item.id not in pve_pbs_storage_status.stdout

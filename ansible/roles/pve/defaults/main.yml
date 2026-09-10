@@ -162,6 +162,9 @@ pbs_datastore_fs: ext4 # noqa: var-naming[no-role-prefix]
 pbs_datastore_mount_opts: defaults,noatime,nofail # noqa: var-naming[no-role-prefix]
 # Internal: allowed pbs_datastore_fs values (PBS-supported filesystems).
 pve_pbs_supported_fs: [ext4, xfs, zfs]
+# PVE storage id under which the local PBS datastore is auto-registered
+# (referenced by VM backup jobs' backup.storage in terraform.tfvars).
+pve_pbs_local_storage_id: pbs-local
 
 # Internal: least-privilege PBS user for storage registration
 # (DatastoreBackup = backup/restore only).

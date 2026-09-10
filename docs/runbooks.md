@@ -365,18 +365,15 @@ backing model:
 After the PBS side is ready:
 
 1. **Register the repository as PVE storage** (Ansible, pve role pbs slice):
-   `pve_pbs_storage_entries` in `ansible/inventory/group_vars/pve/vars.yml`
-   (one entry per repository: `id`/`server`/`datastore`/`fingerprint`;
-   `username` defaults to `pve_pbs_user` (`backup@pbs`), the password comes
-   from the vault `pbs_backup_password`). The `fingerprint` is shown in each
-   PBS dashboard (`https://<pbs-host>:8007` → Server Fingerprint) or via
-   `proxmox-backup-manager cert info | grep Fingerprint`. Then `make ans-pve`.
+   the local datastore is registered AUTOMATICALLY as PVE storage id
+   `pbs-local` (fingerprint read from the local PBS cert) — nothing to fill.
+   Then `make ans-pve`.
 
 2. **Per-VM backup jobs** (Terraform, `proxmox_backup_job`): declare a
    `backup = { storage = ..., schedule?, keep_daily?, keep_weekly?,
    keep_monthly? }` block on the VM in `terraform/terraform.tfvars`
-   (`vms` map). Defaults: snapshot/zstd, nightly
-   `0 2 * * *`, GFS retention (`keep_daily=7`, `keep_weekly=4`,
+   (`vms` map). Use `pbs-local` for the local datastore. Defaults: snapshot/zstd,
+   nightly `0 2 * * *`, GFS retention (`keep_daily=7`, `keep_weekly=4`,
    `keep_monthly=3`). Omit the block → no backup job for that VM.
 
 ## Package mirror (TUNA / USTC / custom)

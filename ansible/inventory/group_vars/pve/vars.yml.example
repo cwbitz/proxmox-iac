@@ -56,13 +56,6 @@ pbs_datastore_device_uuid: "" # [OPTIONAL] e.g. "8090fbf5-..."; empty => PBS ski
 pbs_datastore_path: /mnt/pbs_datastore  # [OPTIONAL]
 pbs_datastore_fs: ext4  # [OPTIONAL] ext4/xfs (block-device fs, mounted by UUID) or zfs (pre-mounted dataset path)
 
-# [OPTIONAL] Register PBS repositories as PVE storage (referenced by VM backup
-# jobs). Password comes from the vault (pbs_backup_password); empty => no
-# registration. Example:
-# pve_pbs_storage_entries:
-#   - { id: pbs-local, server: "10.10.10.10", datastore: local, fingerprint: "AA:BB:..." }
-pve_pbs_storage_entries: []
-
 # --- Cloud-init VM templates (configure BEFORE creating VMs, then `make ans-templates`) -
 # [REQUIRED] if you create VMs: fill pve_templates below. vm_id is REQUIRED.
 # The base image is downloaded once per (os, os_version, flavor) into
