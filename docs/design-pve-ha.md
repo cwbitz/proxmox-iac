@@ -72,7 +72,7 @@ These are independent axes and are deliberately phased (below).
 - **Shared storage**: VMs currently live on per-node `local-lvm`.
 - **Fencing**: HA needs a watchdog/`ha-manager` fencing path so a wedged node
   does not keep running split-brain VMs.
-- **Local-only services**: PBS (local datastore `pbs_datastore_device`) and the
+- **Local-only services**: PBS (local datastore `pbs_datastore_device_uuid`) and the
   NUT master are node-local today; a multi-node fleet needs a stated policy for
   "which node owns them" (out of scope to solve now — see §8).
 - **Cluster-wide side effects**: PVE users/tokens/ACLs and storage configs are
@@ -183,7 +183,7 @@ documented fallback only.
   reserved slices being filled in later. Do NOT fold cross-host ordering into
   the per-host role.
 - **Gates default-off**: `pve_cluster_enabled`, and later HA/ceph toggles,
-  mirror the existing `pbs_datastore_device` pattern (skip unless set).
+  mirror the existing `pbs_datastore_device_uuid` pattern (skip unless set).
 - **Day-0 before VMs**: cluster + upgrade + templates all precede
   `vm-fleet`; keep the runbook ordering.
 - **Terraform is cluster-wide post-join**: one API token (created by the

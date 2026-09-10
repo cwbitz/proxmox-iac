@@ -3,12 +3,12 @@
 
 - name: Determine whether PBS is configured
   ansible.builtin.set_fact:
-    pve_pbs_configured: "{{ pbs_datastore_device | default('') != '' }}"
+    pve_pbs_configured: "{{ pbs_datastore_device_uuid | default('') != '' }}"
 
 - name: Skip PBS (no datastore device configured)
   ansible.builtin.debug:
     msg: >-
-      PBS skipped: set pbs_datastore_device (e.g. UUID=...) to enable.
+      PBS skipped: set pbs_datastore_device_uuid (e.g. the blkid UUID) to enable.
       Datastore path defaults to {{ pbs_datastore_path }}. Prefer a
       dedicated internal disk or external PSSD over the system disk.
   when: not pve_pbs_configured
@@ -52,7 +52,7 @@
     - name: Mount datastore device via fstab
       ansible.posix.mount:
         path: "{{ pbs_datastore_path }}"
-        src: "{{ pbs_datastore_device }}"
+        src: "UUID={{ pbs_datastore_device_uuid }}"
         fstype: "{{ pbs_datastore_fs | default('ext4') }}"
         opts: "{{ pbs_datastore_mount_opts | default('defaults,noatime,nofail') }}"
         state: mounted

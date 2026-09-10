@@ -338,14 +338,14 @@ Role: `ansible/roles/pve` (nut slice; `--tags nut` for a solo run).
 ## PBS (backup) — local on the PVE host
 
 Proxmox Backup Server runs **locally on the PVE host** (pve role pbs slice) and
-runs **only** when `pbs_datastore_device` is explicitly set; otherwise it
+runs **only** when `pbs_datastore_device_uuid` is explicitly set; otherwise it
 skips. Datastore path defaults to `/mnt/pbs_datastore` and is mounted with
 `defaults,noatime,nofail`.
 
 - **Recommended repository**: a dedicated internal disk or an external PSSD,
   **never the system disk** (system-disk failure would destroy the backups).
   Manual one-time prep: attach disk → `lsblk -f` → `mkfs.ext4` → `blkid` for
-  the UUID → set `pbs_datastore_device` in `group_vars/pve/vars.yml`.
+  the UUID → set `pbs_datastore_device_uuid` in `group_vars/pve/vars.yml`.
 - The dedicated **`backup@pbs`** user (`pve_pbs_user`) gets a `DatastoreBackup`
   ACL (`pve_pbs_role`) on the datastore; its password is auto-generated into
   `group_vars/pve/vault.yml` (`pbs_backup_password`) and printed at run end.

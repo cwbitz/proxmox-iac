@@ -50,9 +50,9 @@ pve_nut_driver: "" # [OPTIONAL] empty => auto-detected (e.g. usbhid-ups)
 pve_nut_battery_charge_low: 30  # [OPTIONAL]
 
 # --- PBS backup (only if you want backups) --------------------------------------
-# PBS is installed/enabled ONLY when pbs_datastore_device is set. Prefer a
+# PBS is installed/enabled ONLY when pbs_datastore_device_uuid is set. Prefer a
 # dedicated disk or external PSSD over the system disk.
-pbs_datastore_device: "" # [OPTIONAL] e.g. "UUID=..."; empty => PBS skipped
+pbs_datastore_device_uuid: "" # [OPTIONAL] e.g. "8090fbf5-..."; empty => PBS skipped
 pbs_datastore_path: /mnt/pbs_datastore  # [OPTIONAL]
 
 # [OPTIONAL] Register PBS repositories as PVE storage (referenced by VM backup

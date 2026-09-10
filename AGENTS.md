@@ -216,7 +216,7 @@ whenever a new converged convention is decided.
   repo — so the `pve` role's pbs slice installs PBS without adding a separate
   PBS repository or key.
 - **PBS (backup)**: Proxmox Backup Server runs **locally on the PVE host**
-  (pve role pbs slice). PBS runs **only** when `pbs_datastore_device` is
+  (pve role pbs slice). PBS runs **only** when `pbs_datastore_device_uuid` is
   explicitly set; otherwise it skips. Default datastore path is
   `/mnt/pbs_datastore`; mounts use `defaults,noatime,nofail`. Repositories
   should live on a dedicated internal disk or external PSSD — never on the
