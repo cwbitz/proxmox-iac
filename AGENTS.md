@@ -170,14 +170,17 @@ whenever a new converged convention is decided.
   DMAR/AMD-Vi) are detected BEFORE any change; if missing it **warns and
   skips** the whole setup (no kernel cmdline / VFIO changes). Targets:
   **TrueNAS SCALE VM (HBA passthrough) manages all ZFS** — the PVE host does
-  NOT run ZFS/ZED, and no ZFS module is added; the **docker-host VM gets the
-  GPU**. Device->VM assignment happens at the VM layer (Terraform/PVE), not in
-  this slice.
+  NOT run ZFS/ZED by default, and no ZFS module is added (the only opt-in
+  PVE-host ZFS usage is a ZFS-backed PBS datastore, `pbs_datastore_fs: zfs`);
+  the **docker-host VM gets the GPU**. Device->VM assignment happens at the VM
+  layer (Terraform/PVE), not in this slice.
 - **Deferred PVE features (extension interface reserved, NOT implemented)**:
   cluster / multi-node / corosync / Ceph / HA groups / watchdog (IPMI/NMI).
   `pve/tasks/main.yml` documents the reserved tags and the add-one-import wiring
-  so they can be introduced later without restructuring. ZFS is intentionally
-  NOT managed on the PVE host (TrueNAS SCALE owns it via passthrough).
+  so they can be introduced later without restructuring. ZFS is NOT managed on
+  the PVE host in this operator's default setup (TrueNAS SCALE owns it via
+  passthrough); the only supported PVE-host ZFS usage is the opt-in ZFS-backed
+  PBS datastore (`pbs_datastore_fs: zfs`).
 - **NUT (power)**: single-UPS master-slave model. Only the PVE host runs the
   `pve` role's **nut** slice (netserver). NUT slaves are **self-managed** on
   their own devices (HAOS integration, TrueNAS UI/API, manual RPi config) and
@@ -216,9 +219,14 @@ whenever a new converged convention is decided.
   repo — so the `pve` role's pbs slice installs PBS without adding a separate
   PBS repository or key.
 - **PBS (backup)**: Proxmox Backup Server runs **locally on the PVE host**
-  (pve role pbs slice). PBS runs **only** when `pbs_datastore_device_uuid` is
-  explicitly set; otherwise it skips. Default datastore path is
-  `/mnt/pbs_datastore`; mounts use `defaults,noatime,nofail`. Repositories
+  (pve role pbs slice). PBS runs **only** when a datastore is configured.
+  Default datastore path is `/mnt/pbs_datastore`; `pbs_datastore_fs` (default
+  `ext4`, allowed `ext4`/`xfs`/`zfs` — asserted) selects the backing model:
+  `ext4`/`xfs` are block-device filesystems enabled by `pbs_datastore_device_uuid`
+  and mounted by UUID via fstab (`defaults,noatime,nofail`); `zfs` instead
+  requires a **pre-mounted ZFS dataset** at `pbs_datastore_path` (create the
+  zpool/dataset yourself, `pbs_datastore_device_uuid` stays empty, no fstab
+  mount — the role asserts the path is a mounted ZFS dataset). Repositories
   should live on a dedicated internal disk or external PSSD — never on the
   system disk by default.
   - The dedicated **`backup@pbs`** user (`pve_pbs_user`, `DatastoreBackup`
@@ -299,6 +307,11 @@ whenever a new converged convention is decided.
   flow must be solved FIRST** (extract a shared secret generation layer) before
   any Terraform-side PBS resource that needs `pbs_backup_password`. Adopt only
   after the NetBox two-pass Terraform flow works.
+- **ZFS-backed PBS datastore (supported via `pbs_datastore_fs: zfs`)**: the
+  datastore path must be an operator-created, **pre-mounted ZFS dataset** (no
+  fstab mount, `pbs_datastore_device_uuid` stays empty, asserted by the role).
+  This is the only supported PVE-host ZFS usage — it is opt-in and does not
+  change the default "PVE host runs no ZFS/ZED" setup.
 - **PVE HA (future, design doc only)**: goal = real failure self-healing across
   multiple PVE hosts (shared storage + PVE cluster + `ha-manager`). NOT
   implemented — see `docs/design-pve-ha.md` for the full phased design. Planned

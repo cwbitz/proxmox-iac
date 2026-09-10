@@ -3,14 +3,19 @@
 
 - name: Determine whether PBS is configured
   ansible.builtin.set_fact:
-    pve_pbs_configured: "{{ pbs_datastore_device_uuid | default('') != '' }}"
+    pve_pbs_configured: >-
+      {{
+        (pbs_datastore_device_uuid | default('') != '')
+        or (pbs_datastore_fs == 'zfs')
+      }}
 
-- name: Skip PBS (no datastore device configured)
+- name: Skip PBS (no datastore configured)
   ansible.builtin.debug:
     msg: >-
-      PBS skipped: set pbs_datastore_device_uuid (e.g. the blkid UUID) to enable.
-      Datastore path defaults to {{ pbs_datastore_path }}. Prefer a
-      dedicated internal disk or external PSSD over the system disk.
+      PBS skipped: set pbs_datastore_device_uuid (e.g. the blkid UUID) to
+      enable, or set pbs_datastore_fs: zfs with a pre-mounted ZFS dataset at
+      pbs_datastore_path. Prefer a dedicated internal disk or external PSSD
+      over the system disk.
   when: not pve_pbs_configured
 
 - name: Assert valid PBS identifiers
@@ -18,9 +23,11 @@
     that:
       - pbs_datastore_name is match('^[a-zA-Z0-9_-]+$')
       - pve_pbs_user is match('^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$')
+      - pbs_datastore_fs in pve_pbs_supported_fs
     fail_msg: >-
-      pbs_datastore_name must match ^[a-zA-Z0-9_-]+$ and pve_pbs_user
-      must be a valid PBS identity (user@realm).
+      pbs_datastore_name must match ^[a-zA-Z0-9_-]+$, pve_pbs_user
+      must be a valid PBS identity (user@realm), and pbs_datastore_fs
+      must be one of: {{ pve_pbs_supported_fs | join(', ') }}.
 
 - name: Install proxmox-backup-server
   ansible.builtin.apt:
@@ -41,7 +48,29 @@
         pve_ensure_secrets_list:
           - { var: pbs_backup_password, type: hex, length: 24 }
 
+    - name: Assert ZFS datastore prerequisites
+      when: pbs_datastore_fs == 'zfs'
+      block:
+        - name: Check that the datastore path is a mounted ZFS dataset
+          ansible.builtin.command: >-
+            findmnt -t zfs --target {{ pbs_datastore_path }}
+            --noheadings --output SOURCE
+          changed_when: false
+          failed_when: false
+          register: pve_pbs_zfs_check
+
+        - name: Assert ZFS path and device_uuid consistency
+          ansible.builtin.assert:
+            that:
+              - pve_pbs_zfs_check.rc == 0
+              - pbs_datastore_device_uuid | default('') == ''
+            fail_msg: >-
+              pbs_datastore_fs is 'zfs': {{ pbs_datastore_path }} must be an
+              already-mounted ZFS dataset (create the zpool/dataset first) and
+              pbs_datastore_device_uuid must stay empty.
+
     - name: Create datastore mount point
+      when: pbs_datastore_fs != 'zfs'
       ansible.builtin.file:
         path: "{{ pbs_datastore_path }}"
         state: directory
@@ -50,10 +79,11 @@
         mode: "0755"
 
     - name: Mount datastore device via fstab
+      when: pbs_datastore_fs != 'zfs'
       ansible.posix.mount:
         path: "{{ pbs_datastore_path }}"
         src: "UUID={{ pbs_datastore_device_uuid }}"
-        fstype: "{{ pbs_datastore_fs | default('ext4') }}"
+        fstype: "{{ pbs_datastore_fs }}"
         opts: "{{ pbs_datastore_mount_opts | default('defaults,noatime,nofail') }}"
         state: mounted
 

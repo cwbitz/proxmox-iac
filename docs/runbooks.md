@@ -306,7 +306,8 @@ GRUB cmdline, loads `vfio_pci`, pins `pve_pci_device_ids` and blacklists
 `pve_vfio_blacklist_drivers`. A reboot is required for vfio to take effect.
 
 Targets for this homelab: the **TrueNAS SCALE VM gets an HBA passthrough**
-(TrueNAS manages all ZFS — the PVE host runs NO ZFS/ZED) and the
+(TrueNAS manages all ZFS — the PVE host runs NO ZFS/ZED by default; the only
+opt-in PVE-host ZFS is a `pbs_datastore_fs: zfs` datastore) and the
 **docker-host VM gets the GPU**. Which device goes to which VM is decided at
 the VM layer (Terraform/PVE), not by this slice.
 
@@ -337,15 +338,26 @@ Role: `ansible/roles/pve` (nut slice; `--tags nut` for a solo run).
 
 ## PBS (backup) — local on the PVE host
 
-Proxmox Backup Server runs **locally on the PVE host** (pve role pbs slice) and
-runs **only** when `pbs_datastore_device_uuid` is explicitly set; otherwise it
-skips. Datastore path defaults to `/mnt/pbs_datastore` and is mounted with
-`defaults,noatime,nofail`.
+Proxmox Backup Server runs **locally on the PVE host** (pve role pbs slice).
+Datastore path defaults to `/mnt/pbs_datastore`; the filesystem
+`pbs_datastore_fs` (default `ext4`, allowed: `ext4` / `xfs` / `zfs`) selects the
+backing model:
+
+- **`ext4` / `xfs`** — block-device filesystem. Set `pbs_datastore_device_uuid`
+  (the enable switch); the role mounts the device by UUID via fstab with
+  `defaults,noatime,nofail`.
+- **`zfs`** — pre-mounted dataset. Leave `pbs_datastore_device_uuid` empty and
+  point `pbs_datastore_path` at an already-mounted ZFS dataset (create the
+  zpool/dataset yourself); the role skips the fstab mount and asserts the path
+  is really a mounted ZFS dataset.
 
 - **Recommended repository**: a dedicated internal disk or an external PSSD,
   **never the system disk** (system-disk failure would destroy the backups).
-  Manual one-time prep: attach disk → `lsblk -f` → `mkfs.ext4` → `blkid` for
+  Manual one-time prep: attach disk → `lsblk -f` → `mkfs.ext4` (or `mkfs.xfs`
+  matching `pbs_datastore_fs`) → `blkid` for
   the UUID → set `pbs_datastore_device_uuid` in `group_vars/pve/vars.yml`.
+  For `zfs`: create the pool/dataset first and make sure it is mounted at
+  `pbs_datastore_path` instead.
 - The dedicated **`backup@pbs`** user (`pve_pbs_user`) gets a `DatastoreBackup`
   ACL (`pve_pbs_role`) on the datastore; its password is auto-generated into
   `group_vars/pve/vault.yml` (`pbs_backup_password`) and printed at run end.

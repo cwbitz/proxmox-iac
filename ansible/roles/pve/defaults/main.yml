@@ -154,11 +154,14 @@ pve_nut_config_group: nut
 pve_vault_file: "{{ playbook_dir }}/../inventory/group_vars/pve/vault.yml"
 
 # --- PBS local ----------------------------------------------------------------
-# Datastore selection (pbs_datastore_device_uuid / pbs_datastore_path) is configured
-# in group_vars/pve/vars.yml (PBS runs only when the device is set).
+# Datastore selection (pbs_datastore_device_uuid / pbs_datastore_path /
+# pbs_datastore_fs) is configured in group_vars/pve/vars.yml. PBS runs only when
+# the device is set, or with fs=zfs pointing at a pre-mounted ZFS dataset.
 pbs_datastore_name: local # noqa: var-naming[no-role-prefix]
 pbs_datastore_fs: ext4 # noqa: var-naming[no-role-prefix]
 pbs_datastore_mount_opts: defaults,noatime,nofail # noqa: var-naming[no-role-prefix]
+# Internal: allowed pbs_datastore_fs values (PBS-supported filesystems).
+pve_pbs_supported_fs: [ext4, xfs, zfs]
 
 # Internal: least-privilege PBS user for storage registration
 # (DatastoreBackup = backup/restore only).
