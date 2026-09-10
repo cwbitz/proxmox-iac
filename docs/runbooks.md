@@ -170,9 +170,13 @@ pve_templates:
     os_version: trixie
     vm_id: 91001
     customize:
-      extra_packages: [docker-ce, docker-ce-cli, containerd.io]
+      extra_commands:
+        - "run-command systemctl enable --now docker"
 ```
 
+- Base packages for every image are set in `pve_template_base_packages`
+  (group_vars/pve/vars.yml); `extra_commands` entries are raw virt-customize
+  command lines (no leading `--`) appended to each template build.
 - Base images are deduplicated per `(os, os_version, flavor)` in
   `pve_template_cache_dir`; each template runs its own `virt-customize` pass
   (timezone / NTP / mirror / qemu-guest-agent / packages / cleanup /
@@ -182,6 +186,26 @@ pve_templates:
 - Checksums are verified when published.
 - **No users / password / sshd hardening here** — that happens at VM creation
   via the Terraform cloud-init user-data snippet.
+
+### NixOS templates (opt-in, separate path)
+
+NixOS has no official prebuilt cloud-init image and is not virt-customize
+friendly, so it uses a **separate** builder: `make ans-nixos-templates`
+(`nixos-templates.yml`) compiles each image from a Nix flake on the **control
+node** (must have Nix + `nixos-generators`; WSL Ubuntu / native Debian, NOT
+macOS), then imports it on the PVE host.
+
+- Configure `pve_nixos_templates` in `group_vars/pve/vars.yml`
+  (`name` / `vm_id` / `flake`, e.g. `"/path/to/flake#nixosConfigurations.x"`).
+- `format` defaults to `openstack` — the image ships **cloud-init**, so the
+  Terraform cloud-init user-data injection (admin user / keys / sshd
+  hardening) works unchanged.
+- The Nix **binary-cache substituter** on the build machine is set from the
+  same `mirror_provider` / `mirror_base_url`
+  (`substituters = <mirror>/nix-channels/store https://cache.nixos.org/`).
+  This is build-machine config, NOT baked into the image.
+- Terraform references the built template exactly like any other
+  (`templates` map + `vms.<name>.template`).
 
 ## Terraform: choosing a template per VM + precheck
 
@@ -343,18 +367,21 @@ After the PBS side is ready:
    `0 2 * * *`, GFS retention (`keep_daily=7`, `keep_weekly=4`,
    `keep_monthly=3`). Omit the block → no backup job for that VM.
 
-## Debian apt mirror (TUNA / USTC / custom)
+## Package mirror (TUNA / USTC / custom)
 
-The PVE host's **Debian base** sources (deb.debian.org / security.debian.org,
-one-line and deb822) are redirected to a CN mirror by the pve role's
-`apt_mirror` slice (before any apt operation). The same mirror is baked into
-cloud-init VM templates during Part B. Configure in `group_vars/pve/vars.yml`:
+The same `mirror_*` settings cover BOTH the PVE host and every VM template:
+the PVE host's **Debian base** sources (deb.debian.org / security.debian.org,
+one-line and deb822) are redirected by the pve role's `mirror` slice (before
+any apt operation), and the same mirror is baked into cloud-init VM templates
+during Part B. Configure in `group_vars/pve/vars.yml`:
 
-- `apt_mirror_enabled` — `true` (default) rewrites Debian base sources;
-  `false` keeps the OS-provided official repos.
-- `apt_mirror_provider` — `tuna` (default, Tsinghua) | `ustc`.
-- `apt_mirror_base_url` — optional custom mirror ROOT (must mirror both
-  `/debian` and `/debian-security`, e.g. `https://mirrors.aliyun.com`).
+- `mirror_provider` — `tuna` (Tsinghua) | `ustc`.
+- `mirror_base_url` — optional custom mirror ROOT
+  (e.g. `https://mirrors.aliyun.com`); each OS's repository is served under its
+  sub-path (`/debian`, `/ubuntu`, `/freebsd-pkg`, ...).
+- The mirror is **enabled** when `mirror_provider` is a known preset OR
+  `mirror_base_url` is set; when both are empty the official repositories are
+  kept as-is. `mirror_base_url` takes precedence over `mirror_provider`.
 
 Proxmox repositories (enterprise / no-subscription) are **never** redirected —
 they are configured by the `pve` role.

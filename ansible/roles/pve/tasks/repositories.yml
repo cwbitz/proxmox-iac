@@ -3,7 +3,7 @@
 # never the Proxmox repositories).
 
 - name: Configure the Debian base apt mirror
-  ansible.builtin.import_tasks: apt_mirror.yml
+  ansible.builtin.import_tasks: mirror.yml
 
 # Detect the Debian codename (PVE maps 1:1 to its Debian base).
 

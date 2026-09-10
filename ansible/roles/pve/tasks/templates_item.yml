@@ -7,8 +7,7 @@
     that:
       - tpl.vm_id is defined and tpl.vm_id | int > 0
     fail_msg: >-
-      pve_templates[].vm_id is REQUIRED for template '{{ tpl.name }}'
-      (explicit, no auto-increment).
+      pve_templates[].vm_id is REQUIRED for template '{{ tpl.name }}'.
 
 - name: Assert the OS is supported
   ansible.builtin.assert:
@@ -101,9 +100,15 @@
       ansible.builtin.shell: >-
         set -o pipefail;
         cd {{ pve_template_cache_dir }} &&
+        {% if pve_template_preset.checksum_format | default('standard') == 'bsd' %}
+        expected=$(grep -F '{{ pve_template_base_filename }}' "{{ pve_template_base_filename }}.sum" | sed -E 's/.*= ([0-9a-fA-F]+).*/\1/') &&
+        actual=$({{ pve_template_preset.checksum_algorithm }}sum "{{ pve_template_base_filename }}" | awk '{print $1}') &&
+        [ -n "$expected" ] && [ "$expected" = "$actual" ]
+        {% else %}
         grep -q "{{ pve_template_base_filename }}" "{{ pve_template_base_filename }}.sum" &&
         {{ pve_template_preset.checksum_algorithm }}sum -c "{{ pve_template_base_filename }}.sum"
         | grep -w "{{ pve_template_base_filename }}" || exit 1
+        {% endif %}
       args:
         executable: /bin/bash
       changed_when: false
@@ -114,18 +119,23 @@
         msg: "No checksum for {{ tpl.os }} — skipping verification."
       when: not (pve_template_preset.checksum_algorithm is defined)
 
-    - name: Extract archive-based images (Kali tar.xz)
+    - name: Extract tar archives (Kali tar.xz)
       ansible.builtin.unarchive:
         src: "{{ pve_template_cache_dir }}/{{ pve_template_base_filename }}"
         dest: "{{ pve_template_cache_dir }}"
         remote_src: true
-      when: pve_template_preset.archive is defined
+      when: pve_template_preset.archive is defined and pve_template_preset.archive == 'tar.xz'
+
+    - name: Decompress xz images (FreeBSD qcow2.xz / raw.xz)
+      ansible.builtin.command: xz -df {{ pve_template_cache_dir }}/{{ pve_template_base_filename }}
+      changed_when: true
+      when: pve_template_preset.archive is defined and pve_template_preset.archive == 'xz'
 
     - name: Resolve the unpacked image path
       ansible.builtin.set_fact:
         pve_template_image: >-
           {{ (pve_template_cache_dir + '/'
-              + (pve_template_base_filename | replace('.tar.xz', '.qcow2')))
+              + (pve_template_base_filename | replace('.tar.xz', '.qcow2') | replace('.qcow2.xz', '.qcow2') | replace('.raw.xz', '.raw')))
              if pve_template_preset.archive is defined
              else (pve_template_cache_dir + '/' + pve_template_base_filename) }}
 
@@ -149,18 +159,9 @@
         mode: "0600"
       vars:
         pve_template_os: "{{ tpl.os }}"
-        pve_template_extra_packages: >-
-          {{ (tpl.customize | default({})).extra_packages | default([])
-             + (pve_template_defaults.extra_packages | default([])) }}
-        pve_template_extra_customize: >-
-          {{ (tpl.customize | default({})).extra_customize | default([])
-             + (pve_template_defaults.extra_customize | default([])) }}
-        pve_template_mirror_root: >-
-          {{
-            (pve_template_defaults.apt_mirror_base_url | default('') | trim | length > 0)
-            | ternary(pve_template_defaults.apt_mirror_base_url,
-                      pve_apt_mirror_presets[pve_template_defaults.apt_mirror_provider | default('tuna')].root)
-          }}
+        pve_template_extra_commands: >-
+          {{ (tpl.customize | default({})).extra_commands | default([])
+             + (pve_template_defaults.extra_commands | default([])) }}
 
     - name: Customize the working image with virt-customize
       ansible.builtin.command: >-
@@ -196,7 +197,7 @@
         --serial0 socket
         --vga serial0
         --agent enabled=1
-        --ostype l26
+        --ostype {{ pve_template_preset.ostype | default('l26') }}
         --machine q35
       changed_when: true
 
@@ -217,12 +218,6 @@
         --ipconfig0 ip=dhcp
         --ciuser {{ pve_template_defaults.ci_user }}
       changed_when: true
-
-    - name: Resize the root disk if requested
-      ansible.builtin.command: >-
-        qm resize {{ tpl.vm_id }} scsi0 {{ pve_template_defaults.disk_size_gb }}G
-      changed_when: true
-      when: pve_template_defaults.disk_size_gb is defined and pve_template_defaults.disk_size_gb | int > 0
 
     - name: Convert to a PVE template
       ansible.builtin.command: "qm template {{ tpl.vm_id }}"

@@ -17,7 +17,7 @@ export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
 
 .PHONY: help tf-init tf-fmt tf-plan tf-apply tf-destroy \
-        ans-deps ans-lint pve-day0 ans-pve ans-upgrade ans-templates \
+        ans-deps ans-lint pve-day0 ans-pve ans-upgrade ans-templates ans-nixos-templates \
         ans-vault-init ans-vault-edit ans-vault-view \
         deploy-all clean
 
@@ -92,6 +92,9 @@ ans-upgrade: ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
 
 ans-templates: ## Build cloud-init VM templates (pve role templates slice)
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml --tags templates
+
+ans-nixos-templates: ## Build NixOS cloud-init templates (control-node Nix builder)
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos-templates.yml
 
 # ------------------------------------------------------------- Vault ----
 

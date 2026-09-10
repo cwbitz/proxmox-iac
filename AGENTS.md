@@ -201,14 +201,15 @@ whenever a new converged convention is decided.
   point) is **gitignored (NOT committed)** like `hosts.yml`; its committed
   template is `vars.yml.example` next to it. Copy the example for new setups;
   secrets still belong in the vaults, never in vars.yml.
-- **Debian base apt mirror (pve role `apt_mirror` slice)**: the PVE host's
-  **Debian archive** sources (deb.debian.org / security.debian.org, one-line
-  and deb822) are redirected to a CN mirror — TUNA by default
-  (`apt_mirror_provider: tuna` in `group_vars/pve/vars.yml`), selectable
-  `ustc` or a custom `apt_mirror_base_url`. Proxmox repositories (enterprise /
-  no-subscription) are NEVER redirected. Opt out with
-  `apt_mirror_enabled: false`. The same mirror is baked into cloud-init VM
-  templates during Part B (`pve_template_defaults.apt_mirror_*`).
+- **Package mirror (pve role `mirror` slice)**: one `mirror_*` setting covers
+  both the PVE host's **Debian archive** sources (deb.debian.org /
+  security.debian.org, one-line and deb822, TUNA by default via
+  `mirror_provider: tuna` in `group_vars/pve/vars.yml`, selectable `ustc` or a
+  custom `mirror_base_url` ROOT) and every cloud-init VM template image during
+  Part B. Proxmox repositories (enterprise / no-subscription) are NEVER
+  redirected. Enabled when `mirror_provider` is a known preset OR
+  `mirror_base_url` is set; both empty => official repositories are kept as-is
+  (`mirror_base_url` takes precedence over `mirror_provider`).
 - **PVE apt sources**: repository configuration (enterprise removal +
   no-subscription enable) is owned by the **`pve` role's base slice**,
   which also provides `proxmox-backup-server` from the `pve-no-subscription`
@@ -236,9 +237,12 @@ whenever a new converged convention is decided.
     (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`).
 - **Cloud-init VM templates (pve role templates slice)**: builds cloud-init
   templates from official generic/genericcloud images. Supported OSes:
-  Debian / Ubuntu / Rocky / AlmaLinux / Fedora / openSUSE / Arch / Kali
-  (NixOS is intentionally excluded — no official prebuilt cloud-init image and
-  a declarative rootfs is not virt-customize friendly). Each
+  Debian / Ubuntu / Rocky / AlmaLinux / Fedora / openSUSE / Arch / Kali /
+  FreeBSD. NixOS is a separate opt-in path (`make ans-nixos-templates`,
+  `nixos-templates.yml`): images are compiled with nixos-generators on a
+  Nix-enabled control node (WSL Ubuntu / native Debian; macOS NOT supported)
+  and imported on the PVE host — it is NOT part of the virt-customize pipeline
+  (no official prebuilt cloud-init image, declarative rootfs). Each
   `pve_templates[]` entry requires an explicit `vm_id` (no auto-increment);
   base images are downloaded ONCE per `(os, os_version, flavor)` into
   `pve_template_cache_dir` (dedup), then each template runs its own

@@ -1,0 +1,105 @@
+---
+# Build NixOS cloud-init VM templates on the CONTROL NODE (which must have Nix
+# + nixos-generators installed), then import them on the PVE host.
+# Run via `make ans-nixos-templates`. Configure `pve_nixos_templates` in
+# group_vars/pve/vars.yml (name / vm_id / flake per template).
+# The Nix binary-cache substituter of the build machine is set from the same
+# mirror_provider / mirror_base_url used for the Linux templates.
+#
+# This is a SEPARATE path from the virt-customize pipeline: the qcow2 is
+# "compiled" from a NixOS flake (nixos-generators) instead of being downloaded
+# and modified. The `openstack` format ships cloud-init, so the Terraform
+# cloud-init user-data injection (admin user / keys / sshd hardening) works
+# unchanged.
+
+- name: "NixOS templates: build on the control node (Nix builder)"
+  hosts: localhost
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Load the shared PVE operator config and role defaults
+      ansible.builtin.include_vars:
+        file: "{{ item }}"
+      loop:
+        - ../inventory/group_vars/pve/vars.yml
+        - ../roles/pve/defaults/main.yml
+
+    - name: Resolve the NixOS build directory
+      ansible.builtin.set_fact:
+        pve_nixos_build_dir: "{{ ansible_env.HOME }}/.cache/proxmox-iac/nixos-templates"
+
+    - name: Check for nix on the build machine
+      ansible.builtin.shell: command -v nix # noqa: command-instead-of-shell (builtin check)
+      changed_when: false
+      failed_when: false
+      register: pve_nixos_nix_bin
+
+    - name: Check for nixos-generators on the build machine
+      ansible.builtin.shell: command -v nixos-generators # noqa: command-instead-of-shell (builtin check)
+      changed_when: false
+      failed_when: false
+      register: pve_nixos_gen_bin
+
+    - name: Assert Nix tooling is present on the build machine
+      ansible.builtin.assert:
+        that:
+          - pve_nixos_nix_bin.rc == 0
+          - pve_nixos_gen_bin.rc == 0
+        fail_msg: >-
+          The control node (Nix builder) must have Nix and nixos-generators
+          installed: 'sh <(curl -L https://nixos.org/nix/install) --daemon',
+          then 'nix profile install nixpkgs#nixos-generators'.
+
+    - name: Configure the Nix binary-cache substituter on the build machine
+      ansible.builtin.blockinfile:
+        path: "{{ ansible_env.HOME }}/.config/nix/nix.conf"
+        create: true
+        mode: "0644"
+        block: |
+          substituters = {{ pve_mirror_root }}/nix-channels/store https://cache.nixos.org/
+      when: pve_mirror_active
+
+    - name: Assert at least one NixOS template is configured
+      ansible.builtin.assert:
+        that:
+          - pve_nixos_templates | default([]) | length > 0
+        fail_msg: >-
+          Configure pve_nixos_templates in group_vars/pve/vars.yml
+          (name / vm_id / flake) before building NixOS templates.
+
+    - name: Create the NixOS build directory
+      ansible.builtin.file:
+        path: "{{ pve_nixos_build_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Build each NixOS cloud-init image with nixos-generators
+      ansible.builtin.command: >-
+        nixos-generators -f {{ item.format | default('openstack') }}
+        -c {{ item.flake }}
+        -o {{ pve_nixos_build_dir }}/{{ item.name }}.qcow2
+      loop: "{{ pve_nixos_templates }}"
+      changed_when: true
+
+- name: "NixOS templates: import on the PVE host"
+  hosts: pve
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Assert the PVE template storage is configured
+      ansible.builtin.assert:
+        that:
+          - pve_template_defaults.storage | default('') | length > 0
+        fail_msg: >-
+          Set pve_template_defaults.storage in group_vars/pve/vars.yml.
+
+    - name: List existing PVE templates
+      ansible.builtin.command: qm list
+      changed_when: false
+      register: pve_nixos_qm_list
+
+    - name: Import each NixOS image as a PVE template
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/pve/tasks/templates_nixos_item.yml"
+      loop: "{{ pve_nixos_templates }}"
+      loop_control:
+        loop_var: tpl

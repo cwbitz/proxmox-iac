@@ -11,13 +11,14 @@
 # --- Time & mirror & NTP -----------------------------------------------------
 timezone: Asia/Shanghai  # [OPTIONAL] any tz name, e.g. "UTC"
 
-# Debian apt mirror: true = use a CN mirror for speed, false = official repos.
-# Proxmox repositories are never redirected.
-apt_mirror_enabled: true  # [OPTIONAL]
-apt_mirror_provider: tuna  # [OPTIONAL] tuna (Tsinghua) | ustc (USTC)
-# [OPTIONAL] Custom mirror ROOT (must mirror both /debian and /debian-security);
-# leave empty to use the provider preset above.
-apt_mirror_base_url: ""
+# Package mirror for the PVE host (Debian apt) AND every VM template image.
+# Enabled when mirror_provider (tuna|ustc) or mirror_base_url is set; both empty
+# => official repositories are kept as-is. Proxmox repos are never redirected.
+mirror_provider: tuna  # [OPTIONAL] tuna (Tsinghua) | ustc (USTC)
+# [OPTIONAL] Custom mirror ROOT (e.g. https://mirrors.aliyun.com); each OS's
+# repository is served under its sub-path (/debian, /ubuntu, /freebsd-pkg, ...).
+# Leave empty to use the provider preset above.
+mirror_base_url: ""
 
 # [OPTIONAL] NTP servers (also baked into new VM templates).
 ntp_servers:
@@ -67,19 +68,33 @@ pve_pbs_storage_entries: []
 # pve_template_cache_dir. Users/passwords/keys/hardening are injected by
 # Terraform at VM creation, NOT here.
 pve_template_cache_dir: /var/lib/vz/template/iso/cloud-init  # [OPTIONAL]
+
+# Base packages baked into EVERY template image (apt-installed during build).
+pve_template_base_packages:
+  - wget
+  - curl
+  - sudo
+  - vim
+  - htop
+  - rsync
+  - ca-certificates
+  - qemu-guest-agent
+
 pve_template_defaults:  # [OPTIONAL]
   storage: local-lvm
   bridge: vmbr0
   cores: 1
   memory_mb: 1024
-  disk_size_gb: 10
   ci_user: "{{ pve_admin_user | default('admin') }}"
   timezone: "{{ timezone }}"
   ntp_servers: "{{ ntp_servers }}"
-  apt_mirror_provider: "{{ apt_mirror_provider | default('tuna') }}"
-  apt_mirror_base_url: "{{ apt_mirror_base_url | default('') }}"
-  extra_packages: []
-  extra_customize: []
+  # Raw virt-customize command lines appended to EVERY template build (no
+  # leading '--'). Multiple commands = a YAML list, one full command per entry:
+  #   extra_commands:
+  #     - "run-command systemctl enable --now chrony"
+  #     - "mkdir /opt/scripts"
+  #     - "write /etc/motd:managed-by-iac"
+  extra_commands: []
 pve_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tfvars `templates` keys
 # Example:
 # pve_templates:
@@ -94,7 +109,20 @@ pve_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tf
 #     flavor: generic
 #     vm_id: 91001
 #     customize:
-#       extra_packages: [docker-ce, docker-ce-cli, containerd.io]
+#       extra_commands:
+#         - "run-command systemctl enable --now docker"
+
+# NixOS cloud-init templates (opt-in, built by `make ans-nixos-templates` on a
+# Nix-enabled control node via nixos-generators — NOT the virt-customize path).
+# `format` defaults to `openstack` (ships cloud-init, so Terraform user-data
+# injection works). `flake` is a nix flake reference such as
+# "/path/to/flake#nixosConfigurations.<host>".
+pve_nixos_templates: []
+# Example:
+# pve_nixos_templates:
+#   - name: nixos-25.05-generic
+#     vm_id: 91100
+#     flake: "/home/ubuntu/homelab/nix#nixosConfigurations.template"
 
 # --- PCIe/GPU passthrough (off by default) --------------------------------------
 # If the BIOS prerequisites (VT-x/AMD-V + IOMMU) are missing it warns and skips,

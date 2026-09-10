@@ -40,5 +40,5 @@ terraform_ssh_pubkey_file: "{{ vault_terraform_ssh_pubkey_file }}"
 pve_sshd_harden_enable: true
 
 # --- Time & locale ----------------------------------------------------------
-# Global defaults (timezone / apt_mirror_* / ntp_servers) live in
+# Global defaults (timezone / mirror_* / ntp_servers) live in
 # group_vars/pve/vars.yml; override any of them here per host if needed.

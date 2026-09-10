@@ -4,16 +4,36 @@
 # Slices are selected with tags: base (users/sshd/repo/nag/monitoring/rbac/
 # network) / upgrade / nut / pbs / templates / passthrough.
 
-# --- Debian apt mirror --------------------------------------------------------
+# --- Package mirror (host + VM templates) ------------------------------------
 # Internal presets. The mirror you actually configure is
-# apt_mirror_provider / apt_mirror_base_url in group_vars/pve/vars.yml.
-pve_apt_mirror_presets:
-  tuna:
-    root: "https://mirrors.tuna.tsinghua.edu.cn"
-  ustc:
-    root: "https://mirrors.ustc.edu.cn"
-pve_apt_mirror_provider: "{{ apt_mirror_provider | default('tuna') }}"
-pve_apt_mirror_base_url: "{{ apt_mirror_base_url | default('') }}"
+# mirror_provider / mirror_base_url in group_vars/pve/vars.yml.
+# Enabled when mirror_provider is a known preset OR mirror_base_url is set;
+# both empty => official repositories are kept as-is.
+pve_mirror_presets:
+  tuna: "https://mirrors.tuna.tsinghua.edu.cn"
+  ustc: "https://mirrors.ustc.edu.cn"
+pve_mirror_provider: "{{ mirror_provider | default('') }}"
+pve_mirror_base_url: "{{ mirror_base_url | default('') }}"
+pve_mirror_active: >-
+  {{ (pve_mirror_provider in pve_mirror_presets) or (pve_mirror_base_url | default('') | trim | length > 0) }}
+pve_mirror_root: >-
+  {{
+    (pve_mirror_base_url | default('') | trim | length > 0)
+    | ternary(pve_mirror_base_url, pve_mirror_presets.get(pve_mirror_provider, ''))
+  }}
+# Per-OS repository sub-path under the mirror ROOT (used by template builds and
+# the host Debian rewrite). nixos is only used for the build-machine substituter.
+pve_mirror_os_path:
+  debian: /debian
+  ubuntu: /ubuntu
+  kali: /kali
+  rocky: /rocky
+  almalinux: /almalinux
+  fedora: /fedora
+  opensuse: /opensuse
+  archlinux: /archlinux
+  freebsd: /freebsd-pkg
+  nixos: /nix-channels/store
 
 # --- base -------------------------------------------------------------
 pve_repo_scheme: https
@@ -220,17 +240,18 @@ pve_template_presets:
       aarch64: arm64
     flavor_default: genericcloud
     archive: tar.xz
-
-# Internal: base packages baked into every VM template image.
-pve_template_base_packages:
-  - wget
-  - curl
-  - sudo
-  - vim
-  - htop
-  - rsync
-  - qemu-guest-agent
-  - ca-certificates
+  freebsd:
+    url: "https://download.freebsd.org/releases/VM-IMAGES/{{ os_version }}-RELEASE/{{ arch }}/Latest/\
+          FreeBSD-{{ os_version }}-RELEASE-{{ arch }}-{{ flavor }}.qcow2.xz"
+    checksum_url: "https://download.freebsd.org/releases/VM-IMAGES/{{ os_version }}-RELEASE/{{ arch }}/Latest/CHECKSUM.SHA256"
+    checksum_algorithm: sha256
+    checksum_format: bsd
+    arch_naming:
+      x86_64: amd64
+      aarch64: aarch64
+    flavor_default: BASIC-CLOUDINIT-ufs
+    ostype: other
+    archive: xz
 
 # --- PCIe/GPU passthrough ----------------------------------------------------
 # Master toggle pve_pcie_passthrough_enabled is in group_vars/pve/vars.yml

@@ -1,0 +1,54 @@
+---
+# Imports ONE NixOS image (built by nixos-templates.yml on the control node) as
+# a PVE cloud-init template. Looped by nixos-templates.yml with loop_var `tpl`.
+
+- name: Skip if the PVE template already exists
+  ansible.builtin.debug:
+    msg: "PVE template '{{ tpl.name }}' already exists — skipping."
+  when: tpl.name in pve_nixos_qm_list.stdout
+
+- name: Import the NixOS image as a PVE template
+  when: tpl.name not in pve_nixos_qm_list.stdout
+  block:
+    - name: Copy the built image to the PVE template cache
+      ansible.builtin.copy:
+        src: "{{ hostvars['localhost'].pve_nixos_build_dir }}/{{ tpl.name }}.qcow2"
+        dest: "{{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2"
+        mode: "0644"
+
+    - name: Import the customized disk
+      ansible.builtin.command: >-
+        qm importdisk {{ tpl.vm_id }}
+        {{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2
+        {{ pve_template_defaults.storage }}
+        --format qcow2
+      changed_when: true
+
+    - name: Create the template VM (no media, no disk)
+      ansible.builtin.command: >-
+        qm create {{ tpl.vm_id }}
+        --name {{ tpl.name }}
+        --memory {{ pve_template_defaults.memory_mb }}
+        --cores {{ pve_template_defaults.cores }}
+        --net0 virtio,bridge={{ pve_template_defaults.bridge }}
+        --scsihw virtio-scsi-single
+        --serial0 socket
+        --vga serial0
+        --agent enabled=1
+        --ostype l26
+        --machine q35
+      changed_when: true
+
+    - name: Attach the imported disk and cloud-init drive
+      ansible.builtin.command: >-
+        qm set {{ tpl.vm_id }}
+        --scsi0 {{ pve_template_defaults.storage }}:vm-{{ tpl.vm_id }}-disk-0,discard=on,iothread=1
+        --boot order=scsi0
+        --ide2 {{ pve_template_defaults.storage }}:cloudinit
+        --ipconfig0 ip=dhcp
+        --ciuser {{ pve_template_defaults.ci_user }}
+      changed_when: true
+
+    - name: Convert to a PVE template
+      ansible.builtin.command: "qm template {{ tpl.vm_id }}"
+      changed_when: true
