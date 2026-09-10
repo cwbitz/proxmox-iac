@@ -6,7 +6,6 @@ exclude_paths:
 
 # Layout/style rules that false-positive on the Jinja/awk embedded here.
 skip_list:
-  - yaml[line-length]
   - yaml[comments]
   - yaml[braces]
 
