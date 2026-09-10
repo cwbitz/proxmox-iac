@@ -1,11 +1,10 @@
 ---
 # Build cloud-init VM templates from official images (slice: templates).
-# Users/passwords/keys/hardening are NOT done here — Terraform injects them at
-# VM creation.
+# Terraform injects them at VM creation.
 
 - name: Resolve template source arch naming
   ansible.builtin.set_fact:
-    pve_template_host_arch: "{{ ansible_facts.architecture | default('x86_64') }}"
+    pve_template_host_arch: "{{ ansible_facts.architecture | default('') }}"
 
 - name: Assert libguestfs-tools availability (virt-customize)
   ansible.builtin.shell: command -v virt-customize # noqa: command-instead-of-shell

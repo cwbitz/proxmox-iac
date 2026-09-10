@@ -40,6 +40,14 @@
         pve_template_flavor: >-
           {{ tpl.flavor | default(pve_template_preset.flavor_default) }}
 
+    - name: Assert the host architecture is supported by this OS preset
+      ansible.builtin.assert:
+        that:
+          - pve_template_host_arch in pve_template_preset.arch_naming
+        fail_msg: >-
+          Architecture '{{ pve_template_host_arch }}' is not supported for OS
+          '{{ tpl.os }}'. Supported: {{ pve_template_preset.arch_naming.keys() | join(', ') }}.
+
     - name: Resolve distro arch name
       ansible.builtin.set_fact:
         pve_template_distro_arch: "{{ pve_template_preset.arch_naming[pve_template_host_arch] }}"
