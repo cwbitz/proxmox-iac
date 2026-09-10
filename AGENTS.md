@@ -250,7 +250,10 @@ whenever a new converged convention is decided.
   FreeBSD. NixOS is a separate opt-in path (`make ans-nixos-templates`,
   `nixos-templates.yml`): images are compiled with nixos-generators on a
   Nix-enabled control node (WSL Ubuntu / native Debian; macOS NOT supported)
-  and imported on the PVE host — it is NOT part of the virt-customize pipeline
+  from a flake — the repo ships a minimal template flake at
+  `ansible/nix-flake` (`nixosConfigurations.template`, nixpkgs pinned to
+  `nixos-unstable`) — and imported on the PVE host; it is NOT part of the
+  virt-customize pipeline
   (no official prebuilt cloud-init image, declarative rootfs). Each
   `pve_templates[]` entry requires an explicit `vm_id` (no auto-increment);
   base images are downloaded ONCE per `(os, os_version, flavor)` into

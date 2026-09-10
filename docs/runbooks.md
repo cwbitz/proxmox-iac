@@ -197,6 +197,10 @@ macOS), then imports it on the PVE host.
 
 - Configure `pve_nixos_templates` in `group_vars/pve/vars.yml`
   (`name` / `vm_id` / `flake`, e.g. `"/path/to/flake#nixosConfigurations.x"`).
+  The repo ships a minimal template flake at `ansible/nix-flake`
+  (`nixosConfigurations.template`, nixpkgs pinned to `nixos-unstable`), so the
+  default entry works out of the box; point `flake` at your own flake to
+  customize.
 - `format` defaults to `openstack` — the image ships **cloud-init**, so the
   Terraform cloud-init user-data injection (admin user / keys / sshd
   hardening) works unchanged.

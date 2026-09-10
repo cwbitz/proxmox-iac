@@ -109,14 +109,10 @@ pve_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tf
 # NixOS cloud-init templates (opt-in, built by `make ans-nixos-templates` on a
 # Nix-enabled control node via nixos-generators — NOT the virt-customize path).
 # `format` defaults to `openstack` (ships cloud-init, so Terraform user-data
-# injection works). `flake` is a nix flake reference such as
-# "/path/to/flake#nixosConfigurations.<host>".
+# injection works). The repo ships a minimal template flake at
+# ansible/nix-flake (nixosConfigurations.template, nixpkgs = nixos-unstable);
+# point `flake` at it or at your own, e.g. "<path>#nixosConfigurations.<name>".
 pve_nixos_templates: []
-# Example:
-# pve_nixos_templates:
-#   - name: nixos-25.05-generic
-#     vm_id: 91100
-#     flake: "/home/ubuntu/homelab/nix#nixosConfigurations.template"
 
 # --- PCIe/GPU passthrough (off by default) --------------------------------------
 # If the BIOS prerequisites (VT-x/AMD-V + IOMMU) are missing it warns and skips,
