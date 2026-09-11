@@ -47,13 +47,13 @@ make pve-day0
 The PVE host keeps its user-facing variables in TWO files:
 
 - `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
-  operator maintains: non-sensitive settings inline (`pve_admin_groups`, UIDs,
-  `sshd_hardening_enabled`) plus `{{ vault_* }}` references for the sensitive
-  ones (`pve_admin_user`, `pve_ansible_ssh_pubkey_file`,
-  `pve_admin_ssh_pubkey_file`, `pve_terraform_ssh_pubkey_file`).
+  operator maintains: non-sensitive settings inline (`host_admin_groups`, UIDs,
+  `host_sshd_hardening_enabled`) plus `{{ vault_* }}` references for the sensitive
+  ones (`host_admin_user`, `host_ansible_ssh_pubkey_file`,
+  `host_admin_ssh_pubkey_file`, `host_terraform_ssh_pubkey_file`).
 - `ansible/inventory/host_vars/<host>/vault.yml` — encrypted per-host
   vault (gitignored, NOT committed) holding the `vault_*` values
-  (operator-set) and auto-generated `pve_admin_pass` / `ansible_pass`.
+  (operator-set) and auto-generated `host_admin_pass` / `ansible_pass`.
   Copy `host_vars/example/vault.yml.example` to create it.
 
 **Only the PVE host needs a `host_vars/<host>/main.yml`.** Terraform-managed
@@ -315,7 +315,7 @@ Behavior:
 ## PVE Web/API RBAC (split by tool)
 
 - **Terraform** manages `ansible@pam` -> PVEAdmin and
-  `<pve_admin_user>@pam` -> Administrator (ACL at `/`) via
+  `<host_admin_user>@pam` -> Administrator (ACL at `/`) via
   `proxmox_virtual_environment_user` / `proxmox_acl`.
 - **Ansible** (pve role `rbac` slice, day-0) creates the **`terraform@pve`
   bootstrap API token** (`pveum`), persisting the secret to the gitignored
@@ -421,8 +421,8 @@ backing model:
   the UUID → set `pbs_datastore_device_uuid` in `host_vars/<host>/main.yml`.
   For `zfs`: create the pool/dataset first and make sure it is mounted at
   `pbs_datastore_path` instead.
-- The dedicated **`backup@pbs`** user (`pve_pbs_user`) gets a `DatastoreBackup`
-  ACL (`pve_pbs_role`) on the datastore; its password is auto-generated into
+- The dedicated **`backup@pbs`** user (`pbs_user`) gets a `DatastoreBackup`
+  ACL (`pbs_role`) on the datastore; its password is auto-generated into
   `group_vars/pve/vault.yml` (`pbs_backup_pass`) and printed at run end.
 
 After the PBS side is ready:

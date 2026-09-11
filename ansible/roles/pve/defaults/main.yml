@@ -105,16 +105,16 @@ remove_old_kernels: true
 
 # --- Standard users ----------------------------------------------------------
 # 'ansible' user is always created (key-only, NOPASSWD sudo). 'admin' is created
-# only when pve_admin_user is set (password sudo). 'terraform' is created only
-# when pve_terraform_ssh_pubkey_file is set (provider SSH).
-# The user knobs (pve_admin_user / pve_admin_groups / pve_*_ssh_pubkey_file /
-# sshd_hardening_enabled) are operator settings in host_vars/<host>/main.yml; the
+# only when host_admin_user is set (password sudo). 'terraform' is created only
+# when host_terraform_ssh_pubkey_file is set (provider SSH).
+# The user knobs (host_admin_user / host_admin_groups / host_*_ssh_pubkey_file /
+# host_sshd_hardening_enabled) are operator settings in host_vars/<host>/main.yml; the
 # tasks default them (empty => user skipped, hardening on), so no defaults are
 # declared here.
 # [OPTIONAL] Fixed UIDs (defaults: admin=1000, ansible=1001, terraform=1002).
-pve_admin_uid: 1000
-pve_ansible_uid: 1001
-pve_terraform_uid: 1002
+host_admin_uid: 1000
+host_ansible_uid: 1001
+host_terraform_uid: 1002
 
 # --- PVE RBAC (base slice) ----------------------------------------------------
 # Internal: RBAC grants for standard PAM users are managed by TERRAFORM; the
@@ -134,20 +134,23 @@ pve_terraform_inventory_auto_tfvars_file: "{{ playbook_dir }}/../../terraform/in
 # + one module per PVE host + merged outputs). Auto-loaded by Terraform (*.tf).
 pve_terraform_nodes_auto_tf_file: "{{ playbook_dir }}/../../terraform/nodes.auto.tf"
 
+# --- Secrets (reusable provisioning) ------------------------------------------
+# Internal: the group vault (group_vars/pve/vault.yml) on the controller, used
+# by the reusable ensure_secrets.yml task for project-wide secrets (NUT / PBS).
+# Per-host secrets (users slice) live in host_vars/<host>/vault.yml instead.
+group_vault_file: "{{ playbook_dir }}/../inventory/group_vars/pve/vault.yml"
+
 # --- NUT master -------------------------------------------------------------
 # UPS identity (nut_ups_user / nut_driver / nut_battery_charge_low)
 # is configured in group_vars/pve/vars.yml.
 install_nut: true
-pve_nut_ups_port: auto
-pve_nut_desc: "HomeLab Central UPS"
+nut_ups_port: auto
+nut_desc: "HomeLab Central UPS"
 # Listeners: loopback (local upsmon) + node IP (LAN slaves on TCP 3493).
-pve_nut_listen_ips: >-
+nut_listen_ips: >-
   {{ ['127.0.0.1', ansible_facts.default_ipv4.address | default('')]
      | select | list }}
-pve_nut_config_group: nut
-
-# Internal: the project's single encrypted vault on the controller.
-pve_vault_file: "{{ playbook_dir }}/../inventory/group_vars/pve/vault.yml"
+nut_config_group: nut
 
 # --- PBS local ----------------------------------------------------------------
 # Datastore selection (pbs_datastore_device_uuid / pbs_datastore_path /
@@ -157,15 +160,15 @@ pve_vault_file: "{{ playbook_dir }}/../inventory/group_vars/pve/vault.yml"
 pbs_datastore_name: local
 pbs_datastore_mount_opts: defaults,noatime,nofail
 # Internal: allowed pbs_datastore_fs values (PBS-supported filesystems).
-pve_pbs_supported_fs: [ext4, xfs, zfs]
+pbs_supported_fs: [ext4, xfs, zfs]
 # PVE storage id under which the local PBS datastore is auto-registered
 # (referenced by VM backup jobs' backup.storage in terraform.tfvars).
-pve_pbs_local_storage_id: pbs-local
+pbs_local_storage_id: pbs-local
 
 # Internal: least-privilege PBS user for storage registration
 # (DatastoreBackup = backup/restore only).
-pve_pbs_user: backup@pbs
-pve_pbs_role: DatastoreBackup
+pbs_user: backup@pbs
+pbs_role: DatastoreBackup
 
 # --- Cloud-init VM templates (slice templates) -------------------------------
 # Template table (vm_templates / vm_template_defaults / vm_template_cache_dir)

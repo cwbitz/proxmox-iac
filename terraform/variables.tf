@@ -76,7 +76,7 @@ variable "snippet_storage_id" {
 # --- Shared VM admin user (all VMs; per-VM overrides live in the vms map) ----
 
 variable "common_admin_user" {
-  description = "[REQUIRED] Shared cloud-init admin username (should match pve_admin_user on the host)"
+  description = "[REQUIRED] Shared cloud-init admin username (should match host_admin_user on the host)"
   type        = string
 }
 
@@ -87,7 +87,7 @@ variable "common_admin_pass" {
 }
 
 variable "common_admin_groups" {
-  description = "[OPTIONAL] Supplementary groups for the admin user (aligned with pve_admin_groups on the host)"
+  description = "[OPTIONAL] Supplementary groups for the admin user (aligned with host_admin_groups on the host)"
   type        = list(string)
   default     = ["sudo"]
 }

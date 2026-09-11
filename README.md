@@ -107,7 +107,7 @@ make vm-fleet
 > `group_vars/pve/vault.yml` / `pve_root_ssh_key_file` in `vars.yml`). It
 > creates the standard users — `ansible` (key-only, NOPASSWD sudo), `terraform`
 > (key-only, NOPASSWD sudo, for the provider), and an optional `admin` user
-> (`pve_admin_user`) — and hardens sshd only when the effective value differs.
+> (`host_admin_user`) — and hardens sshd only when the effective value differs.
 > All three use fixed UIDs (admin=1000, ansible=1001, terraform=1002 by
 > default). Per-host user values are set in
 > `ansible/inventory/host_vars/<host>/main.yml`. `-e ansible_user=root

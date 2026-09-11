@@ -4,7 +4,7 @@
   become: true
   changed_when: false
   register: pve_sshd_effective
-  when: sshd_hardening_enabled | default(true)
+  when: host_sshd_hardening_enabled | default(true)
 
 # Hardening is applied via a drop-in file (only when the effective value
 # differs) and validated with `sshd -t` before writing to avoid lockouts.
@@ -22,7 +22,7 @@
     validate: /usr/sbin/sshd -t -f %s
   become: true
   when:
-    - sshd_hardening_enabled | default(true)
+    - host_sshd_hardening_enabled | default(true)
     - >-
       'passwordauthentication no' not in (pve_sshd_effective.stdout | lower) or
       'permitrootlogin prohibit-password' not in (pve_sshd_effective.stdout | lower)

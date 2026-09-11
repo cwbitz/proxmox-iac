@@ -26,12 +26,12 @@
   ansible.builtin.assert:
     that:
       - pbs_datastore_name is match('^[a-zA-Z0-9_-]+$')
-      - pve_pbs_user is match('^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$')
-      - pve_pbs_datastore_fs in pve_pbs_supported_fs
+      - pbs_user is match('^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$')
+      - pve_pbs_datastore_fs in pbs_supported_fs
     fail_msg: >-
-      pbs_datastore_name must match ^[a-zA-Z0-9_-]+$, pve_pbs_user
+      pbs_datastore_name must match ^[a-zA-Z0-9_-]+$, pbs_user
       must be a valid PBS identity (user@realm), and pbs_datastore_fs
-      must be one of: {{ pve_pbs_supported_fs | join(', ') }}.
+      must be one of: {{ pbs_supported_fs | join(', ') }}.
 
 - name: Install proxmox-backup-server
   ansible.builtin.apt:
@@ -48,7 +48,7 @@
       ansible.builtin.include_tasks: ensure_secrets.yml
       vars:
         pve_ensure_secrets_component: pbs
-        pve_ensure_secrets_vault_file: "{{ pve_vault_file }}"
+        pve_ensure_secrets_vault_file: "{{ group_vault_file }}"
         pve_ensure_secrets_list:
           - { var: pbs_backup_pass, type: hex, length: 24 }
 
@@ -123,18 +123,18 @@
 
     - name: Create the dedicated PBS backup user
       ansible.builtin.command: >-
-        proxmox-backup-manager user create {{ pve_pbs_user }}
+        proxmox-backup-manager user create {{ pbs_user }}
         --password {{ pbs_backup_pass }}
       no_log: true
       changed_when: true
       when: >-
-        pve_pbs_user not in
+        pbs_user not in
         (pve_pbs_users.stdout | from_json | map(attribute='userid') | list)
 
     - name: Grant datastore ACL to the backup user
       ansible.builtin.command: >-
         proxmox-backup-manager acl update /datastore/{{ pbs_datastore_name }}
-        --auth-id {{ pve_pbs_user }} --role {{ pve_pbs_role }} --enable
+        --auth-id {{ pbs_user }} --role {{ pbs_role }} --enable
       changed_when: false
 
     - name: List registered datastores
@@ -143,7 +143,7 @@
 
 # --- PVE-side storage registration (Ansible, not Terraform) -----------------
 # The local PBS datastore (pbs_datastore_* + pbs_datastore_name) is registered
-# automatically as PVE storage id pve_pbs_local_storage_id (fingerprint read
+# automatically as PVE storage id pbs_local_storage_id (fingerprint read
 # from the local PBS certificate). Only local PBS is supported — no remote repos.
 
 - name: Read the local PBS certificate fingerprint
@@ -159,7 +159,7 @@
     pve_pbs_local_storage_entry: >-
       {{
         [{
-          'id': pve_pbs_local_storage_id,
+          'id': pbs_local_storage_id,
           'server': 'localhost',
           'datastore': pbs_datastore_name,
           'fingerprint': pve_pbs_local_fingerprint_raw.stdout.split('=')[-1].strip()
@@ -180,7 +180,7 @@
     pvesm add pbs {{ item.id }}
     --server {{ item.server }}
     --datastore {{ item.datastore }}
-    --username {{ pve_pbs_user }}
+    --username {{ pbs_user }}
     --password {{ pbs_backup_pass }}
     --fingerprint {{ item.fingerprint }}
     --content backup

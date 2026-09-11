@@ -98,7 +98,7 @@ make vm-fleet
 > 密钥，来自 `group_vars/pve/vault.yml` 的 `pve_root_pass` / `vars.yml` 的
 > `pve_root_ssh_key_file`）。随后创建标准用户——`ansible`（密钥-only、NOPASSWD sudo）、
 > `terraform`（密钥-only、NOPASSWD sudo，供 provider 使用）、以及可选管理员用户
-> （`pve_admin_user`）——并仅在 sshd 有效值不同时加固。
+> （`host_admin_user`）——并仅在 sshd 有效值不同时加固。
 > 三个用户使用固定 UID（默认 admin=1000、ansible=1001、terraform=1002）。
 > 每台主机用户配置写在 `ansible/inventory/host_vars/<host>/main.yml`
 > （见 `example/` 模板）。`-e ansible_user=root -e ansible_password=...`

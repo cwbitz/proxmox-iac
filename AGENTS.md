@@ -67,8 +67,8 @@ whenever a new converged convention is decided.
   holds ONLY (a) **static presets** / deployment-independent lookup tables
   (`pve_mirror_presets`, `pve_mirror_os_path`, `pve_repo_profiles`,
   `pve_template_presets`) and (b) **role-internal constants / derived values**
-  (`pve_vault_file`, `pve_terraform_auto_tfvars_file`, fixed UIDs, RBAC/NUT/PBS
-  internals, `pve_pbs_supported_fs`, assertion constants). **Operator knobs** are
+  (`group_vault_file`, `pve_terraform_auto_tfvars_file`, fixed UIDs, RBAC/NUT/PBS
+  internals, `pbs_supported_fs`, assertion constants). **Operator knobs** are
   split by scope: group-wide settings (timezone / mirror / NTP / repo / UPS /
   template toggles) live in `group_vars/pve/vars.yml` (template
   `vars.yml.example`); **host-specific** settings (PBS datastore disk, PCIe/GPU
@@ -76,7 +76,7 @@ whenever a new converged convention is decided.
   `host_vars/<host>/main.yml` (template under `host_vars/example/`); the role
   MUST NOT restate their default values in `defaults/`. Every task that reads such
   a knob supplies its own safe fallback inline (`pcie_passthrough_enabled |
-  default(false)`, `vfio_blacklist_drivers | default([])`, `sshd_hardening_enabled |
+  default(false)`, `vfio_blacklist_drivers | default([])`, `host_sshd_hardening_enabled |
   default(true)`) or resolves it once via a task-level `set_fact` with a default
   (e.g. `pve_pbs_datastore_fs`), so the role still runs when the knob is absent.
   Required inputs instead fail loudly via `assert`. Rationale: one authoritative
@@ -84,18 +84,18 @@ whenever a new converged convention is decided.
 - **Standard users (Ansible side, PVE host)**: the `ansible` automation user
   (always, key-only, NOPASSWD sudo), the `terraform` SSH user (key-only,
   NOPASSWD sudo, for the bpg provider node access — NEVER root), and an
-  `admin` user (password sudo) when `pve_admin_user` is set. All three use
-  **fixed explicit UIDs** (defaults: `pve_admin_uid`=1000, `pve_ansible_uid`=1001,
-  `pve_terraform_uid`=1002; overridable per host) so ownership stays stable across
+  `admin` user (password sudo) when `host_admin_user` is set. All three use
+  **fixed explicit UIDs** (defaults: `host_admin_uid`=1000, `host_ansible_uid`=1001,
+  `host_terraform_uid`=1002; overridable per host) so ownership stays stable across
   rebuilds/hosts and the human user never collides with the automation users.
   User-facing
-  per-host values (`pve_admin_user`, `pve_ansible_ssh_pubkey_file`,
-  `pve_admin_ssh_pubkey_file`, `pve_terraform_ssh_pubkey_file`, `sshd_hardening_enabled`)
+  per-host values (`host_admin_user`, `host_ansible_ssh_pubkey_file`,
+  `host_admin_ssh_pubkey_file`, `host_terraform_ssh_pubkey_file`, `host_sshd_hardening_enabled`)
   are consolidated in `inventory/host_vars/<host>/main.yml` (operator-maintained;
-  see the example). The SENSITIVE ones (`pve_admin_user` and the three key
+  see the example). The SENSITIVE ones (`host_admin_user` and the three key
   paths) are held in the encrypted per-host `vault.yml` as `vault_*`
   keys and referenced from `main.yml` via `{{ vault_* }}`; non-sensitive
-  settings (`pve_admin_groups`, UIDs, `sshd_hardening_enabled`) stay inline.
+  settings (`host_admin_groups`, UIDs, `host_sshd_hardening_enabled`) stay inline.
   Role defaults must NOT hardcode user paths/values. VMs are configured
   identically via Terraform `common_admin_*` shared defaults + per-VM overrides
   in the `vms` map — no `host_vars/<vm>/main.yml`.
@@ -103,10 +103,10 @@ whenever a new converged convention is decided.
   secret provisioning (the single project vault `group_vars/pve/vault.yml` or
   per-host `host_vars/<host>/vault.yml`); generates missing secrets
   with openssl on the control node, never rotates existing values, and prints
-  generated secrets at run end. Vault keys are `pve_admin_pass` /
-  `ansible_pass` (per-host, auto-generated), `vault_pve_admin_user` /
-  `vault_pve_ansible_ssh_pubkey_file` / `vault_pve_admin_ssh_pubkey_file` /
-  `vault_pve_terraform_ssh_pubkey_file` (per-host, operator-set),
+  generated secrets at run end. Vault keys are `host_admin_pass` /
+  `ansible_pass` (per-host, auto-generated), `vault_host_admin_user` /
+  `vault_host_ansible_ssh_pubkey_file` / `vault_host_admin_ssh_pubkey_file` /
+  `vault_host_terraform_ssh_pubkey_file` (per-host, operator-set),
   `pbs_backup_pass` / `nut_slave_pass` / `nut_admin_pass`
   (pve vault).
 - **First-run root connection (auto probe)**: `pve.yml` starts with a localhost
@@ -196,7 +196,7 @@ whenever a new converged convention is decided.
   decoupled: `pve-day0` (Ansible: base + upgrade + NUT + PBS + templates)
   runs before `vm-fleet` (Terraform: create VMs + backup jobs + RBAC).
 - **PVE RBAC (split by tool)**: `ansible@pam` -> PVEAdmin and
-  `<pve_admin_user>@pam` -> Administrator (ACL at `/`) are managed by
+  `<host_admin_user>@pam` -> Administrator (ACL at `/`) are managed by
   TERRAFORM (`proxmox_virtual_environment_user` / `proxmox_acl`). The ONLY
   Ansible-side RBAC item is the **`terraform@pve` bootstrap API token**
   (`pve role rbac slice`, day-0, `pveum`), whose secret is persisted to the
@@ -284,15 +284,15 @@ whenever a new converged convention is decided.
   mount — the role asserts the path is a mounted ZFS dataset). Repositories
   should live on a dedicated internal disk or external PSSD — never on the
   system disk by default.
-  - The dedicated **`backup@pbs`** user (`pve_pbs_user`, `DatastoreBackup`
-    ACL = `pve_pbs_role` on the datastore) is created by the pve role; its
+  - The dedicated **`backup@pbs`** user (`pbs_user`, `DatastoreBackup`
+    ACL = `pbs_role` on the datastore) is created by the pve role; its
     password is auto-generated into `group_vars/pve/vault.yml`
     (`pbs_backup_pass`) and printed at run end.
   - **PVE-side storage registration is Ansible** (pve role pbs slice): the
     local PBS datastore is registered AUTOMATICALLY as PVE storage id
-    `pve_pbs_local_storage_id` (`pbs-local`), fingerprint read from the local
+    `pbs_local_storage_id` (`pbs-local`), fingerprint read from the local
     PBS cert — no operator config needed. Only local PBS is supported (no
-    remote repos). Credentials: `pve_pbs_user` (`backup@pbs`) + vault
+    remote repos). Credentials: `pbs_user` (`backup@pbs`) + vault
     `pbs_backup_pass`; no tfvars mirroring.
   - **Per-VM backup jobs are created by TERRAFORM** (`proxmox_backup_job`):
     each VM declares `backup = { storage, schedule?, keep_daily?,

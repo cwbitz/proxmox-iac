@@ -8,36 +8,36 @@
 # edit/encrypt with:
 #   make ans-vault-edit FILE=ansible/inventory/host_vars/<host>/vault.yml
 # (vault.yml is gitignored; only the *.example templates are committed.)
-# pve_admin_pass / ansible_pass are auto-generated there by the role.
+# host_admin_pass / ansible_pass are auto-generated there by the role.
 # Non-sensitive settings stay inline below.
 
 # --- Standard users ----------------------------------------------------------
 # 'ansible' automation user: always created (key-only, NOPASSWD sudo).
 # 'terraform' SSH user (key-only, NOPASSWD sudo): created only when
-#   pve_terraform_ssh_pubkey_file is set (bpg provider node access).
+#   host_terraform_ssh_pubkey_file is set (bpg provider node access).
 # 'admin' user: for your personal daily maintenance (password sudo);
-#   leave vault_pve_admin_user empty to skip it.
-pve_admin_user: "{{ vault_pve_admin_user }}"
-pve_admin_groups: "sudo"
+#   leave vault_host_admin_user empty to skip it.
+host_admin_user: "{{ vault_host_admin_user }}"
+host_admin_groups: "sudo"
 # [OPTIONAL] Fixed UIDs (defaults: admin=1000, ansible=1001, terraform=1002);
 # kept explicit per host so ownership stays stable across rebuilds.
-pve_admin_uid: 1000
-pve_ansible_uid: 1001
-pve_terraform_uid: 1002
+host_admin_uid: 1000
+host_ansible_uid: 1001
+host_terraform_uid: 1002
 # Public key FILES on the control node (private keys stay with you); values in
 # the vault:
-#   vault_pve_admin_ssh_pubkey_file     = your key (admin user)    [REQUIRED if pve_admin_user is set]
-#   vault_pve_ansible_ssh_pubkey_file   = automation key           [REQUIRED]
-#   vault_pve_terraform_ssh_pubkey_file = provider key (terraform) [OPTIONAL]
-pve_admin_ssh_pubkey_file: "{{ vault_pve_admin_ssh_pubkey_file }}"
-pve_ansible_ssh_pubkey_file: "{{ vault_pve_ansible_ssh_pubkey_file }}"
-pve_terraform_ssh_pubkey_file: "{{ vault_pve_terraform_ssh_pubkey_file }}"
+#   vault_host_admin_ssh_pubkey_file     = your key (admin user)    [REQUIRED if host_admin_user is set]
+#   vault_host_ansible_ssh_pubkey_file   = automation key           [REQUIRED]
+#   vault_host_terraform_ssh_pubkey_file = provider key (terraform) [OPTIONAL]
+host_admin_ssh_pubkey_file: "{{ vault_host_admin_ssh_pubkey_file }}"
+host_ansible_ssh_pubkey_file: "{{ vault_host_ansible_ssh_pubkey_file }}"
+host_terraform_ssh_pubkey_file: "{{ vault_host_terraform_ssh_pubkey_file }}"
 
 # --- sshd hardening ----------------------------------------------------------
 # [OPTIONAL] true  = disable password login + root password login (only applied
 #                     when the effective value differs).
 #            false = skip hardening entirely.
-sshd_hardening_enabled: true
+host_sshd_hardening_enabled: true
 
 # --- VM storage --------------------------------------------------------------
 # [REQUIRED] PVE storage that holds this node's VM disks AND the VM templates

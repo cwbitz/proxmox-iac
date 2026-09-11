@@ -5,7 +5,7 @@
   ansible.builtin.include_tasks: ensure_secrets.yml
   vars:
     pve_ensure_secrets_component: nut
-    pve_ensure_secrets_vault_file: "{{ pve_vault_file }}"
+    pve_ensure_secrets_vault_file: "{{ group_vault_file }}"
     pve_ensure_secrets_list:
       - { var: nut_slave_pass, type: hex, length: 24 }
       - { var: nut_admin_pass, type: hex, length: 24 }
@@ -92,7 +92,7 @@
         dest: /etc/nut/nut.conf
         mode: "0640"
         owner: root
-        group: "{{ pve_nut_config_group | default('nut') }}"
+        group: "{{ nut_config_group | default('nut') }}"
       notify: Restart nut-server
 
     - name: Template ups.conf
@@ -101,7 +101,7 @@
         dest: /etc/nut/ups.conf
         mode: "0640"
         owner: root
-        group: "{{ pve_nut_config_group | default('nut') }}"
+        group: "{{ nut_config_group | default('nut') }}"
       notify: Restart nut-server
 
     - name: Template upsd.conf
@@ -110,7 +110,7 @@
         dest: /etc/nut/upsd.conf
         mode: "0640"
         owner: root
-        group: "{{ pve_nut_config_group | default('nut') }}"
+        group: "{{ nut_config_group | default('nut') }}"
       notify: Restart nut-server
 
     - name: Template upsd.users
@@ -119,7 +119,7 @@
         dest: /etc/nut/upsd.users
         mode: "0640"
         owner: root
-        group: "{{ pve_nut_config_group | default('nut') }}"
+        group: "{{ nut_config_group | default('nut') }}"
       notify: Restart nut-server
 
     - name: Template upsmon.conf
@@ -128,7 +128,7 @@
         dest: /etc/nut/upsmon.conf
         mode: "0640"
         owner: root
-        group: "{{ pve_nut_config_group | default('nut') }}"
+        group: "{{ nut_config_group | default('nut') }}"
       notify: Restart nut-client
 
     - name: Enable and start NUT services

@@ -26,7 +26,7 @@ pve_ssh_username = "terraform" # [OPTIONAL] dedicated provider SSH user (never r
 snippet_storage_id = "local"   # [OPTIONAL] PVE storage with 'Snippets' content
 
 # --- Shared VM admin user (all VMs; override per VM in the vms map) ----------
-# Should match pve_admin_user / pve_admin_groups / pve_admin_ssh_pubkey_file on PVE.
+# Should match host_admin_user / host_admin_groups / host_admin_ssh_pubkey_file on PVE.
 common_admin_user          = "admin"                       # [REQUIRED]
 common_admin_pass          = "CHANGE_ME_STRONG_PASSWORD"   # [REQUIRED] (password sudo)
 common_admin_groups        = ["sudo"]                      # [OPTIONAL]

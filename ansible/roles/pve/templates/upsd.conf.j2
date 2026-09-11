@@ -1,3 +1,3 @@
-{% for ip in pve_nut_listen_ips | unique %}
+{% for ip in nut_listen_ips | unique %}
 LISTEN {{ ip }} 3493
 {% endfor %}
