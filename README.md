@@ -90,7 +90,7 @@ make ans-vault-init  # one-time: vault password (back it up)
 
 # 3) PVE day-0 (auto-connects as root on a fresh host, 'ansible' otherwise):
 #    fill root credentials ONCE:
-make ans-vault-edit                  # add pve_root_password to group_vars/pve/vault.yml
+make ans-vault-edit                  # add pve_root_pass to group_vars/pve/vault.yml
 #    optional: pve_root_ssh_key_file in group_vars/pve/vars.yml
 make pve-day0
 #    creates the terraform@pve API token and persists it to
@@ -103,7 +103,7 @@ make vm-fleet
 > **First bootstrap on a fresh PVE host** is detected automatically: a localhost
 > probe tries the `ansible` automation user (password then key); if it is not
 > reachable the host is fresh and the run connects as `root` (password first,
-> then the optional root key — from `pve_root_password` in
+> then the optional root key — from `pve_root_pass` in
 > `group_vars/pve/vault.yml` / `pve_root_ssh_key_file` in `vars.yml`). It
 > creates the standard users — `ansible` (key-only, NOPASSWD sudo), `terraform`
 > (key-only, NOPASSWD sudo, for the provider), and an optional `admin` user

@@ -106,12 +106,12 @@ pve_upgrade_remove_old_kernels: true
 # --- Standard users ----------------------------------------------------------
 # 'ansible' user is always created (key-only, NOPASSWD sudo). 'admin' is created
 # only when pve_admin_user is set (password sudo). 'terraform' is created only
-# when terraform_ssh_pubkey_file is set (provider SSH).
+# when pve_terraform_ssh_pubkey_file is set (provider SSH).
 # These are set per host in inventory/host_vars/<host>/main.yml (see example):
-#   pve_admin_user          [OPTIONAL] empty = skip admin user
-#   ansible_ssh_pubkey_file [REQUIRED]  automation user key
-#   admin_ssh_pubkey_file     [REQUIRED]  if pve_admin_user is set
-#   terraform_ssh_pubkey_file [OPTIONAL] enables the terraform user
+#   pve_admin_user             [OPTIONAL] empty = skip admin user
+#   pve_ansible_ssh_pubkey_file [REQUIRED]  automation user key
+#   pve_admin_ssh_pubkey_file    [REQUIRED]  if pve_admin_user is set
+#   pve_terraform_ssh_pubkey_file [OPTIONAL] enables the terraform user
 pve_admin_user: ""
 pve_admin_groups: "sudo"
 # [OPTIONAL] Fixed UIDs (defaults: admin=1000, ansible=1001, terraform=1002).
@@ -119,13 +119,13 @@ pve_admin_uid: 1000
 pve_ansible_uid: 1001
 pve_terraform_uid: 1002
 # Public key FILES on the control node (private keys stay with the operator).
-ansible_ssh_pubkey_file: "" # noqa: var-naming[no-role-prefix]
-admin_ssh_pubkey_file: "" # noqa: var-naming[no-role-prefix]
-terraform_ssh_pubkey_file: "" # noqa: var-naming[no-role-prefix]
+pve_ansible_ssh_pubkey_file: ""
+pve_admin_ssh_pubkey_file: ""
+pve_terraform_ssh_pubkey_file: ""
 
 # --- sshd hardening ----------------------------------------------------------
 # [OPTIONAL] true = disable password/root-password login; false = skip.
-pve_sshd_harden_enable: true
+sshd_harden_enable: true
 
 # --- PVE RBAC (base slice) ----------------------------------------------------
 # Internal: RBAC grants for standard PAM users are managed by TERRAFORM; the
@@ -139,7 +139,7 @@ pve_terraform_token_user: terraform@pve
 pve_terraform_auto_tfvars_file: "{{ playbook_dir }}/../../terraform/ansible.auto.tfvars"
 
 # --- NUT master -------------------------------------------------------------
-# UPS identity (pve_nut_ups_name / pve_nut_driver / pve_nut_battery_charge_low)
+# UPS identity (nut_ups_user / nut_driver / nut_battery_charge_low)
 # is configured in group_vars/pve/vars.yml.
 pve_nut_install_packages: true
 pve_nut_ups_port: auto
@@ -157,9 +157,9 @@ pve_vault_file: "{{ playbook_dir }}/../inventory/group_vars/pve/vault.yml"
 # Datastore selection (pbs_datastore_device_uuid / pbs_datastore_path /
 # pbs_datastore_fs) is configured in group_vars/pve/vars.yml. PBS runs only when
 # the device is set, or with fs=zfs pointing at a pre-mounted ZFS dataset.
-pbs_datastore_name: local # noqa: var-naming[no-role-prefix]
-pbs_datastore_fs: ext4 # noqa: var-naming[no-role-prefix]
-pbs_datastore_mount_opts: defaults,noatime,nofail # noqa: var-naming[no-role-prefix]
+pbs_datastore_name: local
+pbs_datastore_fs: ext4
+pbs_datastore_mount_opts: defaults,noatime,nofail
 # Internal: allowed pbs_datastore_fs values (PBS-supported filesystems).
 pve_pbs_supported_fs: [ext4, xfs, zfs]
 # PVE storage id under which the local PBS datastore is auto-registered
@@ -172,7 +172,7 @@ pve_pbs_user: backup@pbs
 pve_pbs_role: DatastoreBackup
 
 # --- Cloud-init VM templates (slice templates) -------------------------------
-# Template table (pve_templates / pve_template_defaults / pve_template_cache_dir)
+# Template table (vm_templates / vm_template_defaults / vm_template_cache_dir)
 # is configured in group_vars/pve/vars.yml.
 # Internal: official cloud-init image URL patterns per (os, os_version, arch).
 # NixOS is not included (no official cloud-init image).
@@ -210,8 +210,10 @@ pve_template_presets:
       aarch64: aarch64
     flavor_default: GenericCloud
   fedora:
-    url: "https://download.fedoraproject.org/pub/fedora/linux/releases/{{ os_version }}/Cloud/{{ arch }}/images/Fedora-Cloud-Base-{{ flavor }}-{{ os_version }}-{{ build }}.{{ arch }}.qcow2" # noqa: yaml[line-length]
-    checksum_url: "https://download.fedoraproject.org/pub/fedora/linux/releases/{{ os_version }}/Cloud/{{ arch }}/images/Fedora-Cloud-{{ os_version }}-{{ build }}-{{ arch }}-CHECKSUM" # noqa: yaml[line-length]
+    url: "https://download.fedoraproject.org/pub/fedora/linux/releases/{{ os_version }}/Cloud/\
+          {{ arch }}/images/Fedora-Cloud-Base-{{ flavor }}-{{ os_version }}-{{ build }}.{{ arch }}.qcow2"
+    checksum_url: "https://download.fedoraproject.org/pub/fedora/linux/releases/{{ os_version }}/Cloud/\
+          {{ arch }}/images/Fedora-Cloud-{{ os_version }}-{{ build }}-{{ arch }}-CHECKSUM"
     checksum_algorithm: sha256
     arch_naming:
       x86_64: x86_64
@@ -257,13 +259,13 @@ pve_template_presets:
     archive: xz
 
 # --- PCIe/GPU passthrough ----------------------------------------------------
-# Master toggle pve_pcie_passthrough_enabled is in group_vars/pve/vars.yml
+# Master toggle pcie_passthrough_enable is in group_vars/pve/vars.yml
 # (off by default; BIOS prerequisites are checked before any change).
 # [OPTIONAL] "vendor:device" ids to bind via vfio-pci (GPU for docker host, HBA for TrueNAS).
-pve_pci_device_ids: []
+pci_device_ids: []
 # [OPTIONAL] Kernel drivers to blacklist so the host stops claiming the devices.
-pve_vfio_blacklist_drivers: []
-pve_iommu_passthrough_mode: false
-pve_iommu_unsafe_interrupts: false
-pve_pcie_ignore_msrs: false
+vfio_blacklist_drivers: []
+iommu_passthrough_mode: false
+iommu_unsafe_interrupts: false
+ignore_pcie_msrs: false
 pve_pcie_ovmf_enabled: false

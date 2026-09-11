@@ -1,7 +1,7 @@
 ---
 # Build NixOS cloud-init VM templates on the CONTROL NODE (which must have Nix
 # + nixos-generators installed), then import them on the PVE host.
-# Run via `make ans-nixos-templates`. Configure `pve_nixos_templates` in
+# Run via `make ans-nixos-templates`. Configure `nixos_templates` in
 # group_vars/pve/vars.yml (name / vm_id / flake per template).
 # The Nix binary-cache substituter of the build machine is set from the same
 # mirror_provider / mirror_base_url used for the Linux templates.
@@ -62,9 +62,9 @@
     - name: Assert at least one NixOS template is configured
       ansible.builtin.assert:
         that:
-          - pve_nixos_templates | default([]) | length > 0
+          - nixos_templates | default([]) | length > 0
         fail_msg: >-
-          Configure pve_nixos_templates in group_vars/pve/vars.yml
+          Configure nixos_templates in group_vars/pve/vars.yml
           (name / vm_id / flake) before building NixOS templates.
 
     - name: Create the NixOS build directory
@@ -78,7 +78,7 @@
         nixos-generators -f {{ item.format | default('openstack') }}
         -c {{ item.flake }}
         -o {{ pve_nixos_build_dir }}/{{ item.name }}.qcow2
-      loop: "{{ pve_nixos_templates }}"
+      loop: "{{ nixos_templates }}"
       changed_when: true
 
 - name: "NixOS templates: import on the PVE host"
@@ -89,9 +89,9 @@
     - name: Assert the PVE template storage is configured
       ansible.builtin.assert:
         that:
-          - pve_template_defaults.storage | default('') | length > 0
+          - vm_template_defaults.storage | default('') | length > 0
         fail_msg: >-
-          Set pve_template_defaults.storage in group_vars/pve/vars.yml.
+          Set vm_template_defaults.storage in group_vars/pve/vars.yml.
 
     - name: List existing PVE templates
       ansible.builtin.command: qm list
@@ -100,6 +100,6 @@
 
     - name: Import each NixOS image as a PVE template
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/pve/tasks/templates_nixos_item.yml"
-      loop: "{{ pve_nixos_templates }}"
+      loop: "{{ nixos_templates }}"
       loop_control:
         loop_var: tpl

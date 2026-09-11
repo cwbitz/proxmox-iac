@@ -7,15 +7,15 @@
     pve_ensure_secrets_component: nut
     pve_ensure_secrets_vault_file: "{{ pve_vault_file }}"
     pve_ensure_secrets_list:
-      - { var: nut_slave_password, type: hex, length: 24 }
-      - { var: nut_admin_password, type: hex, length: 24 }
+      - { var: nut_slave_pass, type: hex, length: 24 }
+      - { var: nut_admin_pass, type: hex, length: 24 }
 
-- name: Remind distributing nut_slave_password to self-managed slaves
+- name: Remind distributing nut_slave_pass to self-managed slaves
   delegate_to: localhost
   run_once: true
   ansible.builtin.debug:
     msg: >-
-      Distribute nut_slave_password to every self-managed NUT slave (HAOS,
+      Distribute nut_slave_pass to every self-managed NUT slave (HAOS,
       TrueNAS, RPi) so they can authenticate to this master's 'slave' account.
 
 # --- Software ----------------------------------------------------------------
@@ -48,7 +48,7 @@
 - name: Set effective UPS driver
   ansible.builtin.set_fact:
     pve_nut_ups_found: "{{ pve_nut_scan_result.stdout | length > 0 }}"
-    pve_nut_driver: "{{ pve_nut_driver | default(pve_nut_scan_result.stdout, true) }}"
+    nut_driver: "{{ nut_driver | default(pve_nut_scan_result.stdout, true) }}"
 
 - name: Warn and skip UPS configuration (no supported UPS detected)
   ansible.builtin.debug:
@@ -60,7 +60,7 @@
 
 - name: Validate the detected NUT driver binary exists
   ansible.builtin.shell: >-
-    test -e /lib/nut/{{ pve_nut_driver }} || test -e /usr/lib/nut/{{ pve_nut_driver }}
+    test -e /lib/nut/{{ nut_driver }} || test -e /usr/lib/nut/{{ nut_driver }}
   changed_when: false
   failed_when: false
   register: pve_nut_driver_bin
@@ -70,9 +70,9 @@
   ansible.builtin.assert:
     that: pve_nut_driver_bin.rc == 0
     fail_msg: >-
-      Driver '{{ pve_nut_driver }}' was not found in /lib/nut or /usr/lib/nut.
+      Driver '{{ nut_driver }}' was not found in /lib/nut or /usr/lib/nut.
       The driver is bundled with the nut-server package; install it or override
-      pve_nut_driver.
+      nut_driver.
   when: pve_nut_ups_found
 
 # --- UPS configuration (only when a supported UPS is present) ----------------
@@ -83,8 +83,8 @@
     - name: Assert a valid UPS identifier
       ansible.builtin.assert:
         that:
-          - pve_nut_ups_name is match('^[a-zA-Z0-9_-]+$')
-        fail_msg: "pve_nut_ups_name must match ^[a-zA-Z0-9_-]+$."
+          - nut_ups_user is match('^[a-zA-Z0-9_-]+$')
+        fail_msg: "nut_ups_user must match ^[a-zA-Z0-9_-]+$."
 
     - name: Template nut.conf
       ansible.builtin.template:
@@ -144,7 +144,7 @@
       ansible.builtin.meta: flush_handlers
 
     - name: Verify UPS status via upsc
-      ansible.builtin.command: "upsc {{ pve_nut_ups_name }}@127.0.0.1 ups.status"
+      ansible.builtin.command: "upsc {{ nut_ups_user }}@127.0.0.1 ups.status"
       changed_when: false
       register: pve_nut_upsc_status
       retries: 5

@@ -49,7 +49,7 @@ variable "snippet_datastore_id" {
 # --- Cloud-init templates to clone (built by `make ans-templates`) ------------
 
 variable "templates" {
-  description = "[REQUIRED] Template lookup table. Each key is a logical template name (align with pve_templates[].name in group_vars/pve/vars.yml) mapped to per-node entries [{node, vm_id, datastore_id, retries}]. Each VM clones the entry whose node matches its node_name."
+  description = "[REQUIRED] Template lookup table. Each key is a logical template name (align with vm_templates[].name in group_vars/pve/vars.yml) mapped to per-node entries [{node, vm_id, datastore_id, retries}]. Each VM clones the entry whose node matches its node_name."
   type = map(list(object({
     node         = string
     vm_id        = number

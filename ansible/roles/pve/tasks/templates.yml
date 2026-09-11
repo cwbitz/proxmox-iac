@@ -22,16 +22,16 @@
 
 - name: Create cloud-init VM templates
   ansible.builtin.include_tasks: templates_item.yml
-  loop: "{{ pve_templates }}"
+  loop: "{{ vm_templates }}"
   loop_control:
     loop_var: tpl
-  when: pve_templates | length > 0
+  when: vm_templates | length > 0
 
 - name: Report the created VM templates
   ansible.builtin.debug:
     msg: >-
-      Cloud-init templates ready: {{ pve_templates | map(attribute='name') | list }}
-      (vm_ids: {{ pve_templates | map(attribute='vm_id') | list }}).
+      Cloud-init templates ready: {{ vm_templates | map(attribute='name') | list }}
+      (vm_ids: {{ vm_templates | map(attribute='vm_id') | list }}).
       Add matching templates.<name> entries in terraform/terraform.tfvars
       and reference one per VM via vms.<name>.template.
-  when: pve_templates | length > 0
+  when: vm_templates | length > 0

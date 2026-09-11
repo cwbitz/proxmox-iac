@@ -83,7 +83,7 @@ make ans-vault-init  # 一次性: 生成 vault 口令（记得备份）
 
 # 3) PVE day-0（新机自动以 root 连接，否则用 ansible 用户）:
 #    一次性填入 root 凭据：
-make ans-vault-edit                  # 在 group_vars/pve/vault.yml 加 pve_root_password
+make ans-vault-edit                  # 在 group_vars/pve/vault.yml 加 pve_root_pass
 #    可选：group_vars/pve/vars.yml 里的 pve_root_ssh_key_file
 make pve-day0
 #    会创建 terraform@pve API token 并写入
@@ -95,7 +95,7 @@ make vm-fleet
 
 > **PVE 全新首次 bootstrap 自动检测**：localhost 探测 play 先试 `ansible` 自动化用户
 > （先密码后密钥）；若不可达则判定为全新主机，改以 `root` 连接（先密码后可选 root
-> 密钥，来自 `group_vars/pve/vault.yml` 的 `pve_root_password` / `vars.yml` 的
+> 密钥，来自 `group_vars/pve/vault.yml` 的 `pve_root_pass` / `vars.yml` 的
 > `pve_root_ssh_key_file`）。随后创建标准用户——`ansible`（密钥-only、NOPASSWD sudo）、
 > `terraform`（密钥-only、NOPASSWD sudo，供 provider 使用）、以及可选管理员用户
 > （`pve_admin_user`）——并仅在 sshd 有效值不同时加固。

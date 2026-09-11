@@ -5,9 +5,9 @@
 
 {% if pve_template_os == 'freebsd' %}
 run-command rm -f /etc/localtime
-run-command ln -s /usr/share/zoneinfo/{{ pve_template_defaults.timezone }} /etc/localtime
+run-command ln -s /usr/share/zoneinfo/{{ vm_template_defaults.timezone }} /etc/localtime
 {% else %}
-timezone {{ pve_template_defaults.timezone }}
+timezone {{ vm_template_defaults.timezone }}
 {% endif %}
 {% if pve_mirror_active and pve_mirror_root | trim | length > 0 %}
 # --- package mirror rewrite (official + historical hosts, before install) ---
@@ -37,14 +37,14 @@ run-command printf 'FreeBSD: {\n  url: "{{ pve_mirror_root }}{{ pve_mirror_os_pa
 run-command env ASSUME_ALWAYS_YES=yes pkg bootstrap -f
 {% endif %}
 {% endif %}
-install {{ pve_template_base_packages | join(',') }}
+install {{ vm_template_base_packages | join(',') }}
 delete /var/log/*.log
 delete /var/lib/apt/lists/*
 {% if pve_template_os != 'freebsd' %}
 truncate /etc/machine-id
 {% endif %}
-{% if pve_template_defaults.ntp_servers | length > 0 %}
-append-line /etc/systemd/timesyncd.conf:NTP={{ pve_template_defaults.ntp_servers | join(' ') }}
+{% if vm_template_defaults.ntp_servers | length > 0 %}
+append-line /etc/systemd/timesyncd.conf:NTP={{ vm_template_defaults.ntp_servers | join(' ') }}
 run-command systemctl enable --now systemd-timesyncd
 {% endif %}
 {% if pve_template_os in ['debian', 'ubuntu', 'kali'] %}

@@ -53,7 +53,7 @@ pve-day0: ## Path A: PVE host day-0 (base, upgrade, NUT, PBS-local, templates)
 	@echo "!! Connection user is AUTO-SELECTED (localhost probe):"
 	@echo "!!   - 'ansible' user reachable (password/key)  -> connect as ansible (re-run)"
 	@echo "!!   - otherwise (fresh host)                   -> connect as root"
-	@echo "!! Root credentials (filled once): pve_root_password in"
+	@echo "!! Root credentials (filled once): pve_root_pass in"
 	@echo "!!   group_vars/pve/vault.yml (make ans-vault-edit); optional"
 	@echo "!!   pve_root_ssh_key_file in group_vars/pve/vars.yml."
 	@echo ""

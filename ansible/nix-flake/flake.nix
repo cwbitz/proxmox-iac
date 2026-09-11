@@ -1,6 +1,6 @@
 # Minimal NixOS cloud-init VM template image, built with nixos-generators.
 #
-# This flake is the default source for the `pve_nixos_templates` entry
+# This flake is the default source for the `nixos_templates` entry
 # `nixos-generic` (see ansible/inventory/group_vars/pve/vars.yml). The
 # nixos-templates playbook compiles `nixosConfigurations.template` with
 # `nixos-generators -f openstack` on a Nix-enabled control node and imports the

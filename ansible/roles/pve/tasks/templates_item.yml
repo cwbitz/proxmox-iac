@@ -7,7 +7,7 @@
     that:
       - tpl.vm_id is defined and tpl.vm_id | int > 0
     fail_msg: >-
-      pve_templates[].vm_id is REQUIRED for template '{{ tpl.name }}'.
+      vm_templates[].vm_id is REQUIRED for template '{{ tpl.name }}'.
 
 - name: Assert the OS is supported
   ansible.builtin.assert:
@@ -71,7 +71,7 @@
 
     - name: Ensure the template cache directory exists
       ansible.builtin.file:
-        path: "{{ pve_template_cache_dir }}"
+        path: "{{ vm_template_cache_dir }}"
         state: directory
         mode: "0755"
 
@@ -81,27 +81,27 @@
 
     - name: Check whether this base image is already cached (dedup by os/version/flavor)
       ansible.builtin.stat:
-        path: "{{ pve_template_cache_dir }}/{{ pve_template_base_filename }}"
+        path: "{{ vm_template_cache_dir }}/{{ pve_template_base_filename }}"
       register: pve_template_base_stat
 
     - name: Download the base image (once per os/version/flavor)
       ansible.builtin.get_url:
         url: "{{ pve_template_base_url }}"
-        dest: "{{ pve_template_cache_dir }}/{{ pve_template_base_filename }}"
+        dest: "{{ vm_template_cache_dir }}/{{ pve_template_base_filename }}"
         mode: "0644"
       when: not pve_template_base_stat.stat.exists
 
     - name: Fetch the checksum file
       ansible.builtin.get_url:
         url: "{{ pve_template_checksum_url }}"
-        dest: "{{ pve_template_cache_dir }}/{{ pve_template_base_filename }}.sum"
+        dest: "{{ vm_template_cache_dir }}/{{ pve_template_base_filename }}.sum"
         mode: "0644"
       when: pve_template_preset.checksum_algorithm is defined
 
     - name: Validate the base image checksum
       ansible.builtin.shell: >-
         set -o pipefail;
-        cd {{ pve_template_cache_dir }} &&
+        cd {{ vm_template_cache_dir }} &&
         {% if pve_template_preset.checksum_format | default('standard') == 'bsd' %}
         expected=$(grep -F '{{ pve_template_base_filename }}' "{{ pve_template_base_filename }}.sum" | sed -E 's/.*= ([0-9a-fA-F]+).*/\1/') &&
         actual=$({{ pve_template_preset.checksum_algorithm }}sum "{{ pve_template_base_filename }}" | awk '{print $1}') &&
@@ -123,33 +123,33 @@
 
     - name: Extract tar archives (Kali tar.xz)
       ansible.builtin.unarchive:
-        src: "{{ pve_template_cache_dir }}/{{ pve_template_base_filename }}"
-        dest: "{{ pve_template_cache_dir }}"
+        src: "{{ vm_template_cache_dir }}/{{ pve_template_base_filename }}"
+        dest: "{{ vm_template_cache_dir }}"
         remote_src: true
       when: pve_template_preset.archive is defined and pve_template_preset.archive == 'tar.xz'
 
     - name: Decompress xz images (FreeBSD qcow2.xz / raw.xz)
-      ansible.builtin.command: xz -df {{ pve_template_cache_dir }}/{{ pve_template_base_filename }}
+      ansible.builtin.command: xz -df {{ vm_template_cache_dir }}/{{ pve_template_base_filename }}
       changed_when: true
       when: pve_template_preset.archive is defined and pve_template_preset.archive == 'xz'
 
     - name: Resolve the unpacked image path
       ansible.builtin.set_fact:
         pve_template_image: >-
-          {{ (pve_template_cache_dir + '/'
+          {{ (vm_template_cache_dir + '/'
               + (pve_template_base_filename | replace('.tar.xz', '.qcow2') | replace('.qcow2.xz', '.qcow2') | replace('.raw.xz', '.raw')))
              if pve_template_preset.archive is defined
-             else (pve_template_cache_dir + '/' + pve_template_base_filename) }}
+             else (vm_template_cache_dir + '/' + pve_template_base_filename) }}
 
     - name: Check for an existing working copy
       ansible.builtin.stat:
-        path: "{{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2"
+        path: "{{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2"
       register: pve_template_work_stat
 
     - name: Copy the base image to a working copy
       ansible.builtin.copy:
         src: "{{ pve_template_image }}"
-        dest: "{{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2"
+        dest: "{{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2"
         remote_src: true
         mode: "0644"
       when: not pve_template_work_stat.stat.exists
@@ -157,18 +157,18 @@
     - name: Render the virt-customize commands file (common + distro customization)
       ansible.builtin.template:
         src: virt-customize-commands.j2
-        dest: "{{ pve_template_cache_dir }}/{{ tpl.name }}-customize.txt"
+        dest: "{{ vm_template_cache_dir }}/{{ tpl.name }}-customize.txt"
         mode: "0600"
       vars:
         pve_template_os: "{{ tpl.os }}"
         pve_template_extra_commands: >-
           {{ (tpl.customize | default({})).extra_commands | default([])
-             + (pve_template_defaults.extra_commands | default([])) }}
+             + (vm_template_defaults.extra_commands | default([])) }}
 
     - name: Customize the working image with virt-customize
       ansible.builtin.command: >-
-        virt-customize -a {{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2
-        --commands-from-file {{ pve_template_cache_dir }}/{{ tpl.name }}-customize.txt
+        virt-customize -a {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
+        --commands-from-file {{ vm_template_cache_dir }}/{{ tpl.name }}-customize.txt
       register: pve_template_customize
       changed_when: true
       when: not pve_template_work_stat.stat.exists
@@ -176,15 +176,15 @@
     - name: Sparsify and compress the customized image
       ansible.builtin.command: >-
         virt-sparsify --compress
-        {{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2
-        {{ pve_template_cache_dir }}/{{ tpl.name }}-zc.qcow2
+        {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
+        {{ vm_template_cache_dir }}/{{ tpl.name }}-zc.qcow2
       changed_when: true
       when: not pve_template_work_stat.stat.exists
 
     - name: Replace the working image with the compressed one
       ansible.builtin.command: >-
-        mv -f {{ pve_template_cache_dir }}/{{ tpl.name }}-zc.qcow2
-        {{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2
+        mv -f {{ vm_template_cache_dir }}/{{ tpl.name }}-zc.qcow2
+        {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
       changed_when: true
       when: not pve_template_work_stat.stat.exists
 
@@ -192,9 +192,9 @@
       ansible.builtin.command: >-
         qm create {{ tpl.vm_id }}
         --name {{ tpl.name }}
-        --memory {{ pve_template_defaults.memory_mb }}
-        --cores {{ pve_template_defaults.cores }}
-        --net0 virtio,bridge={{ pve_template_defaults.bridge }}
+        --memory {{ vm_template_defaults.memory_mb }}
+        --cores {{ vm_template_defaults.cores }}
+        --net0 virtio,bridge={{ vm_template_defaults.bridge }}
         --scsihw virtio-scsi-single
         --serial0 socket
         --vga serial0
@@ -206,19 +206,19 @@
     - name: Import the customized disk
       ansible.builtin.command: >-
         qm importdisk {{ tpl.vm_id }}
-        {{ pve_template_cache_dir }}/{{ tpl.name }}.qcow2
-        {{ pve_template_defaults.storage }}
+        {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
+        {{ vm_template_defaults.storage }}
         --format qcow2
       changed_when: true
 
     - name: Attach the imported disk and cloud-init drive
       ansible.builtin.command: >-
         qm set {{ tpl.vm_id }}
-        --scsi0 {{ pve_template_defaults.storage }}:vm-{{ tpl.vm_id }}-disk-0,discard=on,iothread=1
+        --scsi0 {{ vm_template_defaults.storage }}:vm-{{ tpl.vm_id }}-disk-0,discard=on,iothread=1
         --boot order=scsi0
-        --ide2 {{ pve_template_defaults.storage }}:cloudinit
+        --ide2 {{ vm_template_defaults.storage }}:cloudinit
         --ipconfig0 ip=dhcp
-        --ciuser {{ pve_template_defaults.ci_user }}
+        --ciuser {{ vm_template_defaults.ci_user }}
       changed_when: true
 
     - name: Convert to a PVE template

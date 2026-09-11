@@ -6,7 +6,7 @@
 # You don't need to pass any connection flag: the first play auto-detects
 # whether to connect as 'root' (fresh host) or as the 'ansible' user
 # (day-0 already done). Just make sure the root credentials are filled once
-# (pve_root_password in group_vars/pve/vault.yml).
+# (pve_root_pass in group_vars/pve/vault.yml).
 - name: "Probe ansible-user connectivity and select the connection user"
   hosts: localhost
   gather_facts: false
@@ -18,7 +18,7 @@
   tasks:
     - name: "Probe ansible user via password (non-interactive)"
       ansible.builtin.shell: >-
-        SSHPASS='{{ hostvars[pve_probe_host].ansible_password | default('') }}'
+        SSHPASS='{{ hostvars[pve_probe_host].ansible_pass | default('') }}'
         sshpass -e ssh {{ pve_probe_ssh_opts }}
         -o PreferredAuthentications=password
         ansible@{{ pve_probe_host_addr }} true
@@ -26,7 +26,7 @@
       failed_when: false
       register: pve_probe_ansible_pass
       no_log: true
-      when: hostvars[pve_probe_host].ansible_password | default('') | string | trim | length > 0
+      when: hostvars[pve_probe_host].ansible_pass | default('') | string | trim | length > 0
       # noqa: command-instead-of-shell (sshpass needs an inline SSHPASS env var)
 
     - name: "Probe ansible user via key (BatchMode)"
@@ -49,11 +49,11 @@
     - name: "Assert root credentials exist on a fresh host"
       ansible.builtin.assert:
         that:
-          - (hostvars[pve_probe_host].pve_root_password | default('') | string | trim | length > 0) or
+          - (hostvars[pve_probe_host].pve_root_pass | default('') | string | trim | length > 0) or
             (hostvars[pve_probe_host].pve_root_ssh_key_file | default('') | string | trim | length > 0)
         fail_msg: >-
           Fresh host detected (the 'ansible' user is not reachable). Configure
-          root credentials first: pve_root_password in group_vars/pve/vault.yml
+          root credentials first: pve_root_pass in group_vars/pve/vault.yml
           (make ans-vault-edit) and/or pve_root_ssh_key_file in
           group_vars/pve/vars.yml, then re-run.
       when: pve_probe_root
@@ -63,9 +63,9 @@
         name: "{{ pve_probe_host }}"
         ansible_user: "{{ 'root' if pve_probe_root else 'ansible' }}"
         ansible_password: >-
-          {{ (hostvars[pve_probe_host].ansible_password | default(''))
+          {{ (hostvars[pve_probe_host].ansible_pass | default(''))
              if pve_probe_pass_ok
-             else (hostvars[pve_probe_host].pve_root_password | default(''))
+             else (hostvars[pve_probe_host].pve_root_pass | default(''))
                   if pve_probe_root
                   else omit }}
         ansible_ssh_private_key_file: >-

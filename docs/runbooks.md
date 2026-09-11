@@ -25,7 +25,7 @@ make ans-vault-init
 #    The playbook auto-detects a fresh host (localhost probe) and connects as
 #    root (password first, then optional key). After hardening, root PASSWORD
 #    login stops working — subsequent runs use the 'ansible' user.
-make ans-vault-edit                  # add pve_root_password to group_vars/pve/vault.yml
+make ans-vault-edit                  # add pve_root_pass to group_vars/pve/vault.yml
 #    optional: pve_root_ssh_key_file in group_vars/pve/vars.yml
 make pve-day0
 
@@ -48,12 +48,12 @@ The PVE host keeps its user-facing variables in TWO files:
 
 - `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
   operator maintains: non-sensitive settings inline (`pve_admin_groups`, UIDs,
-  `pve_sshd_harden_enable`) plus `{{ vault_* }}` references for the sensitive
-  ones (`pve_admin_user`, `ansible_ssh_pubkey_file`,
-  `admin_ssh_pubkey_file`, `terraform_ssh_pubkey_file`).
+  `sshd_harden_enable`) plus `{{ vault_* }}` references for the sensitive
+  ones (`pve_admin_user`, `pve_ansible_ssh_pubkey_file`,
+  `pve_admin_ssh_pubkey_file`, `pve_terraform_ssh_pubkey_file`).
 - `ansible/inventory/host_vars/<host>/vault.yml` — encrypted per-host
   vault (gitignored, NOT committed) holding the `vault_*` values
-  (operator-set) and auto-generated `pve_admin_pass` / `ansible_password`.
+  (operator-set) and auto-generated `pve_admin_pass` / `ansible_pass`.
   Copy `host_vars/example/vault.yml.example` to create it.
 
 **Only the PVE host needs a `host_vars/<host>/main.yml`.** Terraform-managed
@@ -105,7 +105,7 @@ make pve-day0    # ans-pve: base/users, guarded upgrade, NUT, PBS-local
 ```
 - Connection user is auto-selected by a localhost probe: 'ansible' user if
   reachable (password then key), else root on a fresh host
-  (`pve_root_password` in the vault / optional `pve_root_ssh_key_file` in
+  (`pve_root_pass` in the vault / optional `pve_root_ssh_key_file` in
   vars.yml). `-e ansible_user=root ...` remains an override.
 - Prints the `terraform@pve` API token secret once and persists it to
   `terraform/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
@@ -153,14 +153,14 @@ boundary).
 ## Cloud-Init VM Templates (pve role templates slice)
 
 `make ans-templates` builds cloud-init templates from official images. Configure
-`pve_templates` in `ansible/inventory/group_vars/pve/vars.yml`:
+`vm_templates` in `ansible/inventory/group_vars/pve/vars.yml`:
 
 ```yaml
-pve_template_defaults:
+vm_template_defaults:
   storage: local-lvm
   bridge: vmbr0
   ci_user: admin
-pve_templates:
+vm_templates:
   - name: debian-13-generic   # base image debian/trixie/generic (downloaded once)
     os: debian
     os_version: trixie
@@ -174,11 +174,11 @@ pve_templates:
         - "run-command systemctl enable --now docker"
 ```
 
-- Base packages for every image are set in `pve_template_base_packages`
+- Base packages for every image are set in `vm_template_base_packages`
   (group_vars/pve/vars.yml); `extra_commands` entries are raw virt-customize
   command lines (no leading `--`) appended to each template build.
 - Base images are deduplicated per `(os, os_version, flavor)` in
-  `pve_template_cache_dir`; each template runs its own `virt-customize` pass
+  `vm_template_cache_dir`; each template runs its own `virt-customize` pass
   (timezone / NTP / mirror / qemu-guest-agent / packages / cleanup /
   machine-id; Debian-family also disables os-prober + update-grub + deb-src).
 - `flavor` defaults to `generic` where a distro ships multiple flavors
@@ -195,7 +195,7 @@ friendly, so it uses a **separate** builder: `make ans-nixos-templates`
 node** (must have Nix + `nixos-generators`; WSL Ubuntu / native Debian, NOT
 macOS), then imports it on the PVE host.
 
-- Configure `pve_nixos_templates` in `group_vars/pve/vars.yml`
+- Configure `nixos_templates` in `group_vars/pve/vars.yml`
   (`name` / `vm_id` / `flake`, e.g. `"/path/to/flake#nixosConfigurations.x"`).
   The repo ships a minimal template flake at `ansible/nix-flake`
   (`nixosConfigurations.template`, nixpkgs pinned to `nixos-unstable`), so the
@@ -217,7 +217,7 @@ Terraform never builds templates — it clones templates built by `make
 ans-templates`. Template references live in `terraform/terraform.tfvars`:
 
 - `templates` map: each key is a **logical template** short name (matches
-  `pve_templates[].name`) mapped to the **per-node entries** that exist on each
+  `vm_templates[].name`) mapped to the **per-node entries** that exist on each
   PVE node: `[{ node, vm_id, datastore_id, retries }, ...]`. Two nodes can each
   carry their own copy of the same logical template.
 - Each VM declares `vms.<name>.template` = one of those logical names
@@ -295,7 +295,7 @@ Behavior:
 ## PCIe/GPU passthrough
 
 The pve role has an opt-in **passthrough** slice (`--tags passthrough`,
-`pve_pcie_passthrough_enabled` in `group_vars/pve/vars.yml`). BIOS
+`pcie_passthrough_enable` in `group_vars/pve/vars.yml`). BIOS
 prerequisites are detected BEFORE any change:
 
 - CPU virtualization (`vmx`/`svm` in `/proc/cpuinfo`)
@@ -305,9 +305,9 @@ prerequisites are detected BEFORE any change:
 If any prerequisite is missing the slice **prints a warning and skips** the
 entire setup (no kernel cmdline / VFIO changes) — enable VT-d/AMD-Vi and
 VT-x/AMD-V in the BIOS and reboot first. When prerequisites pass it appends
-`<intel|amd>_iommu=on` (+`iommu=pt` with `pve_iommu_passthrough_mode`) to the
-GRUB cmdline, loads `vfio_pci`, pins `pve_pci_device_ids` and blacklists
-`pve_vfio_blacklist_drivers`. A reboot is required for vfio to take effect.
+`<intel|amd>_iommu=on` (+`iommu=pt` with `iommu_passthrough_mode`) to the
+GRUB cmdline, loads `vfio_pci`, pins `pci_device_ids` and blacklists
+`vfio_blacklist_drivers`. A reboot is required for vfio to take effect.
 
 Targets for this homelab: the **TrueNAS SCALE VM gets an HBA passthrough**
 (TrueNAS manages all ZFS — the PVE host runs NO ZFS/ZED by default; the only
@@ -324,7 +324,7 @@ Role: `ansible/roles/pve` (nut slice; `--tags nut` for a solo run).
   (e.g. APC Back-UPS via `usbhid-ups`).
 - **Hardware pre-detection**: `nut-scanner` probes the USB bus; if no supported
   UPS is found the UPS configuration is skipped (no failure).
-- **Passwords**: `nut_admin_password` and `nut_slave_password` are
+- **Passwords**: `nut_admin_pass` and `nut_slave_pass` are
   auto-generated (unless present) into the encrypted project vault
   (`group_vars/pve/vault.yml`) and **printed at the end of the run**.
 - **Slaves are SELF-MANAGED** — this repo does NOT run a `nut_slave` role.
@@ -338,7 +338,7 @@ Role: `ansible/roles/pve` (nut slice; `--tags nut` for a solo run).
 
   Connection recipe for all slaves:
   `ups@<pve-ip>` on TCP `3493`, account **`slave`**, password =
-  `nut_slave_password` (printed at run end / readable from the vault).
+  `nut_slave_pass` (printed at run end / readable from the vault).
 
 ## PBS (backup) — local on the PVE host
 
@@ -364,7 +364,7 @@ backing model:
   `pbs_datastore_path` instead.
 - The dedicated **`backup@pbs`** user (`pve_pbs_user`) gets a `DatastoreBackup`
   ACL (`pve_pbs_role`) on the datastore; its password is auto-generated into
-  `group_vars/pve/vault.yml` (`pbs_backup_password`) and printed at run end.
+  `group_vars/pve/vault.yml` (`pbs_backup_pass`) and printed at run end.
 
 After the PBS side is ready:
 

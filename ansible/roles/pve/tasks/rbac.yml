@@ -11,7 +11,6 @@
 - name: Create the terraform@pve PVE user (bootstrap)
   ansible.builtin.command: >-
     pveum user add {{ pve_terraform_token_user }}
-    --password {{ pve_terraform_token_pass | default(omit) }}
   changed_when: true
   no_log: true
   when: pve_terraform_token_user not in (pve_rbac_users.stdout | from_json | map(attribute='userid') | list)

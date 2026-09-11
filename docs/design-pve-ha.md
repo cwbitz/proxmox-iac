@@ -57,7 +57,7 @@ These are independent axes and are deliberately phased (below).
   clones the entry whose `node` matches. `proxmox_nodes`
   (`node_name -> SSH host`) drives the template precheck per node
   (`terraform/main.tf`).
-- **Templates per node**: `pve_templates[]`/`templates` entries carry one
+- **Templates per node**: `vm_templates[]`/`templates` entries carry one
   template copy per node, built by `make ans-templates` on that node.
 - **Reserved slice wiring**: `pve/tasks/main.yml` documents the `cluster` /
   `ceph` / `ha` / `watchdog` tags and the add-one-import extension pattern.
@@ -90,7 +90,7 @@ no live migration, no self-heal.
 - Copy `host_vars/example/` -> `host_vars/pve-node-2/` (`main.yml` + encrypted
   `vault.yml`), assign its UIDs/keys/IP.
 - Build templates on it (`make ans-templates` runs across the `pve` group;
-  each host builds its own `pve_templates[]` copies) — or target it with
+  each host builds its own `vm_templates[]` copies) — or target it with
   `--limit`.
 - Place VMs on either node via `node_name` + per-node `templates` entries in
   `terraform/terraform.tfvars`; keep the precheck hosts in `proxmox_nodes`.

@@ -1,11 +1,11 @@
 ---
-# PCIe/GPU passthrough preparation (opt-in via pve_pcie_passthrough_enabled).
+# PCIe/GPU passthrough preparation (opt-in via pcie_passthrough_enable).
 # If the BIOS prerequisites (CPU virt + IOMMU) are missing it warns and skips,
 # changing nothing. Device->VM assignment is done at the VM layer
 # (Terraform/PVE), not here.
 
 - name: Configure PCIe/GPU passthrough
-  when: pve_pcie_passthrough_enabled
+  when: pcie_passthrough_enable
   block:
     # --- BIOS prerequisite detection (gate) ---------------------------------
     - name: Check CPU virtualization extensions (vmx/svm)
@@ -56,7 +56,7 @@
         regexp: ^GRUB_CMDLINE_LINUX_DEFAULT=
         line: >-
           GRUB_CMDLINE_LINUX_DEFAULT="{{ pve_pcie_iommu_flavour.stdout }}_iommu=on
-          {{ 'iommu=pt' if pve_iommu_passthrough_mode else '' }}"
+          {{ 'iommu=pt' if iommu_passthrough_mode else '' }}"
       when: pve_pcie_prereqs_ok
 
     - name: Regenerate GRUB configuration
@@ -73,12 +73,12 @@
     - name: Configure VFIO device ids
       ansible.builtin.lineinfile:
         path: /etc/modprobe.d/vfio-pci.conf
-        line: "options vfio-pci ids={{ pve_pci_device_ids | join(',') }}"
+        line: "options vfio-pci ids={{ pci_device_ids | join(',') }}"
         create: true
         mode: "0644"
       when:
         - pve_pcie_prereqs_ok
-        - pve_pci_device_ids | length > 0
+        - pci_device_ids | length > 0
 
     - name: Allow unsafe interrupt remapping (required on some boards)
       ansible.builtin.lineinfile:
@@ -88,7 +88,7 @@
         mode: "0644"
       when:
         - pve_pcie_prereqs_ok
-        - pve_iommu_unsafe_interrupts
+        - iommu_unsafe_interrupts
 
     - name: Ignore MSR writes for Windows guests
       ansible.builtin.lineinfile:
@@ -98,19 +98,19 @@
         mode: "0644"
       when:
         - pve_pcie_prereqs_ok
-        - pve_pcie_ignore_msrs
+        - ignore_pcie_msrs
 
     - name: Blacklist drivers that must not claim passed-through devices
       ansible.builtin.copy:
         content: |
-          {% for d in pve_vfio_blacklist_drivers %}
+          {% for d in vfio_blacklist_drivers %}
           blacklist {{ d }}
           {% endfor %}
         dest: /etc/modprobe.d/vfio-blacklist.conf
         mode: "0644"
       when:
         - pve_pcie_prereqs_ok
-        - pve_vfio_blacklist_drivers | length > 0
+        - vfio_blacklist_drivers | length > 0
 
     - name: Note that a reboot is required for passthrough to take effect
       ansible.builtin.debug:

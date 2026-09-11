@@ -1,5 +1,5 @@
 ---
-- name: Ensure per-host user secrets (pve_admin_pass / ansible_password)
+- name: Ensure per-host user secrets (pve_admin_pass / ansible_pass)
   ansible.builtin.include_tasks: ensure_secrets.yml
   vars:
     pve_ensure_secrets_component: users
@@ -10,16 +10,16 @@
       - var: pve_admin_pass
         type: hex
         length: 24
-      - var: ansible_password
+      - var: ansible_pass
         type: hex
         length: 24
 
 - name: Assert the ansible public key file is configured
   ansible.builtin.assert:
     that:
-      - ansible_ssh_pubkey_file | default('') | string | length > 0
+      - pve_ansible_ssh_pubkey_file | default('') | string | length > 0
     fail_msg: >-
-      Set ansible_ssh_pubkey_file to the path of the 'ansible' user's public key
+      Set pve_ansible_ssh_pubkey_file to the path of the 'ansible' user's public key
       on the control node.
 
 - name: Create the ansible automation user
@@ -29,13 +29,13 @@
     shell: /bin/bash
     create_home: true
     home: /home/ansible
-    password: "{{ ansible_password | password_hash('sha512', 65534 | random(seed=inventory_hostname + ansible_password) | string) }}"
+    password: "{{ ansible_pass | password_hash('sha512', 65534 | random(seed=inventory_hostname + ansible_pass) | string) }}"
   no_log: true
 
 - name: Install the ansible user's public key
   ansible.posix.authorized_key:
     user: ansible
-    key: "{{ lookup('file', ansible_ssh_pubkey_file) }}"
+    key: "{{ lookup('file', pve_ansible_ssh_pubkey_file) }}"
     state: present
 
 - name: Grant the ansible user passwordless sudo
@@ -47,10 +47,10 @@
 
 # --- terraform SSH user (provider node access, key-only + NOPASSWD sudo) ----
 # The bpg provider connects as this user (file uploads / disk imports).
-# Created only when terraform_ssh_pubkey_file is set.
+# Created only when pve_terraform_ssh_pubkey_file is set.
 
 - name: Provision the terraform SSH user
-  when: terraform_ssh_pubkey_file | default('') | string | length > 0
+  when: pve_terraform_ssh_pubkey_file | default('') | string | length > 0
   block:
     - name: Create the terraform user
       ansible.builtin.user:
@@ -64,7 +64,7 @@
     - name: Install the terraform user's public key
       ansible.posix.authorized_key:
         user: terraform
-        key: "{{ lookup('file', terraform_ssh_pubkey_file) }}"
+        key: "{{ lookup('file', pve_terraform_ssh_pubkey_file) }}"
         state: present
 
     - name: Grant the terraform user passwordless sudo
@@ -90,9 +90,9 @@
     - name: Assert the admin public key file is configured
       ansible.builtin.assert:
         that:
-          - admin_ssh_pubkey_file | default('') | string | length > 0
+          - pve_admin_ssh_pubkey_file | default('') | string | length > 0
         fail_msg: >-
-          Set admin_ssh_pubkey_file to the path of the admin user's public key on
+          Set pve_admin_ssh_pubkey_file to the path of the admin user's public key on
           the control node.
 
     - name: Create the admin user
@@ -110,7 +110,7 @@
     - name: Install the admin user's public key
       ansible.posix.authorized_key:
         user: "{{ pve_admin_user }}"
-        key: "{{ lookup('file', admin_ssh_pubkey_file) }}"
+        key: "{{ lookup('file', pve_admin_ssh_pubkey_file) }}"
         state: present
 
     - name: Grant the admin user password sudo

@@ -8,13 +8,13 @@
 # edit/encrypt with:
 #   make ans-vault-edit FILE=ansible/inventory/host_vars/<host>/vault.yml
 # (vault.yml is gitignored; only the *.example templates are committed.)
-# pve_admin_pass / ansible_password are auto-generated there by the role.
+# pve_admin_pass / ansible_pass are auto-generated there by the role.
 # Non-sensitive settings stay inline below.
 
 # --- Standard users ----------------------------------------------------------
 # 'ansible' automation user: always created (key-only, NOPASSWD sudo).
 # 'terraform' SSH user (key-only, NOPASSWD sudo): created only when
-#   terraform_ssh_pubkey_file is set (bpg provider node access).
+#   pve_terraform_ssh_pubkey_file is set (bpg provider node access).
 # 'admin' user: for your personal daily maintenance (password sudo);
 #   leave vault_pve_admin_user empty to skip it.
 pve_admin_user: "{{ vault_pve_admin_user }}"
@@ -26,18 +26,18 @@ pve_admin_groups: "sudo"
 # pve_terraform_uid: 1002
 # Public key FILES on the control node (private keys stay with you); values in
 # the vault:
-#   vault_admin_ssh_pubkey_file     = your key (admin user)    [REQUIRED if pve_admin_user is set]
-#   vault_ansible_ssh_pubkey_file   = automation key           [REQUIRED]
-#   vault_terraform_ssh_pubkey_file = provider key (terraform) [OPTIONAL]
-admin_ssh_pubkey_file: "{{ vault_admin_ssh_pubkey_file }}"
-ansible_ssh_pubkey_file: "{{ vault_ansible_ssh_pubkey_file }}"
-terraform_ssh_pubkey_file: "{{ vault_terraform_ssh_pubkey_file }}"
+#   vault_pve_admin_ssh_pubkey_file     = your key (admin user)    [REQUIRED if pve_admin_user is set]
+#   vault_pve_ansible_ssh_pubkey_file   = automation key           [REQUIRED]
+#   vault_pve_terraform_ssh_pubkey_file = provider key (terraform) [OPTIONAL]
+pve_admin_ssh_pubkey_file: "{{ vault_pve_admin_ssh_pubkey_file }}"
+pve_ansible_ssh_pubkey_file: "{{ vault_pve_ansible_ssh_pubkey_file }}"
+pve_terraform_ssh_pubkey_file: "{{ vault_pve_terraform_ssh_pubkey_file }}"
 
 # --- sshd hardening ----------------------------------------------------------
 # [OPTIONAL] true  = disable password login + root password login (only applied
 #                     when the effective value differs).
 #            false = skip hardening entirely.
-pve_sshd_harden_enable: true
+sshd_harden_enable: true
 
 # --- Time & locale ----------------------------------------------------------
 # Global defaults (timezone / mirror_* / ntp_servers) live in

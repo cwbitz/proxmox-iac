@@ -31,23 +31,23 @@ ntp_servers:
 # vault_* keys and referenced from main.yml as {{ vault_* }}.
 
 # --- First-run root credentials (auto probe) -----------------------------------
-# [REQUIRED] for the first run on a fresh host: pve_root_password must be filled
+# [REQUIRED] for the first run on a fresh host: pve_root_pass must be filled
 # in the encrypted group_vars/pve/vault.yml (`make ans-vault-edit`). After sshd
 # hardening root PASSWORD login stops working (one-shot); a root KEY still works.
 pve_root_ssh_key_file: "" # [OPTIONAL] root private key path, e.g. "/home/ubuntu/.ssh/id_ed25519_root"
 
 # --- Base toggles (all on by default; usually leave as-is) --------------------
-pve_enterprise_repo_remove: true  # [OPTIONAL]
-pve_no_subscription_repo: true  # [OPTIONAL]
-pve_remove_subscription_nag: true  # [OPTIONAL]
-pve_install_monitoring: true  # [OPTIONAL]
+enterprise_repo_remove: true  # [OPTIONAL]
+no_subscription_repo: true  # [OPTIONAL]
+subscription_nag_remove: true  # [OPTIONAL]
+install_monitoring: true  # [OPTIONAL]
 
 # --- NUT UPS master (only if you have a UPS) -----------------------------------
 # PVE is the only UPS master; slaves (HAOS/TrueNAS/RPi) self-connect on TCP 3493
 # using the 'slave' account.
-pve_nut_ups_name: ups  # [OPTIONAL]
-pve_nut_driver: "" # [OPTIONAL] empty => auto-detected (e.g. usbhid-ups)
-pve_nut_battery_charge_low: 30  # [OPTIONAL]
+nut_ups_user: ups  # [OPTIONAL]
+nut_driver: "" # [OPTIONAL] empty => auto-detected (e.g. usbhid-ups)
+nut_battery_charge_low: 30  # [OPTIONAL]
 
 # --- PBS backup (only if you want backups) --------------------------------------
 # PBS is installed/enabled ONLY when pbs_datastore_device_uuid is set. Prefer a
@@ -57,14 +57,14 @@ pbs_datastore_path: /mnt/pbs_datastore  # [OPTIONAL]
 pbs_datastore_fs: ext4  # [OPTIONAL] ext4/xfs (block-device fs, mounted by UUID) or zfs (pre-mounted dataset path)
 
 # --- Cloud-init VM templates (configure BEFORE creating VMs, then `make ans-templates`) -
-# [REQUIRED] if you create VMs: fill pve_templates below. vm_id is REQUIRED.
+# [REQUIRED] if you create VMs: fill vm_templates below. vm_id is REQUIRED.
 # The base image is downloaded once per (os, os_version, flavor) into
-# pve_template_cache_dir. Users/passwords/keys/hardening are injected by
+# vm_template_cache_dir. Users/passwords/keys/hardening are injected by
 # Terraform at VM creation, NOT here.
-pve_template_cache_dir: /var/lib/vz/template/iso/cloud-init  # [OPTIONAL]
+vm_template_cache_dir: /var/lib/vz/template/iso/cloud-init  # [OPTIONAL]
 
 # Base packages baked into EVERY template image (apt-installed during build).
-pve_template_base_packages:
+vm_template_base_packages:
   - wget
   - curl
   - sudo
@@ -74,7 +74,7 @@ pve_template_base_packages:
   - ca-certificates
   - qemu-guest-agent
 
-pve_template_defaults:  # [OPTIONAL]
+vm_template_defaults:  # [OPTIONAL]
   storage: local-lvm
   bridge: vmbr0
   cores: 1
@@ -89,9 +89,9 @@ pve_template_defaults:  # [OPTIONAL]
   #     - "mkdir /opt/scripts"
   #     - "write /etc/motd:managed-by-iac"
   extra_commands: []
-pve_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tfvars `templates` keys
+vm_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tfvars `templates` keys
 # Example:
-# pve_templates:
+# vm_templates:
 #   - name: debian-13-generic
 #     os: debian
 #     os_version: trixie
@@ -112,16 +112,16 @@ pve_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tf
 # injection works). The repo ships a minimal template flake at
 # ansible/nix-flake (nixosConfigurations.template, nixpkgs = nixos-unstable);
 # point `flake` at it or at your own, e.g. "<path>#nixosConfigurations.<name>".
-pve_nixos_templates: []
+nixos_templates: []
 
 # --- PCIe/GPU passthrough (off by default) --------------------------------------
 # If the BIOS prerequisites (VT-x/AMD-V + IOMMU) are missing it warns and skips,
 # changing nothing. Device->VM assignment happens at the VM layer (Terraform/PVE);
 # this only prepares the host.
-# pve_pcie_passthrough_enabled: false  # [OPTIONAL]
-# pve_pcie_passthrough_enabled: true # [OPTIONAL]
-# pve_pci_device_ids: ["10de:xxxx"] # [OPTIONAL] GPU (docker host) + HBA (TrueNAS)
-# pve_vfio_blacklist_drivers: ["nouveau", "nvidia", "radeon"] # [OPTIONAL]
-# pve_iommu_passthrough_mode: true # [OPTIONAL]
-# pve_iommu_unsafe_interrupts: false # [OPTIONAL]
-# pve_pcie_ignore_msrs: false # [OPTIONAL]
+# pcie_passthrough_enable: false  # [OPTIONAL]
+# pcie_passthrough_enable: true # [OPTIONAL]
+# pci_device_ids: ["10de:xxxx"] # [OPTIONAL] GPU (docker host) + HBA (TrueNAS)
+# vfio_blacklist_drivers: ["nouveau", "nvidia", "radeon"] # [OPTIONAL]
+# iommu_passthrough_mode: true # [OPTIONAL]
+# iommu_unsafe_interrupts: false # [OPTIONAL]
+# ignore_pcie_msrs: false # [OPTIONAL]

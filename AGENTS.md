@@ -71,13 +71,13 @@ whenever a new converged convention is decided.
   `pve_terraform_uid`=1002; overridable per host) so ownership stays stable across
   rebuilds/hosts and the human user never collides with the automation users.
   User-facing
-  per-host values (`pve_admin_user`, `ansible_ssh_pubkey_file`,
-  `admin_ssh_pubkey_file`, `terraform_ssh_pubkey_file`, `pve_sshd_harden_enable`)
+  per-host values (`pve_admin_user`, `pve_ansible_ssh_pubkey_file`,
+  `pve_admin_ssh_pubkey_file`, `pve_terraform_ssh_pubkey_file`, `sshd_harden_enable`)
   are consolidated in `inventory/host_vars/<host>/main.yml` (operator-maintained;
   see the example). The SENSITIVE ones (`pve_admin_user` and the three key
   paths) are held in the encrypted per-host `vault.yml` as `vault_*`
   keys and referenced from `main.yml` via `{{ vault_* }}`; non-sensitive
-  settings (`pve_admin_groups`, UIDs, `pve_sshd_harden_enable`) stay inline.
+  settings (`pve_admin_groups`, UIDs, `sshd_harden_enable`) stay inline.
   Role defaults must NOT hardcode user paths/values. VMs are configured
   identically via Terraform `common_admin_*` shared defaults + per-VM overrides
   in the `vms` map — no `host_vars/<vm>/main.yml`.
@@ -86,16 +86,16 @@ whenever a new converged convention is decided.
   per-host `host_vars/<host>/vault.yml`); generates missing secrets
   with openssl on the control node, never rotates existing values, and prints
   generated secrets at run end. Vault keys are `pve_admin_pass` /
-  `ansible_password` (per-host, auto-generated), `vault_pve_admin_user` /
-  `vault_ansible_ssh_pubkey_file` / `vault_admin_ssh_pubkey_file` /
-  `vault_terraform_ssh_pubkey_file` (per-host, operator-set),
-  `pbs_backup_password` / `nut_slave_password` / `nut_admin_password`
+  `ansible_pass` (per-host, auto-generated), `vault_pve_admin_user` /
+  `vault_pve_ansible_ssh_pubkey_file` / `vault_pve_admin_ssh_pubkey_file` /
+  `vault_pve_terraform_ssh_pubkey_file` (per-host, operator-set),
+  `pbs_backup_pass` / `nut_slave_pass` / `nut_admin_pass`
   (pve vault).
 - **First-run root connection (auto probe)**: `pve.yml` starts with a localhost
   probe that tries the `ansible` automation user — password (per-host vault,
   non-interactive via `sshpass`) first, then key (SSH agent, `BatchMode`). If
   reachable, day-0 was done and the run connects as `ansible`; otherwise the
-  host is fresh and the run connects as `root`, trying `pve_root_password`
+  host is fresh and the run connects as `root`, trying `pve_root_pass`
   (encrypted `group_vars/pve/vault.yml`) first then the optional
   `pve_root_ssh_key_file` (`group_vars/pve/vars.yml`) via
   `PreferredAuthentications=password,publickey`. The chosen connection vars are
@@ -116,7 +116,7 @@ whenever a new converged convention is decided.
   `terraform/terraform.tfvars` (keep your own IPAM; the `ip_cidr` values in this
   file are the code-side source of truth). Each VM MUST set `template` = a key of the
   `templates` map in the same tfvars (no default — Terraform errors if a VM
-  omits it); `templates` keys align with `pve_templates[].name` built by
+  omits it); `templates` keys align with `vm_templates[].name` built by
   `make ans-templates`. `templates` maps each logical name to **per-node
   entries** `[{ node, vm_id, datastore_id, retries }, ...]`; the entry whose
   `node` equals the VM's `node_name` is cloned, so the same logical template
@@ -185,7 +185,7 @@ whenever a new converged convention is decided.
   `pve` role's **nut** slice (netserver). NUT slaves are **self-managed** on
   their own devices (HAOS integration, TrueNAS UI/API, manual RPi config) and
   connect to the master over TCP 3493 with the low-privilege `slave` account
-  defined in `upsd.users`. The shared `nut_slave_password` is auto-generated,
+  defined in `upsd.users`. The shared `nut_slave_pass` is auto-generated,
   stored in the encrypted vault, and printed at the end of the run so operators
   can distribute it to slaves.
 - **Secrets**: all `vault*.yml` files are **gitignored** (NOT committed) —
@@ -194,7 +194,7 @@ whenever a new converged convention is decided.
   stays OUTSIDE the repo at `~/.config/projects/proxmox-iac/vault_pass`.
   Auto-generated secrets (e.g. NUT passwords) are written by the role on the
   controller, accumulated in a `pve_generated_secrets` fact, and printed in a
-  unified summary at the end of the run. `pbs_backup_password` stays
+  unified summary at the end of the run. `pbs_backup_pass` stays
   Ansible-generated (vault) — Terraform's backup jobs reference storage IDs
   only, so **no shared secret layer is extracted**; if a future PBS storage
   migration to Terraform needs the password, extract a shared secret
@@ -232,13 +232,13 @@ whenever a new converged convention is decided.
   - The dedicated **`backup@pbs`** user (`pve_pbs_user`, `DatastoreBackup`
     ACL = `pve_pbs_role` on the datastore) is created by the pve role; its
     password is auto-generated into `group_vars/pve/vault.yml`
-    (`pbs_backup_password`) and printed at run end.
+    (`pbs_backup_pass`) and printed at run end.
   - **PVE-side storage registration is Ansible** (pve role pbs slice): the
     local PBS datastore is registered AUTOMATICALLY as PVE storage id
     `pve_pbs_local_storage_id` (`pbs-local`), fingerprint read from the local
     PBS cert — no operator config needed. Only local PBS is supported (no
     remote repos). Credentials: `pve_pbs_user` (`backup@pbs`) + vault
-    `pbs_backup_password`; no tfvars mirroring.
+    `pbs_backup_pass`; no tfvars mirroring.
   - **Per-VM backup jobs are created by TERRAFORM** (`proxmox_backup_job`):
     each VM declares `backup = { storage, schedule?, keep_daily?,
     keep_weekly?, keep_monthly? }` in the `vms` map of `terraform.tfvars`.
@@ -255,9 +255,9 @@ whenever a new converged convention is decided.
   `nixos-unstable`) — and imported on the PVE host; it is NOT part of the
   virt-customize pipeline
   (no official prebuilt cloud-init image, declarative rootfs). Each
-  `pve_templates[]` entry requires an explicit `vm_id` (no auto-increment);
+  `vm_templates[]` entry requires an explicit `vm_id` (no auto-increment);
   base images are downloaded ONCE per `(os, os_version, flavor)` into
-  `pve_template_cache_dir` (dedup), then each template runs its own
+  `vm_template_cache_dir` (dedup), then each template runs its own
   `virt-customize` pass (timezone / NTP / mirror / qemu-guest-agent /
   packages / cleanup / `--truncate /etc/machine-id`; Debian-family also
   disables os-prober + runs `update-grub` + disables `deb-src` + freezes
@@ -309,7 +309,7 @@ whenever a new converged convention is decided.
   OS-level work (datastore device mount/fstab, systemd services) and the
   PVE-side storage registration in Ansible. **The vault→Terraform password
   flow must be solved FIRST** (extract a shared secret generation layer) before
-  any Terraform-side PBS resource that needs `pbs_backup_password`. Adopt only
+  any Terraform-side PBS resource that needs `pbs_backup_pass`. Adopt only
   after the NetBox two-pass Terraform flow works.
 - **ZFS-backed PBS datastore (supported via `pbs_datastore_fs: zfs`)**: the
   datastore path must be an operator-created, **pre-mounted ZFS dataset** (no
@@ -324,7 +324,7 @@ whenever a new converged convention is decided.
   - **Phase 0 — multi-node WITHOUT cluster** (usable today): add a second PVE
     host to `ansible/inventory/hosts.yml` + a `host_vars/<host>/` pair; gives
     capacity + per-VM placement. Already supported end-to-end: per-host role
-    runs, `pve_templates[]`/`terraform.tfvars` `templates` per-node entries,
+    runs, `vm_templates[]`/`terraform.tfvars` `templates` per-node entries,
     VM `node_name`, `proxmox_nodes` SSH hosts. No live migration, no self-heal.
   - **Phase 1 — `cluster` slice** (corosync): ordered orchestration play
     `pve-cluster.yml` (probe leader, `pvecm create` on leader, `pvecm add` on
