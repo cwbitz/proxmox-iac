@@ -18,12 +18,12 @@
 # 'admin' user: for your personal daily maintenance (password sudo);
 #   leave vault_pve_admin_user empty to skip it.
 pve_admin_user: "{{ vault_pve_admin_user }}"
-# [OPTIONAL] Fixed UIDs (defaults: admin=1000, ansible=1001, terraform=1002).
-# Override only if this host needs a specific uid.
 pve_admin_groups: "sudo"
-# pve_admin_uid: 1000
-# pve_ansible_uid: 1001
-# pve_terraform_uid: 1002
+# [OPTIONAL] Fixed UIDs (defaults: admin=1000, ansible=1001, terraform=1002);
+# kept explicit per host so ownership stays stable across rebuilds.
+pve_admin_uid: 1000
+pve_ansible_uid: 1001
+pve_terraform_uid: 1002
 # Public key FILES on the control node (private keys stay with you); values in
 # the vault:
 #   vault_pve_admin_ssh_pubkey_file     = your key (admin user)    [REQUIRED if pve_admin_user is set]
@@ -37,8 +37,64 @@ pve_terraform_ssh_pubkey_file: "{{ vault_pve_terraform_ssh_pubkey_file }}"
 # [OPTIONAL] true  = disable password login + root password login (only applied
 #                     when the effective value differs).
 #            false = skip hardening entirely.
-sshd_harden_enable: true
+sshd_hardening_enabled: true
 
-# --- Time & locale ----------------------------------------------------------
-# Global defaults (timezone / mirror_* / ntp_servers) live in
-# group_vars/pve/vars.yml; override any of them here per host if needed.
+# --- VM storage --------------------------------------------------------------
+# [REQUIRED] PVE storage that holds this node's VM disks AND the VM templates
+# built on it (e.g. local-lvm, local-zfs, a Ceph pool). There is NO default:
+# leaving it empty fails the run. It is emitted to Terraform as
+# nodes.<node>.storage_id and becomes the default disk storage for this node's
+# VMs (per-VM override: vms.<name>.disk_storage_id in terraform.tfvars).
+vm_storage_id: local-lvm
+
+# --- PBS backup (only if you want backups) ------------------------------------
+# PBS is installed/enabled ONLY when pbs_datastore_device_uuid is set. Prefer a
+# dedicated disk or external PSSD over the system disk. Host-specific: the disk
+# UUID/BDF differ per node, so keep these in host_vars, not group_vars.
+# DESENSITIZED: replace the placeholder with this host's real `blkid` UUID;
+# leave it empty to skip PBS.
+pbs_datastore_device_uuid: "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX" # [OPTIONAL] empty => PBS skipped
+pbs_datastore_path: /mnt/pbs_datastore # [OPTIONAL]
+pbs_datastore_fs: ext4 # [OPTIONAL] ext4/xfs (block-device fs, mounted by UUID) or zfs (pre-mounted dataset path)
+
+# --- PCIe/GPU passthrough (off by default) ------------------------------------
+# If the BIOS prerequisites (VT-x/AMD-V + IOMMU) are missing it warns and skips,
+# changing nothing. Host-specific: BDFs and the owning driver differ per node.
+# Device->VM assignment happens at the VM layer (Terraform/PVE); this only
+# prepares the host.
+pcie_passthrough_enabled: true # [OPTIONAL]
+# Passthrough devices. Each entry is:
+#   - bound to vfio-pci on the host (derived from `vendor_device`), and
+#   - registered as a PVE resource mapping named `name`, then consumed by a VM
+#     via Terraform `hostpci = [{ device = "hostpciN", mapping = "<name>" }]`.
+# `pci_address` is this node's BDF; `node`/`subsystem_id`/`iommu_group`/`comment`
+# are optional. Query the values with:
+#   lspci -nn | grep -Ei 'vga|3d|audio|sata|raid|nvme|ethernet'  # ids + BDF
+#   lspci -vnn -s 0000:01:00.0 | grep -i subsystem               # subsystem id
+#   lspci -nnk -s 0000:01:00.0                                   # host driver in use
+pcie_passthrough_devices:
+  - name: gpu                 # PVE mapping name referenced by hostpci.mapping
+    vendor_device: "<vendor:device>"  # DESENSITIZED: from `lspci -nn`
+    pci_address: "<BDF>"              # DESENSITIZED: this host's function BDF
+  - name: gpu-audio
+    vendor_device: "<vendor:device>"
+    pci_address: "<BDF>"
+  - name: hba
+    vendor_device: "<vendor:device>"
+    pci_address: "<BDF>"
+# Kernel drivers to blacklist so the host stops claiming the passed-through
+# devices. List only the driver that currently owns each such device on THIS
+# host (`lspci -nnk -s <addr>` -> "Kernel driver in use"), typically:
+#   NVIDIA GPU: nouveau (open) | nvidia (proprietary)
+#   AMD GPU:    amdgpu (newer) | radeon (older)
+#   Intel GPU:  i915
+#   SAS/RAID HBA: mpt3sas (LSI/Broadcom) | megaraid_sas
+#   GPU HDMI audio: snd_hda_intel (add it if the audio function stays claimed)
+vfio_blacklist_drivers: ["nouveau", "nvidia", "radeon"] # [OPTIONAL]
+iommu_passthrough_enabled: true # [OPTIONAL]
+iommu_unsafe_interrupts_enabled: false # [OPTIONAL]
+ignore_pcie_msrs: false # [OPTIONAL]
+
+# --- Global defaults ---------------------------------------------------------
+# timezone / mirror_* / ntp_servers / pve_api_* live in group_vars/pve/vars.yml;
+# override any of them here per host if needed.

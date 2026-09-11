@@ -63,6 +63,24 @@ whenever a new converged convention is decided.
   shared defaults (Terraform)**. The two are separate tool domains and never
   cross: Ansible reads `inventory/`, Terraform reads
   `terraform/terraform.tfvars`.
+- **Role `defaults/` vs operator knobs (placement convention)**: `roles/pve/defaults/main.yml`
+  holds ONLY (a) **static presets** / deployment-independent lookup tables
+  (`pve_mirror_presets`, `pve_mirror_os_path`, `pve_repo_profiles`,
+  `pve_template_presets`) and (b) **role-internal constants / derived values**
+  (`pve_vault_file`, `pve_terraform_auto_tfvars_file`, fixed UIDs, RBAC/NUT/PBS
+  internals, `pve_pbs_supported_fs`, assertion constants). **Operator knobs** are
+  split by scope: group-wide settings (timezone / mirror / NTP / repo / UPS /
+  template toggles) live in `group_vars/pve/vars.yml` (template
+  `vars.yml.example`); **host-specific** settings (PBS datastore disk, PCIe/GPU
+  passthrough devices + blacklist, per-host user settings) live in
+  `host_vars/<host>/main.yml` (template under `host_vars/example/`); the role
+  MUST NOT restate their default values in `defaults/`. Every task that reads such
+  a knob supplies its own safe fallback inline (`pcie_passthrough_enabled |
+  default(false)`, `vfio_blacklist_drivers | default([])`, `sshd_hardening_enabled |
+  default(true)`) or resolves it once via a task-level `set_fact` with a default
+  (e.g. `pve_pbs_datastore_fs`), so the role still runs when the knob is absent.
+  Required inputs instead fail loudly via `assert`. Rationale: one authoritative
+  source for operator settings, no duplicated default values.
 - **Standard users (Ansible side, PVE host)**: the `ansible` automation user
   (always, key-only, NOPASSWD sudo), the `terraform` SSH user (key-only,
   NOPASSWD sudo, for the bpg provider node access — NEVER root), and an
@@ -72,12 +90,12 @@ whenever a new converged convention is decided.
   rebuilds/hosts and the human user never collides with the automation users.
   User-facing
   per-host values (`pve_admin_user`, `pve_ansible_ssh_pubkey_file`,
-  `pve_admin_ssh_pubkey_file`, `pve_terraform_ssh_pubkey_file`, `sshd_harden_enable`)
+  `pve_admin_ssh_pubkey_file`, `pve_terraform_ssh_pubkey_file`, `sshd_hardening_enabled`)
   are consolidated in `inventory/host_vars/<host>/main.yml` (operator-maintained;
   see the example). The SENSITIVE ones (`pve_admin_user` and the three key
   paths) are held in the encrypted per-host `vault.yml` as `vault_*`
   keys and referenced from `main.yml` via `{{ vault_* }}`; non-sensitive
-  settings (`pve_admin_groups`, UIDs, `sshd_harden_enable`) stay inline.
+  settings (`pve_admin_groups`, UIDs, `sshd_hardening_enabled`) stay inline.
   Role defaults must NOT hardcode user paths/values. VMs are configured
   identically via Terraform `common_admin_*` shared defaults + per-VM overrides
   in the `vms` map — no `host_vars/<vm>/main.yml`.
@@ -114,24 +132,53 @@ whenever a new converged convention is decided.
   working after hardening (one-shot); a root KEY survives it.
 - **Terraform-managed VMs**: add an entry to the `vms` map in
   `terraform/terraform.tfvars` (keep your own IPAM; the `ip_cidr` values in this
-  file are the code-side source of truth). Each VM MUST set `template` = a key of the
-  `templates` map in the same tfvars (no default — Terraform errors if a VM
-  omits it); `templates` keys align with `vm_templates[].name` built by
-  `make ans-templates`. `templates` maps each logical name to **per-node
-  entries** `[{ node, vm_id, datastore_id, retries }, ...]`; the entry whose
-  `node` equals the VM's `node_name` is cloned, so the same logical template
-  can be used across nodes (each node carries its own copy built by
-  `make ans-templates` on that node). Each VM may override its cloud-init admin
+  file are the code-side source of truth — omit `ip_cidr`/`gateway` for DHCP).
+  Each VM MUST set `template` (a key of the node's generated
+  `nodes.<node_name>.templates`) and `node_name` (the PVE node it runs on) — no
+  defaults. The per-node topology is NOT hand-written at the Terraform layer:
+  the pve role's **base slice** generates the gitignored
+  `terraform/inventory.auto.tfvars` (auto-loaded by Terraform) from the PVE
+  inventory (`ansible_host`, per-host `vm_storage_id`, `vm_templates` /
+  `nixos_templates`), so Ansible stays the single source and the operator never
+  restates it. On the Ansible side the VM-disk storage is the per-host
+  `vm_storage_id` (`host_vars/<host>/main.yml`, REQUIRED, no default);
+  `vm_template_defaults.storage` references it. `nodes.<node>.templates` maps
+  each logical name to `{ vm_id, storage_id, retries }`; template `vm_id` must
+  be **globally unique** (asserted by Ansible and by Terraform validation, even
+  before the hosts form a cluster), so each node carries its own copy built by
+  `make ans-templates` on that node. VM disk storage resolves as
+  `vms.<name>.disk_storage_id` > `nodes.<node_name>.storage_id` (both empty =
+  error). Each VM may override its cloud-init admin
   user (`admin_user` / `admin_pass` / `admin_groups` / `ssh_pubkey_file` /
-  `sshd_harden_enable`), falling back to `common_admin_user` /
+  `sshd_hardening_enabled`), falling back to `common_admin_user` /
   `common_admin_pass` / `common_admin_groups` / `common_ssh_pubkey_file` /
-  `common_sshd_harden_enable`. Per-VM backup jobs are declared with
+  `common_sshd_hardening_enabled`. Per-VM backup jobs are declared with
   `backup = { storage, schedule?, keep_* }` and created by Terraform
   (`proxmox_backup_job`). Terraform NEVER builds templates; before cloning it
   runs `terraform_data.template_precheck` — an SSH check (via the `terraform`
-  user, host from `proxmox_nodes` or `proxmox_host`) that each referenced node's
+  user, host from `nodes.<node>.host`) that each referenced node's
   template `vm_id` exists, failing with
   `run 'make ans-templates' first` if not.
+- **One state, module-per-node (S1)**: `terraform/` keeps a single root and a
+  single state. The pve role generates `terraform/nodes.auto.tf` (gitignored)
+  with, per PVE host, either a provider alias bound to that node's
+  `node_endpoint` (standalone mode) or the default provider (cluster mode,
+  single `cluster_endpoint`), plus one `module "pve-node"` per node. All
+  VM/snippet/backup resources live in `terraform/modules/pve-node`; cluster-wide
+  RBAC objects (users/ACLs/bootstrap token) are managed by exactly one module
+  (`manage_rbac`), while standalone nodes each manage their own. Adding a host
+  to `hosts.yml` + `host_vars/<host>/` is enough — the generated topology and
+  tfvars refresh on the next `make pve-day0` / `make ans-pve` (no HCL edits).
+- **Provider endpoints (bridge)**: the operator does NOT set endpoints in
+  tfvars. The pve role builds them from the inventory: standalone mode emits
+  `node_endpoint = { <node> = "<scheme>://<ansible_host>:<port>/" }` (one per
+  host); cluster mode emits a single `cluster_endpoint` (`pve_api_scheme` /
+  `pve_api_port` pick the port/scheme). A domain is NOT required — TLS
+  verification can be skipped (`pve_insecure`) for the self-signed PVE cert. The
+  SSH precheck host comes from `nodes.<node>.host` (`ansible_host`). Prefix note:
+  connection variables use `pve_*`, NOT `proxmox_*`, because the Proxmox product
+  line also includes PBS/PMG; `*_storage_id` = the PVE storage holding VM disks,
+  while the PBS backup repository keeps the term `datastore`.
 - **Cloud-init VM user-data (Terraform, snippet-based)**: users/groups/
   password/ssh-key/sshd-hardening are injected at VM creation via a rendered
   `#cloud-config` snippet (`terraform/user-data.yaml.tpl`,
@@ -140,7 +187,7 @@ whenever a new converged convention is decided.
   overrides the PVE-injected local-hostname). `ip_config`/`dns` stay inline on
   the VM resource. `common_admin_pass` is REQUIRED (password sudo); sshd
   hardening is applied only when a public key is present AND
-  `sshd_harden_enable`/`common_sshd_harden_enable` is true. This is the ONLY
+  `sshd_hardening_enabled`/`common_sshd_hardening_enabled` is true. This is the ONLY
   place VM users/hardening are configured — never in the cloud-init template
   build (Part B).
 - **Automation paths** are named end-to-end flows, one Make target each
@@ -160,7 +207,7 @@ whenever a new converged convention is decided.
 - **PVE online upgrade (pve role upgrade slice)**: guarded dist-upgrade
   (fresh-install guard) + kernel-change reboot; once the newest kernel is
   booted it also purges Proxmox kernels older than the running one
-  (`pve_upgrade_remove_old_kernels`).
+  (`remove_old_kernels`).
 - **PVE host networking (pve role base slice)**: every `vmbr*` bridge is
   made VLAN-aware (re-rendered idempotently). Applying is intentionally left
   to the operator — `ifreload -a` from the console or at reboot — NEVER
@@ -168,12 +215,20 @@ whenever a new converged convention is decided.
 - **PCIe/GPU passthrough (pve role passthrough slice, opt-in)**: BIOS
   prerequisites (vmx/svm CPU virt + `/sys/kernel/iommu_groups` + dmesg
   DMAR/AMD-Vi) are detected BEFORE any change; if missing it **warns and
-  skips** the whole setup (no kernel cmdline / VFIO changes). Targets:
-  **TrueNAS SCALE VM (HBA passthrough) manages all ZFS** — the PVE host does
+  skips** the whole setup (no kernel cmdline / VFIO changes). The operator
+  declares devices in `pcie_passthrough_devices`
+  (`host_vars/<host>/main.yml`); the slice derives
+  the host vfio binding from each `vendor_device` AND registers a **PVE resource
+  mapping** per device (named after it) via `pvesh` — all host/PCI work stays in
+  this one slice. Terraform references the mapping **name**
+  (`hostpci = [{ device = "hostpciN", mapping = "<name>" }]`), so no raw PCI BDF
+  is written at the VM layer (`hostpci.id` needs root creds — incompatible with
+  the `api_token` provider). Targets:
+  **TrueNAS SCALE VM (HBA mapping) manages all ZFS** — the PVE host does
   NOT run ZFS/ZED by default, and no ZFS module is added (the only opt-in
   PVE-host ZFS usage is a ZFS-backed PBS datastore, `pbs_datastore_fs: zfs`);
-  the **docker-host VM gets the GPU**. Device->VM assignment happens at the VM
-  layer (Terraform/PVE), not in this slice.
+  the **docker-host VM gets the GPU** (separate `gpu` + `gpu-audio` mappings,
+  since one PVE mapping resolves to a single device).
 - **Deferred PVE features (extension interface reserved, NOT implemented)**:
   cluster / multi-node / corosync / Ceph / HA groups / watchdog (IPMI/NMI).
   `pve/tasks/main.yml` documents the reserved tags and the add-one-import wiring
@@ -325,7 +380,7 @@ whenever a new converged convention is decided.
     host to `ansible/inventory/hosts.yml` + a `host_vars/<host>/` pair; gives
     capacity + per-VM placement. Already supported end-to-end: per-host role
     runs, `vm_templates[]`/`terraform.tfvars` `templates` per-node entries,
-    VM `node_name`, `proxmox_nodes` SSH hosts. No live migration, no self-heal.
+    VM `node_name`, `nodes.<node>.host` SSH prechecks. No live migration, no self-heal.
   - **Phase 1 — `cluster` slice** (corosync): ordered orchestration play
     `pve-cluster.yml` (probe leader, `pvecm create` on leader, `pvecm add` on
     the rest, idempotent via `pvecm status`), gated default-off

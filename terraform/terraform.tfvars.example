@@ -3,39 +3,27 @@
 # Copy to terraform.tfvars (gitignored) and fill in real values.
 # [REQUIRED] = must set; [OPTIONAL] = has a working default.
 #
-# Addresses below use the RFC 5737 documentation range (192.0.2.0/24) — they
-# are placeholders. Keep your own IPAM; the ip_cidr values in this file are
-# the code-side source of truth for Terraform.
+# Addresses below use the RFC 5737 documentation range (192.0.2.0/24) —
+# placeholders. Keep your own IPAM.
 #
-# Credentials may be provided here OR via env (empty -> env fallback):
+# Auto-generated bridge files (do NOT set their keys here):
+#   terraform/ansible.auto.tfvars    -> pve_api_token          (make pve-day0)
+#   terraform/inventory.auto.tfvars  -> cluster_endpoint / node_endpoint / nodes
+#                                       (pve role, from the PVE inventory)
+#   terraform/nodes.auto.tf          -> provider aliases + one module per node
+#                                       (pve role)
+#
+# Credentials may also come from env (empty -> env fallback):
 #   PROXMOX_VE_ENDPOINT / PROXMOX_VE_API_TOKEN
-# The bootstrap API token is auto-written by `make pve-day0` to the gitignored
-# terraform/ansible.auto.tfvars (auto-loaded, higher precedence) — you do NOT
-# set proxmox_api_token here.
 # ============================================================
 
-proxmox_endpoint     = "https://pve-node-1.lan:8006/"   # [REQUIRED]
-proxmox_insecure     = true                               # [OPTIONAL]
-proxmox_ssh_username = "terraform"                        # [OPTIONAL] dedicated provider SSH user (never root)
-proxmox_host         = "pve-node-1.lan"                  # [REQUIRED] SSH host for the template precheck
-# [OPTIONAL] Multi-node only: node_name -> SSH host for the precheck.
-# proxmox_nodes = { pve-node-1 = "pve-node-1.lan", pve-node-2 = "pve-node-2.lan" }
-snippet_datastore_id = "local"                            # [OPTIONAL] datastore with 'Snippets' content
-
-# [REQUIRED] Template lookup table. Keys align with vm_templates[].name in
-# group_vars/pve/vars.yml (built by `make ans-templates`). Each entry is a
-# per-node copy; each VM clones the entry whose node matches its node_name.
-# For extra nodes, append another entry with the same vm_id on that node.
-templates = {
-  debian-13-generic = [
-    {
-      node         = "pve-node-1"
-      datastore_id = "local-lvm"
-      vm_id        = 91000
-      retries      = 3
-    },
-  ]
-}
+# PVE-specific connection settings. Endpoints are NOT set here: the pve role
+# emits `cluster_endpoint` (cluster mode) or `node_endpoint` (standalone) from
+# the inventory. NOTE: we use the `pve_*` prefix, not `proxmox_*`, because the
+# Proxmox product line also includes PBS and PMG.
+pve_insecure     = true        # [OPTIONAL] skip TLS verification (self-signed PVE cert)
+pve_ssh_username = "terraform" # [OPTIONAL] dedicated provider SSH user (never root)
+snippet_storage_id = "local"   # [OPTIONAL] PVE storage with 'Snippets' content
 
 # --- Shared VM admin user (all VMs; override per VM in the vms map) ----------
 # Should match pve_admin_user / pve_admin_groups / pve_admin_ssh_pubkey_file on PVE.
@@ -43,7 +31,7 @@ common_admin_user          = "admin"                       # [REQUIRED]
 common_admin_pass          = "CHANGE_ME_STRONG_PASSWORD"   # [REQUIRED] (password sudo)
 common_admin_groups        = ["sudo"]                      # [OPTIONAL]
 common_ssh_pubkey_file     = "/home/ubuntu/.ssh/id_ed25519.pub"  # [OPTIONAL] empty = no SSH key on VMs
-common_sshd_harden_enable  = false                         # [OPTIONAL] harden only when a pubkey is set
+common_sshd_hardening_enabled  = false                         # [OPTIONAL] harden only when a pubkey is set
 
 # [OPTIONAL] DNS injected via Cloud-Init.
 dns = {
@@ -51,42 +39,46 @@ dns = {
   servers = ["192.0.2.1"]
 }
 
-# [REQUIRED] VM fleet. Keep your own IPAM; the ip_cidr values below are the
-# code-side source of truth.
-#   template = key into the `templates` map above (REQUIRED, no default).
-# Per-VM admin overrides (all OPTIONAL): admin_user / admin_pass /
-# admin_groups / ssh_pubkey_file / sshd_harden_enable.
-# Per-VM backup job (OPTIONAL): backup = { storage, schedule?, keep_* }.
+# [REQUIRED] VM fleet. ip_cidr/gateway are the static-IPAM source of truth;
+# omit them for DHCP. node_name is REQUIRED (the PVE node that runs the VM) and
+# must be a key of the generated `nodes` map. `template` is REQUIRED (a key of
+# nodes.<node_name>.templates). Disk storage resolution:
+#   vms.<name>.disk_storage_id  >  nodes.<node_name>.storage_id  (both empty = error)
+# Per-VM overrides (OPTIONAL): admin_user / admin_pass / admin_groups /
+# ssh_pubkey_file / sshd_hardening_enabled / bios / hostpci / disk_storage_id.
+# Per-VM backup (OPTIONAL): backup = { storage, schedule?, keep_* } (storage is
+# a PVE storage id such as "pbs-local" — distinct from the PBS datastore).
 vms = {
   nas-01 = {
-    vm_id             = 201
-    node_name         = "pve-node-1"
-    template          = "debian-13-generic"
-    ip_cidr           = "192.0.2.21/24"
-    gateway           = "192.0.2.1"
-    cores             = 2            # [OPTIONAL]
-    memory_mb         = 2048         # [OPTIONAL]
-    disk_datastore_id = "local-lvm"
-    disk_size_gb      = 20           # [OPTIONAL]
-    tags              = ["infra"]    # [OPTIONAL]
-    startup_order     = 10           # [OPTIONAL]
-    backup = {                       # [OPTIONAL]
-      storage = "pbs-local"
-    }
+    vm_id        = 201
+    node_name    = "pve-node-1"
+    template     = "debian-13-generic"
+    cores        = 2
+    memory_mb    = 2048
+    disk_size_gb = 20
+    tags         = ["infra"]
+    startup_order = 10
+    ip_cidr      = "192.0.2.21/24"   # omit ip_cidr + gateway for DHCP
+    gateway      = "192.0.2.1"
+    backup = { storage = "pbs-local" }
   }
 
   docker-01 = {
-    vm_id             = 301
-    node_name         = "pve-node-1"
-    template          = "debian-13-generic"
-    ip_cidr           = "192.0.2.31/24"
-    gateway           = "192.0.2.1"
-    cores             = 4
-    memory_mb         = 8192
-    disk_datastore_id = "local-lvm"
-    disk_size_gb      = 64
-    tags              = ["docker"]
-    admin_groups      = ["sudo", "docker"]
+    vm_id        = 301
+    node_name    = "pve-node-1"
+    template     = "debian-13-generic"
+    cores        = 4
+    memory_mb    = 8192
+    disk_size_gb = 64
+    tags         = ["docker"]
+    admin_groups = ["sudo", "docker"]
+    # PCI(e) passthrough via PVE resource mappings named in
+    # host_vars/<host>/main.yml `pcie_passthrough_devices` (created by the pve
+    # role). One object per hostpciN; use `mapping` (a name), not a raw `id`.
+    # hostpci = [
+    #   { device = "hostpci0", mapping = "gpu", pcie = true },
+    #   { device = "hostpci1", mapping = "gpu-audio", pcie = true },
+    # ]
   }
 }
 

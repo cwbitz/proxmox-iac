@@ -1,5 +1,5 @@
 output "vm_summary" {
-  description = "Fleet summary for humans (VMID / node / IP / tags)"
+  description = "Fleet summary for this node (VMID / node / IP / tags)."
   value = {
     for name, vm in proxmox_virtual_environment_vm.this : name => {
       vm_id  = vm.vm_id
@@ -12,7 +12,7 @@ output "vm_summary" {
 }
 
 output "backup_jobs" {
-  description = "Per-VM backup jobs managed by Terraform"
+  description = "Per-VM backup jobs managed on this node."
   value = {
     for name, job in proxmox_backup_job.this : name => {
       id       = job.id

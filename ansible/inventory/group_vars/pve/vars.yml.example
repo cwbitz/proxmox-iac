@@ -1,8 +1,10 @@
 ---
-# Example PVE host configuration (operator entry point). Copy to `vars.yml` in
-# this same directory and fill in real values; vars.yml is gitignored
-# (local-only), only this *.example template is committed.
-# The things you usually touch: mirror, UPS, PBS disk, VM templates, passthrough.
+# Example group-wide PVE host configuration (operator entry point). Copy to
+# `vars.yml` in this same directory and fill in real values; vars.yml is
+# gitignored (local-only), only this *.example template is committed.
+# Shared by every PVE host in the `pve` group. The things you usually touch:
+# mirror, NTP, UPS, templates. Host-specific settings (PBS disk, PCIe
+# passthrough, users) live in host_vars/<host>/main.yml.
 #
 # Sensitive values do NOT belong here: per-host usernames / SSH key paths live
 # in the encrypted host_vars/<host>/vault.yml (see host_vars/example/), and the
@@ -37,10 +39,18 @@ ntp_servers:
 pve_root_ssh_key_file: "" # [OPTIONAL] root private key path, e.g. "/home/ubuntu/.ssh/id_ed25519_root"
 
 # --- Base toggles (all on by default; usually leave as-is) --------------------
-enterprise_repo_remove: true  # [OPTIONAL]
-no_subscription_repo: true  # [OPTIONAL]
-subscription_nag_remove: true  # [OPTIONAL]
-install_monitoring: true  # [OPTIONAL]
+remove_enterprise_repo: true  # [OPTIONAL]
+no_subscription_repo_enabled: true  # [OPTIONAL]
+remove_subscription_nag: true  # [OPTIONAL]
+install_node_exporter: true  # [OPTIONAL]
+
+# --- PVE API / clustering (Terraform bridge) ----------------------------------
+# Used by the pve role to build the Terraform endpoints. Standalone mode emits
+# one `node_endpoint` per host; cluster mode (Phase 1+) emits `cluster_endpoint`.
+pve_api_scheme: https  # [OPTIONAL]
+pve_api_port: 8006  # [OPTIONAL]
+pve_cluster_enabled: false  # [OPTIONAL] true => single cluster_endpoint (pvecm)
+# pve_cluster_leader: pve-node-1  # [OPTIONAL] defaults to the first host
 
 # --- NUT UPS master (only if you have a UPS) -----------------------------------
 # PVE is the only UPS master; slaves (HAOS/TrueNAS/RPi) self-connect on TCP 3493
@@ -49,12 +59,10 @@ nut_ups_user: ups  # [OPTIONAL]
 nut_driver: "" # [OPTIONAL] empty => auto-detected (e.g. usbhid-ups)
 nut_battery_charge_low: 30  # [OPTIONAL]
 
-# --- PBS backup (only if you want backups) --------------------------------------
-# PBS is installed/enabled ONLY when pbs_datastore_device_uuid is set. Prefer a
-# dedicated disk or external PSSD over the system disk.
-pbs_datastore_device_uuid: "" # [OPTIONAL] e.g. "8090fbf5-..."; empty => PBS skipped
-pbs_datastore_path: /mnt/pbs_datastore  # [OPTIONAL]
-pbs_datastore_fs: ext4  # [OPTIONAL] ext4/xfs (block-device fs, mounted by UUID) or zfs (pre-mounted dataset path)
+# --- PBS backup (per host) ------------------------------------------------------
+# The disk is host-specific: pbs_datastore_device_uuid / pbs_datastore_path /
+# pbs_datastore_fs live in ansible/inventory/host_vars/<host>/main.yml (see the
+# example template), NOT in this file.
 
 # --- Cloud-init VM templates (configure BEFORE creating VMs, then `make ans-templates`) -
 # [REQUIRED] if you create VMs: fill vm_templates below. vm_id is REQUIRED.
@@ -74,8 +82,12 @@ vm_template_base_packages:
   - ca-certificates
   - qemu-guest-agent
 
+# The VM-disk storage is HOST-SPECIFIC and REQUIRED: set `vm_storage_id` in
+# ansible/inventory/host_vars/<host>/main.yml (no default). `storage` here just
+# points at it so every template build lands on the node's storage.
+
 vm_template_defaults:  # [OPTIONAL]
-  storage: local-lvm
+  storage: "{{ vm_storage_id }}"
   bridge: vmbr0
   cores: 1
   memory_mb: 1024
@@ -114,14 +126,9 @@ vm_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tfv
 # point `flake` at it or at your own, e.g. "<path>#nixosConfigurations.<name>".
 nixos_templates: []
 
-# --- PCIe/GPU passthrough (off by default) --------------------------------------
-# If the BIOS prerequisites (VT-x/AMD-V + IOMMU) are missing it warns and skips,
-# changing nothing. Device->VM assignment happens at the VM layer (Terraform/PVE);
-# this only prepares the host.
-# pcie_passthrough_enable: false  # [OPTIONAL]
-# pcie_passthrough_enable: true # [OPTIONAL]
-# pci_device_ids: ["10de:xxxx"] # [OPTIONAL] GPU (docker host) + HBA (TrueNAS)
-# vfio_blacklist_drivers: ["nouveau", "nvidia", "radeon"] # [OPTIONAL]
-# iommu_passthrough_mode: true # [OPTIONAL]
-# iommu_unsafe_interrupts: false # [OPTIONAL]
-# ignore_pcie_msrs: false # [OPTIONAL]
+# --- PCIe/GPU passthrough (per host) --------------------------------------------
+# Devices (BDF/vendor ids) and the driver blacklist are host-specific:
+# pcie_passthrough_enabled / pcie_passthrough_devices / vfio_blacklist_drivers /
+# iommu_passthrough_enabled / iommu_unsafe_interrupts_enabled / ignore_pcie_msrs live in
+# ansible/inventory/host_vars/<host>/main.yml (see the example template), NOT in
+# this file.

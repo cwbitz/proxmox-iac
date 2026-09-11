@@ -51,14 +51,15 @@ These are independent axes and are deliberately phased (below).
   per-host; per-host values are already factored into
   `host_vars/<host>/main.yml` + the per-host encrypted `vault.yml`
   (`ansible`/`terraform`/`admin` users, fixed UIDs, sshd hardening toggle).
-- **Terraform per-node placement**: `terraform/terraform.tfvars` `templates`
-  maps each logical template to per-node entries `[{ node, vm_id,
-  datastore_id, retries }, ...]`; each VM picks its node via `node_name` and
-  clones the entry whose `node` matches. `proxmox_nodes`
-  (`node_name -> SSH host`) drives the template precheck per node
-  (`terraform/main.tf`).
-- **Templates per node**: `vm_templates[]`/`templates` entries carry one
-  template copy per node, built by `make ans-templates` on that node.
+- **Terraform per-node placement**: the pve role generates `nodes` (per-node
+  `host` / `storage_id` / `templates = { name = { vm_id, storage_id, retries } }`)
+  into `terraform/inventory.auto.tfvars`; each VM picks its node via the
+  REQUIRED `node_name` and clones the matching entry. The generated
+  `terraform/nodes.auto.tf` wires one module per node (provider alias in
+  standalone mode, shared default provider in cluster mode). `nodes.<node>.host`
+  drives the template precheck per node (`terraform/modules/pve-node`).
+- **Templates per node**: `vm_templates[]` copies carry a **globally unique**
+  `vm_id` per node, built by `make ans-templates` on that node.
 - **Reserved slice wiring**: `pve/tasks/main.yml` documents the `cluster` /
   `ceph` / `ha` / `watchdog` tags and the add-one-import extension pattern.
 
@@ -92,8 +93,9 @@ no live migration, no self-heal.
 - Build templates on it (`make ans-templates` runs across the `pve` group;
   each host builds its own `vm_templates[]` copies) — or target it with
   `--limit`.
-- Place VMs on either node via `node_name` + per-node `templates` entries in
-  `terraform/terraform.tfvars`; keep the precheck hosts in `proxmox_nodes`.
+- Place VMs on either node via the REQUIRED `node_name` in
+  `terraform/terraform.tfvars`; the per-node `templates` / SSH precheck hosts are
+  generated automatically by the pve role (`nodes`, `nodes.auto.tf`).
 - Run `make ans-pve` / `make deploy-all` as usual; the auto-connect probe picks
   the right user per host.
 
@@ -188,8 +190,9 @@ documented fallback only.
   `vm-fleet`; keep the runbook ordering.
 - **Terraform is cluster-wide post-join**: one API token (created by the
   `rbac` slice on the leader) covers all nodes; VM `node_name` still controls
-  placement; `proxmox_nodes` only feeds the SSH precheck and may shrink once
-  one API endpoint serves all nodes.
+  placement; standalone `node_endpoint` aliases collapse to a single
+  `cluster_endpoint` and the generated `nodes.auto.tf` switches to the shared
+  default provider (one `manage_rbac` module).
 - **Reserved slices stay inert**: nothing in §4 is implemented by this doc.
 
 ## 7. Risks / rollback

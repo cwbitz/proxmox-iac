@@ -97,35 +97,24 @@ pve_node_exporter_args: >-
 pve_upgrade_dist_upgrade: true
 pve_upgrade_autoremove: true
 pve_upgrade_reboot_on_kernel: true
-pve_upgrade_require_fresh_install: true
+require_fresh_install: true
 pve_upgrade_reboot_timeout: 600
 pve_upgrade_show_pveversion: true
 # [OPTIONAL] Remove Proxmox kernels older than the running one (after reboot).
-pve_upgrade_remove_old_kernels: true
+remove_old_kernels: true
 
 # --- Standard users ----------------------------------------------------------
 # 'ansible' user is always created (key-only, NOPASSWD sudo). 'admin' is created
 # only when pve_admin_user is set (password sudo). 'terraform' is created only
 # when pve_terraform_ssh_pubkey_file is set (provider SSH).
-# These are set per host in inventory/host_vars/<host>/main.yml (see example):
-#   pve_admin_user             [OPTIONAL] empty = skip admin user
-#   pve_ansible_ssh_pubkey_file [REQUIRED]  automation user key
-#   pve_admin_ssh_pubkey_file    [REQUIRED]  if pve_admin_user is set
-#   pve_terraform_ssh_pubkey_file [OPTIONAL] enables the terraform user
-pve_admin_user: ""
-pve_admin_groups: "sudo"
+# The user knobs (pve_admin_user / pve_admin_groups / pve_*_ssh_pubkey_file /
+# sshd_hardening_enabled) are operator settings in host_vars/<host>/main.yml; the
+# tasks default them (empty => user skipped, hardening on), so no defaults are
+# declared here.
 # [OPTIONAL] Fixed UIDs (defaults: admin=1000, ansible=1001, terraform=1002).
 pve_admin_uid: 1000
 pve_ansible_uid: 1001
 pve_terraform_uid: 1002
-# Public key FILES on the control node (private keys stay with the operator).
-pve_ansible_ssh_pubkey_file: ""
-pve_admin_ssh_pubkey_file: ""
-pve_terraform_ssh_pubkey_file: ""
-
-# --- sshd hardening ----------------------------------------------------------
-# [OPTIONAL] true = disable password/root-password login; false = skip.
-sshd_harden_enable: true
 
 # --- PVE RBAC (base slice) ----------------------------------------------------
 # Internal: RBAC grants for standard PAM users are managed by TERRAFORM; the
@@ -137,17 +126,24 @@ pve_terraform_token_user: terraform@pve
 # Internal: path of the generated tfvars that Terraform auto-loads
 # (terraform/ansible.auto.tfvars, gitignored) with the bootstrap token.
 pve_terraform_auto_tfvars_file: "{{ playbook_dir }}/../../terraform/ansible.auto.tfvars"
+# Internal: generated, gitignored bridge with values Ansible owns (PVE node
+# name, default datastore, template lookup table) so Terraform does not restate
+# them. Auto-loaded by Terraform (*.auto.tfvars).
+pve_terraform_inventory_auto_tfvars_file: "{{ playbook_dir }}/../../terraform/inventory.auto.tfvars"
+# Internal: generated, gitignored per-node Terraform topology (provider aliases
+# + one module per PVE host + merged outputs). Auto-loaded by Terraform (*.tf).
+pve_terraform_nodes_auto_tf_file: "{{ playbook_dir }}/../../terraform/nodes.auto.tf"
 
 # --- NUT master -------------------------------------------------------------
 # UPS identity (nut_ups_user / nut_driver / nut_battery_charge_low)
 # is configured in group_vars/pve/vars.yml.
-pve_nut_install_packages: true
+install_nut: true
 pve_nut_ups_port: auto
 pve_nut_desc: "HomeLab Central UPS"
 # Listeners: loopback (local upsmon) + node IP (LAN slaves on TCP 3493).
-pve_nut_listen_ips:
-  - 127.0.0.1
-  - "{{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
+pve_nut_listen_ips: >-
+  {{ ['127.0.0.1', ansible_facts.default_ipv4.address | default('')]
+     | select | list }}
 pve_nut_config_group: nut
 
 # Internal: the project's single encrypted vault on the controller.
@@ -155,10 +151,10 @@ pve_vault_file: "{{ playbook_dir }}/../inventory/group_vars/pve/vault.yml"
 
 # --- PBS local ----------------------------------------------------------------
 # Datastore selection (pbs_datastore_device_uuid / pbs_datastore_path /
-# pbs_datastore_fs) is configured in group_vars/pve/vars.yml. PBS runs only when
-# the device is set, or with fs=zfs pointing at a pre-mounted ZFS dataset.
+# pbs_datastore_fs) is a host-specific operator setting in
+# host_vars/<host>/main.yml; the pbs tasks default pbs_datastore_fs to 'ext4'.
+# Internal values below.
 pbs_datastore_name: local
-pbs_datastore_fs: ext4
 pbs_datastore_mount_opts: defaults,noatime,nofail
 # Internal: allowed pbs_datastore_fs values (PBS-supported filesystems).
 pve_pbs_supported_fs: [ext4, xfs, zfs]
@@ -257,15 +253,3 @@ pve_template_presets:
     flavor_default: BASIC-CLOUDINIT-ufs
     ostype: other
     archive: xz
-
-# --- PCIe/GPU passthrough ----------------------------------------------------
-# Master toggle pcie_passthrough_enable is in group_vars/pve/vars.yml
-# (off by default; BIOS prerequisites are checked before any change).
-# [OPTIONAL] "vendor:device" ids to bind via vfio-pci (GPU for docker host, HBA for TrueNAS).
-pci_device_ids: []
-# [OPTIONAL] Kernel drivers to blacklist so the host stops claiming the devices.
-vfio_blacklist_drivers: []
-iommu_passthrough_mode: false
-iommu_unsafe_interrupts: false
-ignore_pcie_msrs: false
-pve_pcie_ovmf_enabled: false

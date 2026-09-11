@@ -1,8 +1,9 @@
 ---
 # Dispatcher for the PVE host slices. Run subsets with `--tags`:
-#   --tags base            : users, sshd, repo, nag, monitoring, rbac, network
+#   --tags base            : users, sshd, repo, nag, monitoring, rbac, network,
+#                            terraform_bridge
 #   --tags <slice>         : one of users|sshd|repo|nag|monitoring|rbac|network|
-#                            upgrade|nut|pbs|templates|passthrough
+#                            terraform_bridge|upgrade|nut|pbs|templates|passthrough
 # Without --tags the whole role runs. Reserved (not implemented): cluster /
 # ceph / ha / watchdog.
 
@@ -37,6 +38,10 @@
 - name: Configure PVE host networking (VLAN-aware vmbr bridges)
   ansible.builtin.import_tasks: network.yml
   tags: [base, network]
+
+- name: Generate the Terraform inventory bridge (node / datastore / templates)
+  ansible.builtin.import_tasks: terraform_bridge.yml
+  tags: [base, terraform_bridge]
 
 - name: Include PVE upgrade tasks (dist-upgrade + kernel reboot)
   ansible.builtin.import_tasks: upgrade.yml

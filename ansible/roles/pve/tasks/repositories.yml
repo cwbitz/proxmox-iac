@@ -30,7 +30,7 @@
 
 - name: Compose PVE no-subscription repo line for the detected release
   ansible.builtin.set_fact:
-    pve_no_subscription_repo_line: >-
+    pve_no_subscription_repo_source: >-
       deb {{ pve_repo_scheme }}://{{ pve_repo.download }}/{{ pve_repo.path }}
       {{ pve_debian_codename }} pve-no-subscription
 
@@ -42,27 +42,27 @@
   ansible.builtin.file:
     path: /etc/apt/sources.list.d/pve-enterprise.list
     state: absent
-  when: enterprise_repo_remove
+  when: remove_enterprise_repo
 
 - name: Remove PVE enterprise repository (deb822 .sources, PVE 9+)
   ansible.builtin.file:
     path: /etc/apt/sources.list.d/pve-enterprise.sources
     state: absent
-  when: enterprise_repo_remove
+  when: remove_enterprise_repo
 
 - name: Remove legacy PVE enterprise line from /etc/apt/sources.list
   ansible.builtin.lineinfile:
     path: /etc/apt/sources.list
     regexp: '^deb\s+https://(enterprise|archive)\.proxmox\.com/debian(?:/pve)?\s+\S+\s+pve-enterprise\s*$'
     state: absent
-  when: enterprise_repo_remove
+  when: remove_enterprise_repo
 
 - name: Enable no-subscription repository
   ansible.builtin.apt_repository:
-    repo: "{{ pve_no_subscription_repo_line }}"
+    repo: "{{ pve_no_subscription_repo_source }}"
     filename: pve-no-subscription
     state: present
-  when: no_subscription_repo
+  when: no_subscription_repo_enabled
 
 - name: Update apt cache (forced refresh after repo changes)
   ansible.builtin.apt:

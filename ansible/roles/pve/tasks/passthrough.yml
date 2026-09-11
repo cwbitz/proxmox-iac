@@ -1,12 +1,32 @@
 ---
-# PCIe/GPU passthrough preparation (opt-in via pcie_passthrough_enable).
+# PCIe/GPU passthrough preparation (opt-in via pcie_passthrough_enabled).
 # If the BIOS prerequisites (CPU virt + IOMMU) are missing it warns and skips,
 # changing nothing. Device->VM assignment is done at the VM layer
 # (Terraform/PVE), not here.
 
 - name: Configure PCIe/GPU passthrough
-  when: pcie_passthrough_enable
+  when: pcie_passthrough_enabled | default(false)
   block:
+    # --- Device inventory -> host vfio ids + PVE resource-mapping entries -----
+    - name: Resolve the PVE node name and host vfio device ids
+      ansible.builtin.set_fact:
+        pve_passthrough_node: "{{ ansible_facts.hostname | default(inventory_hostname) }}"
+        pci_device_ids: "{{ (pcie_passthrough_devices | default([])) | map(attribute='vendor_device') | list }}"
+
+    - name: Compose the desired PVE resource-mapping entry per device
+      ansible.builtin.set_fact:
+        pve_pci_mapping_entry: >-
+          {%- set d = {} -%}
+          {%- for dev in (pcie_passthrough_devices | default([])) -%}
+          {%-   set _ = d.update({dev.name: (
+                    'id=' ~ dev.vendor_device ~
+                    ',node=' ~ (dev.node | default(pve_passthrough_node)) ~
+                    ',path=' ~ dev.pci_address ~
+                    (',subsystem-id=' ~ dev.subsystem_id if dev.subsystem_id is defined else '') ~
+                    (',iommu-group=' ~ dev.iommu_group if dev.iommu_group is defined else ''))}) -%}
+          {%- endfor -%}
+          {{ d }}
+
     # --- BIOS prerequisite detection (gate) ---------------------------------
     - name: Check CPU virtualization extensions (vmx/svm)
       ansible.builtin.command: grep -E "vmx|svm" /proc/cpuinfo
@@ -56,7 +76,7 @@
         regexp: ^GRUB_CMDLINE_LINUX_DEFAULT=
         line: >-
           GRUB_CMDLINE_LINUX_DEFAULT="{{ pve_pcie_iommu_flavour.stdout }}_iommu=on
-          {{ 'iommu=pt' if iommu_passthrough_mode else '' }}"
+          {{ 'iommu=pt' if iommu_passthrough_enabled | default(false) else '' }}"
       when: pve_pcie_prereqs_ok
 
     - name: Regenerate GRUB configuration
@@ -73,12 +93,12 @@
     - name: Configure VFIO device ids
       ansible.builtin.lineinfile:
         path: /etc/modprobe.d/vfio-pci.conf
-        line: "options vfio-pci ids={{ pci_device_ids | join(',') }}"
+        line: "options vfio-pci ids={{ pci_device_ids | default([]) | join(',') }}"
         create: true
         mode: "0644"
       when:
         - pve_pcie_prereqs_ok
-        - pci_device_ids | length > 0
+        - pci_device_ids | default([]) | length > 0
 
     - name: Allow unsafe interrupt remapping (required on some boards)
       ansible.builtin.lineinfile:
@@ -88,7 +108,7 @@
         mode: "0644"
       when:
         - pve_pcie_prereqs_ok
-        - iommu_unsafe_interrupts
+        - iommu_unsafe_interrupts_enabled | default(false)
 
     - name: Ignore MSR writes for Windows guests
       ansible.builtin.lineinfile:
@@ -98,19 +118,66 @@
         mode: "0644"
       when:
         - pve_pcie_prereqs_ok
-        - ignore_pcie_msrs
+        - ignore_pcie_msrs | default(false)
 
     - name: Blacklist drivers that must not claim passed-through devices
       ansible.builtin.copy:
         content: |
-          {% for d in vfio_blacklist_drivers %}
+          {% for d in vfio_blacklist_drivers | default([]) %}
           blacklist {{ d }}
           {% endfor %}
         dest: /etc/modprobe.d/vfio-blacklist.conf
         mode: "0644"
       when:
         - pve_pcie_prereqs_ok
-        - vfio_blacklist_drivers | length > 0
+        - vfio_blacklist_drivers | default([]) | length > 0
+
+    # --- PVE resource mappings (so VMs reference a name, not a BDF) ----------
+    - name: List existing PVE PCI resource mappings
+      ansible.builtin.command: pvesh get /cluster/mapping/pci --output-format json
+      changed_when: false
+      failed_when: false
+      register: pve_pci_mappings_raw
+      when: pve_pcie_prereqs_ok
+
+    - name: Index existing PVE PCI resource mappings
+      ansible.builtin.set_fact:
+        pve_pci_mapping_ids: >-
+          {{ (pve_pci_mappings_raw.stdout | default('[]', true) | from_json) | map(attribute='id') | list }}
+        pve_pci_mapping_paths: >-
+          {%- set d = {} -%}
+          {%- for m in (pve_pci_mappings_raw.stdout | default('[]', true) | from_json) -%}
+          {%-   set _ = d.update({m.id: (m.map | default([]) | join(';'))}) -%}
+          {%- endfor -%}
+          {{ d }}
+      when: pve_pcie_prereqs_ok
+
+    - name: Create missing PVE PCI resource mappings
+      ansible.builtin.command: >-
+        pvesh create /cluster/mapping/pci
+        --id {{ item.name }}
+        --description {{ (item.comment | default('Managed by Ansible (pve passthrough)')) | quote }}
+        --map {{ pve_pci_mapping_entry[item.name] | quote }}
+      loop: "{{ pcie_passthrough_devices | default([]) }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: true
+      when:
+        - pve_pcie_prereqs_ok
+        - item.name not in (pve_pci_mapping_ids | default([]))
+
+    - name: Update PVE PCI resource mappings whose device path changed
+      ansible.builtin.command: >-
+        pvesh set /cluster/mapping/pci/{{ item.name }}
+        --map {{ pve_pci_mapping_entry[item.name] | quote }}
+      loop: "{{ pcie_passthrough_devices | default([]) }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: true
+      when:
+        - pve_pcie_prereqs_ok
+        - item.name in (pve_pci_mapping_ids | default([]))
+        - ('path=' ~ item.pci_address) not in ((pve_pci_mapping_paths | default({}))[item.name] | default(''))
 
     - name: Note that a reboot is required for passthrough to take effect
       ansible.builtin.debug:

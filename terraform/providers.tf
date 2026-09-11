@@ -1,5 +1,5 @@
 terraform {
-  required_version = ">= 1.8.0"
+  required_version = ">= 1.9.0" # cross-variable input validation
 
   required_providers {
     proxmox = {
@@ -12,15 +12,18 @@ terraform {
   # Default is the local state file (gitignored) — fine for a single operator.
 }
 
+# Default provider: used in CLUSTER mode, where every node shares the single
+# `cluster_endpoint`. In standalone mode the pve role generates one aliased
+# provider per node in terraform/nodes.auto.tf (gitignored), each bound to that
+# node's `node_endpoint`. Keep this block in sync with the generated aliases
+# (same insecure/token/ssh settings).
 provider "proxmox" {
-  # Empty strings -> null: the provider falls back to its own env vars
-  # (PROXMOX_VE_ENDPOINT / PROXMOX_VE_API_TOKEN).
-  endpoint  = var.proxmox_endpoint == "" ? null : var.proxmox_endpoint
-  insecure  = var.proxmox_insecure
-  api_token = var.proxmox_api_token == "" ? null : var.proxmox_api_token
+  endpoint  = var.cluster_endpoint != "" ? var.cluster_endpoint : null
+  insecure  = var.pve_insecure
+  api_token = var.pve_api_token == "" ? null : var.pve_api_token
 
   ssh {
     agent    = true
-    username = var.proxmox_ssh_username # 'terraform' user (key-only, NOPASSWD sudo); never root
+    username = var.pve_ssh_username # 'terraform' user (key-only, NOPASSWD sudo); never root
   }
 }

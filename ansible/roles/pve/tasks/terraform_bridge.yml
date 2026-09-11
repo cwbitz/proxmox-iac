@@ -1,0 +1,86 @@
+---
+# Generate the Terraform bridge on the control node from ALL PVE hosts:
+#   * terraform/inventory.auto.tfvars — per-node topology (node name, SSH host,
+#     VM-disk storage_id, templates with globally unique vm_id) plus either
+#     node_endpoint (standalone) or cluster_endpoint (cluster mode);
+#   * terraform/nodes.auto.tf         — provider aliases + one module per node.
+# Terraform auto-loads both (*.auto.tfvars / *.tf), so terraform.tfvars does
+# not restate any host data.
+
+- name: Assert every PVE host sets a VM storage (no default)
+  ansible.builtin.assert:
+    that:
+      - hostvars[item].vm_storage_id | default('') | length > 0
+    fail_msg: >-
+      Host '{{ item }}' must set vm_storage_id in
+      host_vars/<host>/main.yml (there is no default VM storage).
+  loop: "{{ groups['pve'] }}"
+  run_once: true
+
+- name: Build the per-node Terraform bridge data (all PVE hosts)
+  ansible.builtin.set_fact:
+    pve_bridge_nodes: >-
+      {{
+        pve_bridge_nodes | default({})
+        | combine({
+            (hostvars[item].ansible_facts.hostname | default(item)): {
+              'host': hostvars[item].ansible_host
+                      | default(hostvars[item].ansible_facts.hostname | default(item)),
+              'storage_id': hostvars[item].vm_storage_id | default(''),
+              'alias': 'node_' ~ (hostvars[item].ansible_facts.hostname | default(item)
+                                  | regex_replace('[^A-Za-z0-9_]', '_')),
+              'templates': (hostvars[item].vm_templates | default([]))
+                           + (hostvars[item].nixos_templates | default([]))
+            }
+          })
+      }}
+  loop: "{{ groups['pve'] }}"
+  run_once: true
+
+- name: Assert template vm_id values are globally unique across PVE nodes
+  ansible.builtin.assert:
+    that:
+      - pve_all_vm_ids | length == pve_all_vm_ids | unique | length
+    fail_msg: >-
+      Duplicate template vm_id detected across PVE nodes (must be globally
+      unique, even before the hosts form a cluster): {{ pve_all_vm_ids }}
+    success_msg: "template vm_id values are globally unique"
+  vars:
+    pve_all_vm_ids: >-
+      {{
+        pve_bridge_nodes.values()
+        | map(attribute='templates') | flatten
+        | map(attribute='vm_id') | list
+      }}
+  run_once: true
+
+- name: Generate the Terraform inventory bridge (nodes + endpoints)
+  ansible.builtin.template:
+    src: terraform_inventory.auto.tfvars.j2
+    dest: "{{ pve_terraform_inventory_auto_tfvars_file }}"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  vars:
+    pve_bridge_cluster_mode: "{{ pve_cluster_enabled | default(false) }}"
+    pve_bridge_api_port: "{{ pve_api_port | default(8006) }}"
+    pve_bridge_api_scheme: "{{ pve_api_scheme | default('https') }}"
+    pve_bridge_cluster_endpoint: >-
+      {{ pve_api_scheme | default('https') }}://{{
+        hostvars[pve_cluster_leader | default(groups['pve'] | sort | first)].ansible_host
+        | default(pve_cluster_leader | default(groups['pve'] | sort | first))
+      }}:{{ pve_api_port | default(8006) }}/
+
+- name: Generate the Terraform per-node topology (provider aliases + modules)
+  ansible.builtin.template:
+    src: terraform_nodes_auto.tf.j2
+    dest: "{{ pve_terraform_nodes_auto_tf_file }}"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  vars:
+    pve_bridge_cluster_mode: "{{ pve_cluster_enabled | default(false) }}"
+    pve_bridge_api_port: "{{ pve_api_port | default(8006) }}"
+    pve_bridge_api_scheme: "{{ pve_api_scheme | default('https') }}"

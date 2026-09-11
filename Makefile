@@ -88,7 +88,7 @@ ans-upgrade: ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
 	@echo "!!          Recommended: run on a fresh install BEFORE creating VMs."
 	@echo "!!          For production, target one node at a time: --limit <host>"
 	@echo ""
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml -e pve_upgrade_require_fresh_install=false
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml -e require_fresh_install=false
 
 ans-templates: ## Build cloud-init VM templates (pve role templates slice)
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml --tags templates

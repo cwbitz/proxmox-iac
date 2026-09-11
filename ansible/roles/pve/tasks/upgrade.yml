@@ -25,12 +25,12 @@
   register: pve_upgrade_running_guests
   changed_when: false
   failed_when: false
-  when: pve_upgrade_require_fresh_install
+  when: require_fresh_install
 
 - name: Decide whether to run the upgrade
   ansible.builtin.set_fact:
     pve_upgrade_run: >-
-      {{ (not pve_upgrade_require_fresh_install) or
+      {{ (not require_fresh_install) or
          (pve_upgrade_running_guests is defined and
           pve_upgrade_running_guests.stdout | int == 0) }}
 
@@ -39,7 +39,7 @@
     msg: >-
       Running guests detected -- dist-upgrade skipped by the fresh-install
       guard. Use 'make ans-upgrade' to force on production nodes.
-  when: pve_upgrade_require_fresh_install and not pve_upgrade_run
+  when: require_fresh_install and not pve_upgrade_run
 
 # --- Online upgrade --------------------------------------------------------
 
@@ -87,7 +87,7 @@
       changed_when: false
       failed_when: false
       register: pve_upgrade_kernel_packages
-      when: pve_upgrade_remove_old_kernels
+      when: remove_old_kernels
 
     - name: Compute stale kernels (older than the running one, not the newest)
       ansible.builtin.set_fact:
@@ -96,7 +96,7 @@
              | reject('search', pve_upgrade_running_kernel)
              | reject('search', pve_upgrade_newest_kernel.stdout)
              | list }}
-      when: pve_upgrade_remove_old_kernels
+      when: remove_old_kernels
 
     - name: Purge stale Proxmox kernels
       ansible.builtin.apt:
@@ -104,7 +104,7 @@
         state: absent
         autoremove: true
       when:
-        - pve_upgrade_remove_old_kernels
+        - remove_old_kernels
         - pve_upgrade_stale_kernels is defined
         - pve_upgrade_stale_kernels | length > 0
         - pve_upgrade_newest_kernel.stdout | length > 0

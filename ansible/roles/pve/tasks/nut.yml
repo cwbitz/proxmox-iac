@@ -28,7 +28,7 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
-  when: pve_nut_install_packages
+  when: install_nut
 
 # --- Hardware detection ------------------------------------------------------
 # nut-scanner inspects the USB bus; if no supported UPS is found the UPS

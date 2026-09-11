@@ -48,7 +48,7 @@ The PVE host keeps its user-facing variables in TWO files:
 
 - `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
   operator maintains: non-sensitive settings inline (`pve_admin_groups`, UIDs,
-  `sshd_harden_enable`) plus `{{ vault_* }}` references for the sensitive
+  `sshd_hardening_enabled`) plus `{{ vault_* }}` references for the sensitive
   ones (`pve_admin_user`, `pve_ansible_ssh_pubkey_file`,
   `pve_admin_ssh_pubkey_file`, `pve_terraform_ssh_pubkey_file`).
 - `ansible/inventory/host_vars/<host>/vault.yml` — encrypted per-host
@@ -140,24 +140,32 @@ attached via `user_data_file_id`. It configures:
   user-data overrides the PVE-injected local-hostname.
 - the admin user: username / password / groups / ssh pubkey / sudo.
 - sshd hardening only when a public key is present AND
-  `sshd_harden_enable` (or the shared `common_sshd_harden_enable`) is true.
+  `sshd_hardening_enabled` (or the shared `common_sshd_hardening_enabled`) is true.
 
 Shared defaults (`common_admin_user` / `common_admin_pass` /
 `common_admin_groups` / `common_ssh_pubkey_file` /
-`common_sshd_harden_enable`) live in tfvars; each VM may override them with
+`common_sshd_hardening_enabled`) live in tfvars; each VM may override them with
 `admin_user` / `admin_pass` / `admin_groups` / `ssh_pubkey_file` /
-`sshd_harden_enable`. `common_admin_pass` is REQUIRED (password sudo). Omit a
+`sshd_hardening_enabled`. `common_admin_pass` is REQUIRED (password sudo). Omit a
 pubkey → never harden (password-only login, security relies on the VM network
 boundary).
 
 ## Cloud-Init VM Templates (pve role templates slice)
 
-`make ans-templates` builds cloud-init templates from official images. Configure
-`vm_templates` in `ansible/inventory/group_vars/pve/vars.yml`:
+`make ans-templates` builds cloud-init templates from official images. Template
+definitions (`vm_templates`) live in `ansible/inventory/group_vars/pve/vars.yml`,
+while the VM-disk storage is per host (`vm_storage_id` in
+`host_vars/<host>/main.yml`, REQUIRED):
 
 ```yaml
+# host_vars/<host>/main.yml
+vm_storage_id: local-lvm   # VM disks + template builds on THIS node (required)
+```
+
+```yaml
+# group_vars/pve/vars.yml
 vm_template_defaults:
-  storage: local-lvm
+  storage: "{{ vm_storage_id }}"
   bridge: vmbr0
   ci_user: admin
 vm_templates:
@@ -209,37 +217,59 @@ macOS), then imports it on the PVE host.
   (`substituters = <mirror>/nix-channels/store https://cache.nixos.org/`).
   This is build-machine config, NOT baked into the image.
 - Terraform references the built template exactly like any other
-  (`templates` map + `vms.<name>.template`).
+  (`nodes.<node_name>.templates` + `vms.<name>.template`).
 
 ## Terraform: choosing a template per VM + precheck
 
 Terraform never builds templates — it clones templates built by `make
-ans-templates`. Template references live in `terraform/terraform.tfvars`:
+ans-templates`. The per-node topology is NOT hand-written: the pve role's base
+slice generates the gitignored `terraform/inventory.auto.tfvars` (auto-loaded by
+Terraform) and `terraform/nodes.auto.tf` (provider aliases + one module per
+node) from the PVE inventory (`ansible_host`, `vm_storage_id`,
+`vm_templates` / `nixos_templates`).
 
-- `templates` map: each key is a **logical template** short name (matches
-  `vm_templates[].name`) mapped to the **per-node entries** that exist on each
-  PVE node: `[{ node, vm_id, datastore_id, retries }, ...]`. Two nodes can each
-  carry their own copy of the same logical template.
-- Each VM declares `vms.<name>.template` = one of those logical names
-  (**REQUIRED, no default** — Terraform errors if it is missing/unknown).
-  The entry whose `node` matches the VM's `node_name` is cloned, so the same
-  logical template can be used by VMs living on different nodes.
+- `nodes.<node>.templates`: each key is a **logical template** short name
+  (matches `vm_templates[].name`) mapped to that node's copy
+  `{ vm_id, storage_id, retries }`. `vm_id` must be **globally unique** across
+  nodes (Terraform validation + an Ansible assert enforce this before any VM is
+  created), because VMIDs are cluster-wide once hosts join.
+- Each VM declares `vms.<name>.template` (a key of
+  `nodes.<node_name>.templates`) and `vms.<name>.node_name` (the PVE node) —
+  both REQUIRED, no defaults.
+- Disk storage resolves as `vms.<name>.disk_storage_id` >
+  `nodes.<node_name>.storage_id`; both empty is an error.
 - On apply, `terraform_data.template_precheck` SSHes to each referenced node
-  (host from `proxmox_nodes`, or `proxmox_host` fallback; via the `terraform`
-  user) and asserts the node's referenced template `vm_id` exists; if a template
-  was not built on that node yet it fails with `run 'make ans-templates' first`
-  instead of a confusing clone error.
+  (host from `nodes.<node>.host`; via the `terraform` user) and asserts the
+  node's referenced template `vm_id` exists; if a template was not built on that
+  node yet it fails with `run 'make ans-templates' first` instead of a confusing
+  clone error.
+
+The generated `terraform/inventory.auto.tfvars` (do not edit) looks like:
 
 ```hcl
-templates = {
-  debian-13-generic = [
-    { node = "pve-a", vm_id = 91000, datastore_id = "local-lvm" },
-    { node = "pve-b", vm_id = 91000, datastore_id = "local-lvm" },
-  ]
+# standalone mode
+node_endpoint = {
+  "pve-a" = "https://192.0.2.10:8006/"
 }
+# cluster mode instead emits: cluster_endpoint = "https://192.0.2.10:8006/"
+
+nodes = {
+  "pve-a" = {
+    host       = "192.0.2.10"
+    storage_id = "local-lvm"
+    templates = {
+      "debian-13-generic" = { vm_id = 91000, storage_id = "local-lvm", retries = 3 }
+    }
+  }
+}
+```
+
+And `terraform.tfvars` only keeps the per-VM business data:
+
+```hcl
 vms = {
-  web-01 = { vm_id = 401, node_name = "pve-a", template = "debian-13-generic", ... }
-  db-01  = { vm_id = 402, node_name = "pve-b", template = "debian-13-generic", ... }
+  web-01 = { vm_id = 401, node_name = "pve-a", template = "debian-13-generic", cores = 2, memory_mb = 2048 }
+  db-01  = { vm_id = 402, node_name = "pve-a", template = "debian-13-generic", cores = 4, memory_mb = 8192 }
 }
 ```
 
@@ -266,7 +296,7 @@ On-demand upgrade of existing (production) nodes:
 ```bash
 make ans-upgrade                 # FORCED; prints a risk warning first
 ansible-playbook -i ansible/inventory/hosts.yml \
-  ansible/playbooks/pve.yml --limit pve-node-1 -e pve_upgrade_require_fresh_install=false
+  ansible/playbooks/pve.yml --limit pve-node-1 -e require_fresh_install=false
 ```
 
 Behavior:
@@ -275,11 +305,11 @@ Behavior:
 - Detects kernel change by comparing the newest `/boot/vmlinuz-*` image with the
   running kernel (`uname`); reboots automatically when they differ
   (`pve_upgrade_reboot_on_kernel: true`)
-- **Old-kernel cleanup** (`pve_upgrade_remove_old_kernels: true`): once the
+- **Old-kernel cleanup** (`remove_old_kernels: true`): once the
   newest kernel is booted, Proxmox kernels older than the RUNNING one are
   purged (the running + newest are always kept)
 - Prints `pveversion -v` at the end
-- Guard variable `pve_upgrade_require_fresh_install` (default `true`) toggles
+- Guard variable `require_fresh_install` (default `true`) toggles
   the fresh-install check; `make ans-upgrade` sets it to `false`
 
 ## PVE Web/API RBAC (split by tool)
@@ -295,7 +325,7 @@ Behavior:
 ## PCIe/GPU passthrough
 
 The pve role has an opt-in **passthrough** slice (`--tags passthrough`,
-`pcie_passthrough_enable` in `group_vars/pve/vars.yml`). BIOS
+`pcie_passthrough_enabled` in `host_vars/<host>/main.yml`). BIOS
 prerequisites are detected BEFORE any change:
 
 - CPU virtualization (`vmx`/`svm` in `/proc/cpuinfo`)
@@ -305,15 +335,44 @@ prerequisites are detected BEFORE any change:
 If any prerequisite is missing the slice **prints a warning and skips** the
 entire setup (no kernel cmdline / VFIO changes) — enable VT-d/AMD-Vi and
 VT-x/AMD-V in the BIOS and reboot first. When prerequisites pass it appends
-`<intel|amd>_iommu=on` (+`iommu=pt` with `iommu_passthrough_mode`) to the
-GRUB cmdline, loads `vfio_pci`, pins `pci_device_ids` and blacklists
-`vfio_blacklist_drivers`. A reboot is required for vfio to take effect.
+`<intel|amd>_iommu=on` (+`iommu=pt` with `iommu_passthrough_enabled`) to the
+GRUB cmdline, loads `vfio_pci`, binds the declared devices to vfio-pci and
+blacklists `vfio_blacklist_drivers`. A reboot is required for vfio to take effect.
 
-Targets for this homelab: the **TrueNAS SCALE VM gets an HBA passthrough**
+Devices are declared once, per host, in `host_vars/<host>/main.yml`:
+
+```yaml
+pcie_passthrough_devices:
+  - name: gpu            # PVE resource-mapping name (used by Terraform)
+    vendor_device: "10de:2582"
+    pci_address: "0000:01:00.0"
+  - name: gpu-audio
+    vendor_device: "10de:2291"
+    pci_address: "0000:01:00.1"
+  - name: hba
+    vendor_device: "1000:0072"
+    pci_address: "0000:02:00.0"
+```
+
+For each entry the slice (a) derives the host vfio binding from `vendor_device`
+and (b) creates/updates a **PVE resource mapping** named `name` via `pvesh`
+(`/cluster/mapping/pci`). VMs then reference the **mapping name** (not a raw
+BDF), so a card moving slots only touches this one list:
+
+```hcl
+hostpci = [
+  { device = "hostpci0", mapping = "gpu", pcie = true },
+  { device = "hostpci1", mapping = "gpu-audio", pcie = true },
+]
+```
+
+> Use `mapping`, not `id`: `hostpci.id` requires the provider to run as root
+> (`api_token` is incompatible), and a raw BDF breaks on HW/HA changes.
+
+Targets for this homelab: the **TrueNAS SCALE VM gets the HBA mapping**
 (TrueNAS manages all ZFS — the PVE host runs NO ZFS/ZED by default; the only
 opt-in PVE-host ZFS is a `pbs_datastore_fs: zfs` datastore) and the
-**docker-host VM gets the GPU**. Which device goes to which VM is decided at
-the VM layer (Terraform/PVE), not by this slice.
+**docker-host VM gets the GPU** (`gpu` + `gpu-audio` mappings).
 
 ## NUT (UPS power) — master only
 
@@ -359,7 +418,7 @@ backing model:
   **never the system disk** (system-disk failure would destroy the backups).
   Manual one-time prep: attach disk → `lsblk -f` → `mkfs.ext4` (or `mkfs.xfs`
   matching `pbs_datastore_fs`) → `blkid` for
-  the UUID → set `pbs_datastore_device_uuid` in `group_vars/pve/vars.yml`.
+  the UUID → set `pbs_datastore_device_uuid` in `host_vars/<host>/main.yml`.
   For `zfs`: create the pool/dataset first and make sure it is mounted at
   `pbs_datastore_path` instead.
 - The dedicated **`backup@pbs`** user (`pve_pbs_user`) gets a `DatastoreBackup`

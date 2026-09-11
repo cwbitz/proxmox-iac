@@ -13,6 +13,8 @@ terraform.rc
 # Real tfvars files carry secrets; only *.example templates are committed.
 terraform/terraform.tfvars
 terraform/*.auto.tfvars
+# Generated per-node topology (provider aliases + modules), written by the pve role.
+terraform/*.auto.tf
 
 # ===== Ansible =====
 # hosts.yml is local-only (contains your real host/IP); hosts.yml.example is committed.
