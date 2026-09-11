@@ -47,7 +47,7 @@ host_sshd_hardening_enabled: true
 # VMs (per-VM override: vms.<name>.disk_storage_id in terraform.tfvars).
 vm_storage_id: local-lvm
 
-# --- PBS backup (only if you want backups) ------------------------------------
+# --- PBS backup ---------------------------------------------------------------
 # PBS is installed/enabled ONLY when pbs_datastore_device_uuid is set. Prefer a
 # dedicated disk or external PSSD over the system disk. Host-specific: the disk
 # UUID/BDF differ per node, so keep these in host_vars, not group_vars.
@@ -57,7 +57,7 @@ pbs_datastore_device_uuid: "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX" # [OPTIONAL] e
 pbs_datastore_path: /mnt/pbs_datastore # [OPTIONAL]
 pbs_datastore_fs: ext4 # [OPTIONAL] ext4/xfs (block-device fs, mounted by UUID) or zfs (pre-mounted dataset path)
 
-# --- PCIe/GPU passthrough (off by default) ------------------------------------
+# --- PCIe/GPU passthrough -----------------------------------------------------
 # If the BIOS prerequisites (VT-x/AMD-V + IOMMU) are missing it warns and skips,
 # changing nothing. Host-specific: BDFs and the owning driver differ per node.
 # Device->VM assignment happens at the VM layer (Terraform/PVE); this only
