@@ -35,8 +35,9 @@ Core design decisions:
   Terraform.
 - **cloud-init user-data snippet**: users/groups/password/ssh-key/sshd-hardening
   are injected at VM creation via a rendered `#cloud-config`
-  (`terraform/user-data.yaml.tpl`); `common_admin_*` shared
-  defaults + per-VM `admin_*` overrides in the `vms` map.
+  (`terraform/user-data.yaml.tpl`); top-level `admin_user` / `admin_pass`
+  shared defaults + the `vm_defaults` object + per-VM `admin_*` overrides in the
+  `vms` map.
 - **cloud-init VM templates** are built by the `pve` role (`make ans-templates`)
   from official images (Debian/Ubuntu/Rocky/Alma/Fedora/openSUSE/Arch/Kali)
   with offline `virt-customize` customization.

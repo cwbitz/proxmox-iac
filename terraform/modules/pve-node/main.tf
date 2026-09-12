@@ -2,14 +2,31 @@
 # (aliased per node in standalone mode; the default provider in cluster mode).
 
 locals {
-  # Effective per-VM credentials: per-VM override > shared default.
+  # Effective per-VM credentials: per-VM override > shared default. Null means
+  # "unset" (coalesce falls through); an explicit [] overrides admin_groups to
+  # "no supplementary groups".
   vm_admin = {
     for name, vm in var.vms : name => {
-      admin_user   = vm.admin_user != "" ? vm.admin_user : var.common_admin_user
-      admin_pass   = vm.admin_pass != "" ? vm.admin_pass : var.common_admin_pass
-      admin_groups = length(vm.admin_groups) > 0 ? vm.admin_groups : var.common_admin_groups
-      ssh_pubkey   = vm.ssh_pubkey_file != "" ? trimspace(file(vm.ssh_pubkey_file)) : (var.common_ssh_pubkey_file != "" ? trimspace(file(var.common_ssh_pubkey_file)) : "")
+      admin_user      = coalesce(vm.admin_user, var.admin_user, "")
+      admin_pass      = coalesce(vm.admin_pass, var.admin_pass, "")
+      admin_groups    = coalesce(vm.admin_groups, var.vm_defaults.admin_groups)
+      ssh_pubkey_file = coalesce(vm.ssh_pubkey_file, var.vm_defaults.ssh_pubkey_file, "")
     }
+  }
+
+  # Resolve the public-key file to its contents (empty => no key on the VM).
+  vm_ssh_pubkey = {
+    for name, admin in local.vm_admin : name => admin.ssh_pubkey_file != "" ? trimspace(file(admin.ssh_pubkey_file)) : ""
+  }
+
+  # Effective sshd hardening per VM: per-VM override > shared default > false.
+  vm_harden = {
+    for name, vm in var.vms : name => coalesce(vm.sshd_hardening_enabled, var.vm_defaults.sshd_hardening_enabled, false)
+  }
+
+  # Effective DNS per VM: per-VM override > vm_defaults.dns.
+  vm_dns = {
+    for name, vm in var.vms : name => coalesce(vm.dns, var.vm_defaults.dns)
   }
 
   # Effective disk storage per VM: per-VM override > this node's storage_id
@@ -32,8 +49,8 @@ locals {
   user_data = {
     for name, admin in local.vm_admin : name => {
       groups_csv       = join(", ", admin.admin_groups)
-      ssh_key_fragment = admin.ssh_pubkey != "" ? "\n    ssh_authorized_keys:\n      - ${admin.ssh_pubkey}\n" : ""
-      harden_fragment  = ((var.vms[name].sshd_hardening_enabled || var.common_sshd_hardening_enabled) && admin.ssh_pubkey != "") ? "\nwrite_files:\n  - path: /etc/ssh/sshd_config.d/99-security-hardening.conf\n    content: |\n      PasswordAuthentication no\n      PermitRootLogin prohibit-password\nruncmd:\n  - systemctl restart ssh\n" : ""
+      ssh_key_fragment = local.vm_ssh_pubkey[name] != "" ? "\n    ssh_authorized_keys:\n      - ${local.vm_ssh_pubkey[name]}\n" : ""
+      harden_fragment  = (local.vm_harden[name] && local.vm_ssh_pubkey[name] != "") ? "\nwrite_files:\n  - path: /etc/ssh/sshd_config.d/99-security-hardening.conf\n    content: |\n      PasswordAuthentication no\n      PermitRootLogin prohibit-password\nruncmd:\n  - systemctl restart ssh\n" : ""
     }
   }
 }
@@ -172,8 +189,8 @@ resource "proxmox_virtual_environment_vm" "this" {
       }
     }
     dns {
-      domain  = var.dns.domain
-      servers = var.dns.servers
+      domain  = local.vm_dns[each.key].domain
+      servers = local.vm_dns[each.key].servers
     }
     user_data_file_id = proxmox_virtual_environment_file.user_data[each.key].id
   }
@@ -227,15 +244,15 @@ resource "proxmox_acl" "ansible_admin" {
 }
 
 resource "proxmox_virtual_environment_user" "admin" {
-  count = var.manage_rbac && var.common_admin_user != "" ? 1 : 0
+  count = var.manage_rbac && var.admin_user != "" ? 1 : 0
 
-  user_id = "${var.common_admin_user}@pam"
+  user_id = "${var.admin_user}@pam"
   comment = "Operator daily-driver (host OS user created by Ansible)"
   enabled = true
 }
 
 resource "proxmox_acl" "admin_administrator" {
-  count = var.manage_rbac && var.common_admin_user != "" ? 1 : 0
+  count = var.manage_rbac && var.admin_user != "" ? 1 : 0
 
   user_id = proxmox_virtual_environment_user.admin[0].user_id
   role_id = "Administrator"

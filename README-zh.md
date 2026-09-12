@@ -32,7 +32,8 @@ make deploy-all
   （`vms` map）；PVE 宿主静态写在 `ansible/inventory/hosts.yml`。Terraform 不渲染清单。
 - **cloud-init user-data 片段**：用户在创建 VM 时通过渲染的 `#cloud-config`
   （`terraform/user-data.yaml.tpl`）注入（用户名/密码/组/公钥/sshd 加固）；
-  支持全局 `common_admin_*` 默认值 + `vms` map 内逐台 `admin_*` 覆盖。
+  支持顶层 `admin_user` / `admin_pass` 共享默认值 + `vm_defaults` 对象 + `vms`
+  map 内逐台 `admin_*` 覆盖。
 - **cloud-init VM 模板** 由 `pve` 角色构建（`make ans-templates`）：从官方镜像
   （Debian/Ubuntu/Rocky/Alma/Fedora/openSUSE/Arch/Kali）离线 `virt-customize` 定制。
 - **PVE 单一 playbook + 单一 role**：`pve.yml`（hosts `pve`）+ `roles/pve`；

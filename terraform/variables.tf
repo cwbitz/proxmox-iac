@@ -73,42 +73,37 @@ variable "snippet_storage_id" {
   default     = "local"
 }
 
-# --- Shared VM admin user (all VMs; per-VM overrides live in the vms map) ----
+# --- Shared VM admin identity (defaults; per-VM overrides live in the vms map) --
+# Both are sensitive: plan/apply output is redacted. NOTE: `sensitive` is display
+# redaction only — values remain plaintext in terraform.tfvars and in the state
+# file. At-rest protection is a separate concern (roadmap: SOPS / encrypted state).
 
-variable "common_admin_user" {
-  description = "[REQUIRED] Shared cloud-init admin username (should match host_admin_user on the host)"
-  type        = string
-}
-
-variable "common_admin_pass" {
-  description = "[REQUIRED] Shared cloud-init admin password (password sudo). Per-VM override: vms.<name>.admin_pass"
+variable "admin_user" {
+  description = "[OPTIONAL] Shared cloud-init admin username (should match host_admin_user on the host). Empty => no admin user. Per-VM override: vms.<name>.admin_user"
   type        = string
   sensitive   = true
-}
-
-variable "common_admin_groups" {
-  description = "[OPTIONAL] Supplementary groups for the admin user (aligned with host_admin_groups on the host)"
-  type        = list(string)
-  default     = ["sudo"]
-}
-
-variable "common_ssh_pubkey_file" {
-  description = "[OPTIONAL] Shared SSH public key FILE path on the control node. Per-VM override: vms.<name>.ssh_pubkey_file"
-  type        = string
   default     = ""
 }
 
-variable "common_sshd_hardening_enabled" {
-  description = "[OPTIONAL] Harden sshd on VMs (only effective when a public key is set)"
-  type        = bool
-  default     = false
+variable "admin_pass" {
+  description = "[OPTIONAL] Shared cloud-init admin password (password sudo). Empty => no admin password. Per-VM override: vms.<name>.admin_pass"
+  type        = string
+  sensitive   = true
+  default     = ""
 }
 
-variable "dns" {
-  description = "[OPTIONAL] DNS domain + resolvers injected via Cloud-Init"
+# Fleet-wide defaults merged into each VM when the per-VM field is unset. Per-VM
+# values override (an explicit [] overrides admin_groups to "no groups").
+variable "vm_defaults" {
+  description = "[OPTIONAL] Fleet-wide defaults merged into each VM when the per-VM field is unset."
   type = object({
-    domain  = optional(string, "lan")
-    servers = optional(list(string), [])
+    admin_groups           = optional(list(string), ["sudo"])
+    ssh_pubkey_file        = optional(string)
+    sshd_hardening_enabled = optional(bool, false)
+    dns = optional(object({
+      domain  = optional(string, "lan")
+      servers = optional(list(string), [])
+    }), { domain = "lan", servers = [] })
   })
   default = {}
 }
@@ -133,7 +128,7 @@ variable "vms" {
     bridge          = optional(string, "vmbr0")
     vlan_id         = optional(number)
     tags            = optional(list(string), [])
-    on_boot         = optional(bool, true)
+    on_boot         = optional(bool, false)
     startup_order   = optional(number, 0)
     # Firmware: "seabios" (legacy BIOS, default) or "ovmf" (UEFI). "ovmf"
     # auto-creates the required EFI disk. GPU passthrough does NOT require
@@ -152,13 +147,18 @@ variable "vms" {
       rombar  = optional(bool, true)
     })), [])
     # Template to clone from (key into nodes.<node_name>.templates). [REQUIRED].
-    template = optional(string, "")
-    # Per-VM cloud-init admin overrides (fall back to common_* shared defaults).
-    admin_user             = optional(string, "")
-    admin_pass             = optional(string, "")
-    admin_groups           = optional(list(string), [])
-    ssh_pubkey_file        = optional(string, "")
-    sshd_hardening_enabled = optional(bool, false)
+    template = string
+    # Per-VM cloud-init admin overrides (unset => shared default; [] / "" override).
+    admin_user             = optional(string)
+    admin_pass             = optional(string)
+    admin_groups           = optional(list(string))
+    ssh_pubkey_file        = optional(string)
+    sshd_hardening_enabled = optional(bool)
+    # Per-VM DNS override (unset => vm_defaults.dns).
+    dns = optional(object({
+      domain  = optional(string, "lan")
+      servers = optional(list(string), [])
+    }), null)
     # Optional per-VM backup job (created by Terraform proxmox_backup_job).
     backup = optional(object({
       storage      = string
@@ -186,5 +186,12 @@ variable "vms" {
       length(trimspace(vm.disk_storage_id != "" ? vm.disk_storage_id : try(var.nodes[vm.node_name].storage_id, ""))) > 0
     ])
     error_message = "VM disk storage is required: set vms.<name>.disk_storage_id or a non-empty nodes.<node_name>.storage_id. No default is applied."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      contains(keys(try(var.nodes[vm.node_name].templates, {})), vm.template)
+    ])
+    error_message = "vms.<name>.template must be a key of nodes.<node_name>.templates (build it with `make ans-templates`)."
   }
 }

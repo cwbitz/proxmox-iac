@@ -33,14 +33,11 @@ module "{{ prof.alias }}" {
   vms         = { for name, vm in var.vms : name => vm if vm.node_name == "{{ node }}" }
   manage_rbac = {{ 'true' if (not pve_bridge_cluster_mode) or loop.first else 'false' }}
 
-  snippet_storage_id        = var.snippet_storage_id
-  ssh_username              = var.pve_ssh_username
-  common_admin_user         = var.common_admin_user
-  common_admin_pass         = var.common_admin_pass
-  common_admin_groups       = var.common_admin_groups
-  common_ssh_pubkey_file    = var.common_ssh_pubkey_file
-  common_sshd_hardening_enabled = var.common_sshd_hardening_enabled
-  dns                       = var.dns
+  snippet_storage_id = var.snippet_storage_id
+  ssh_username       = var.pve_ssh_username
+  admin_user         = var.admin_user
+  admin_pass         = var.admin_pass
+  vm_defaults        = var.vm_defaults
 }
 
 {% endfor %}

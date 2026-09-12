@@ -57,8 +57,9 @@ The PVE host keeps its user-facing variables in TWO files:
   Copy `host_vars/example/vault.yml.example` to create it.
 
 **Only the PVE host needs a `host_vars/<host>/main.yml`.** Terraform-managed
-VMs are configured at creation via cloud-init user-data using the shared
-`common_*` defaults + per-VM overrides in the `vms` map — no
+VMs are configured at creation via cloud-init user-data using the top-level
+`admin_user` / `admin_pass` shared defaults + the `vm_defaults` object + per-VM
+overrides in the `vms` map — no
 `host_vars/<vm>/main.yml`.
 
 Create `host_vars/<host>/main.yml` BEFORE the first bootstrap so the standard
@@ -139,16 +140,16 @@ attached via `user_data_file_id`. It configures:
 - `hostname` = VM name (`vms` map key) — set explicitly because custom
   user-data overrides the PVE-injected local-hostname.
 - the admin user: username / password / groups / ssh pubkey / sudo.
-- sshd hardening only when a public key is present AND
-  `sshd_hardening_enabled` (or the shared `common_sshd_hardening_enabled`) is true.
+- sshd hardening only when a public key is present AND the VM's effective
+  `sshd_hardening_enabled` is true.
 
-Shared defaults (`common_admin_user` / `common_admin_pass` /
-`common_admin_groups` / `common_ssh_pubkey_file` /
-`common_sshd_hardening_enabled`) live in tfvars; each VM may override them with
-`admin_user` / `admin_pass` / `admin_groups` / `ssh_pubkey_file` /
-`sshd_hardening_enabled`. `common_admin_pass` is REQUIRED (password sudo). Omit a
-pubkey → never harden (password-only login, security relies on the VM network
-boundary).
+Shared admin defaults live in tfvars: top-level `admin_user` / `admin_pass`
+(both `sensitive`; empty = no admin user) and the `vm_defaults` object
+(`admin_groups` / `ssh_pubkey_file` / `sshd_hardening_enabled` / `dns`). Each VM
+may override any of them (`admin_user` / `admin_pass` / `admin_groups` /
+`ssh_pubkey_file` / `sshd_hardening_enabled` / `dns`). `sensitive` is display
+redaction only — values stay plaintext in the state. Omit a pubkey → never harden
+(password-only login, security relies on the VM network boundary).
 
 ## Cloud-Init VM Templates (pve role templates slice)
 

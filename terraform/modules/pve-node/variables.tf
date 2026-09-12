@@ -46,7 +46,7 @@ variable "vms" {
     bridge          = optional(string, "vmbr0")
     vlan_id         = optional(number)
     tags            = optional(list(string), [])
-    on_boot         = optional(bool, true)
+    on_boot         = optional(bool, false)
     startup_order   = optional(number, 0)
     bios            = optional(string, "seabios")
     hostpci = optional(list(object({
@@ -57,12 +57,16 @@ variable "vms" {
       xvga    = optional(bool, false)
       rombar  = optional(bool, true)
     })), [])
-    template               = optional(string, "")
-    admin_user             = optional(string, "")
-    admin_pass             = optional(string, "")
-    admin_groups           = optional(list(string), [])
-    ssh_pubkey_file        = optional(string, "")
-    sshd_hardening_enabled = optional(bool, false)
+    template               = string
+    admin_user             = optional(string)
+    admin_pass             = optional(string)
+    admin_groups           = optional(list(string))
+    ssh_pubkey_file        = optional(string)
+    sshd_hardening_enabled = optional(bool)
+    dns = optional(object({
+      domain  = optional(string, "lan")
+      servers = optional(list(string), [])
+    }), null)
     backup = optional(object({
       storage      = string
       schedule     = optional(string, "0 2 * * *")
@@ -94,33 +98,27 @@ variable "manage_rbac" {
   type        = bool
 }
 
-# --- Shared VM admin user (per-VM overrides live in `vms`) --------------------
+# --- Shared VM admin identity (per-VM overrides live in `vms`) ----------------
 
-variable "common_admin_user" {
-  type = string
-}
-
-variable "common_admin_pass" {
+variable "admin_user" {
   type      = string
   sensitive = true
 }
 
-variable "common_admin_groups" {
-  type = list(string)
+variable "admin_pass" {
+  type      = string
+  sensitive = true
 }
 
-variable "common_ssh_pubkey_file" {
-  type = string
-}
-
-variable "common_sshd_hardening_enabled" {
-  type = bool
-}
-
-variable "dns" {
+# Fleet-wide defaults merged into each VM when the per-VM field is unset.
+variable "vm_defaults" {
   type = object({
-    domain  = optional(string, "lan")
-    servers = optional(list(string), [])
+    admin_groups           = optional(list(string), ["sudo"])
+    ssh_pubkey_file        = optional(string)
+    sshd_hardening_enabled = optional(bool, false)
+    dns = optional(object({
+      domain  = optional(string, "lan")
+      servers = optional(list(string), [])
+    }), { domain = "lan", servers = [] })
   })
-  default = {}
 }

@@ -59,10 +59,13 @@ whenever a new converged convention is decided.
 - **There is NO shared `common` role anymore** — it was folded into `pve`
   (single consumer). All logic lives in `roles/pve/tasks/*.yml` and `pve_*`
   variables. Do NOT recreate a `common` role.
-- **The `pve_*` prefix = PVE host (Ansible). The `common_*` prefix = VM fleet
-  shared defaults (Terraform)**. The two are separate tool domains and never
-  cross: Ansible reads `inventory/`, Terraform reads
-  `terraform/terraform.tfvars`.
+- **Variable naming across the two tool domains**: Ansible (`inventory/`) and
+  Terraform (`terraform.tfvars`) are separate namespaces that never share a
+  file. Ansible variables are named naturally **without a blanket `pve_` prefix**
+  (the role only manages the PVE host and its VM-template builds, so there is no
+  in-domain collision); prefix only to avoid a real collision with a Terraform
+  variable name. Terraform's VM-fleet shared defaults live in the `vm_defaults`
+  object; its PVE connection settings keep the `pve_*` prefix.
 - **Role `defaults/` vs operator knobs (placement convention)**: `roles/pve/defaults/main.yml`
   holds ONLY (a) **static presets** / deployment-independent lookup tables
   (`pve_mirror_presets`, `pve_mirror_os_path`, `pve_repo_profiles`,
@@ -97,8 +100,9 @@ whenever a new converged convention is decided.
   keys and referenced from `main.yml` via `{{ vault_* }}`; non-sensitive
   settings (`host_admin_groups`, UIDs, `host_sshd_hardening_enabled`) stay inline.
   Role defaults must NOT hardcode user paths/values. VMs are configured
-  identically via Terraform `common_admin_*` shared defaults + per-VM overrides
-  in the `vms` map — no `host_vars/<vm>/main.yml`.
+  identically via Terraform `admin_user` / `admin_pass` shared defaults + the
+  `vm_defaults` object + per-VM overrides in the `vms` map — no
+  `host_vars/<vm>/main.yml`.
 - **Reusable secrets (`roles/pve/tasks/ensure_secrets.yml`)**: parameterized
   secret provisioning (the single project vault `group_vars/pve/vault.yml` or
   per-host `host_vars/<host>/vault.yml`); generates missing secrets
@@ -148,11 +152,12 @@ whenever a new converged convention is decided.
   before the hosts form a cluster), so each node carries its own copy built by
   `make ans-templates` on that node. VM disk storage resolves as
   `vms.<name>.disk_storage_id` > `nodes.<node_name>.storage_id` (both empty =
-  error). Each VM may override its cloud-init admin
-  user (`admin_user` / `admin_pass` / `admin_groups` / `ssh_pubkey_file` /
-  `sshd_hardening_enabled`), falling back to `common_admin_user` /
-  `common_admin_pass` / `common_admin_groups` / `common_ssh_pubkey_file` /
-  `common_sshd_hardening_enabled`. Per-VM backup jobs are declared with
+  error). Shared cloud-init admin defaults are the top-level `admin_user` /
+  `admin_pass` (both `sensitive`; empty = no admin user) and the `vm_defaults`
+  object (`admin_groups` / `ssh_pubkey_file` / `sshd_hardening_enabled` / `dns`);
+  each VM may override any of them per-VM (`admin_user` / `admin_pass` /
+  `admin_groups` / `ssh_pubkey_file` / `sshd_hardening_enabled` / `dns`). Per-VM
+  backup jobs are declared with
   `backup = { storage, schedule?, keep_* }` and created by Terraform
   (`proxmox_backup_job`). Terraform NEVER builds templates; before cloning it
   runs `terraform_data.template_precheck` — an SSH check (via the `terraform`
@@ -185,9 +190,9 @@ whenever a new converged convention is decided.
   uploaded as a PVE snippet and attached with `user_data_file_id`). The
   template MUST set `hostname: <vm_name>` explicitly (custom user-data
   overrides the PVE-injected local-hostname). `ip_config`/`dns` stay inline on
-  the VM resource. `common_admin_pass` is REQUIRED (password sudo); sshd
-  hardening is applied only when a public key is present AND
-  `sshd_hardening_enabled`/`common_sshd_hardening_enabled` is true. This is the ONLY
+  the VM resource. `admin_pass` (and `admin_user`) are shared defaults and may be
+  empty (=> no admin user); sshd hardening is applied only when a public key is
+  present AND the VM's effective `sshd_hardening_enabled` is true. This is the ONLY
   place VM users/hardening are configured — never in the cloud-init template
   build (Part B).
 - **Automation paths** are named end-to-end flows, one Make target each

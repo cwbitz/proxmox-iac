@@ -25,18 +25,21 @@ pve_insecure     = true        # [OPTIONAL] skip TLS verification (self-signed P
 pve_ssh_username = "terraform" # [OPTIONAL] dedicated provider SSH user (never root)
 snippet_storage_id = "local"   # [OPTIONAL] PVE storage with 'Snippets' content
 
-# --- Shared VM admin user (all VMs; override per VM in the vms map) ----------
-# Should match host_admin_user / host_admin_groups / host_admin_ssh_pubkey_file on PVE.
-common_admin_user          = "admin"                       # [REQUIRED]
-common_admin_pass          = "CHANGE_ME_STRONG_PASSWORD"   # [REQUIRED] (password sudo)
-common_admin_groups        = ["sudo"]                      # [OPTIONAL]
-common_ssh_pubkey_file     = "/home/ubuntu/.ssh/id_ed25519.pub"  # [OPTIONAL] empty = no SSH key on VMs
-common_sshd_hardening_enabled  = false                         # [OPTIONAL] harden only when a pubkey is set
+# --- Shared VM admin identity (all VMs; per-VM overrides in the vms map) ------
+# Both are redacted in plan output (sensitive), but stay plaintext in this
+# gitignored file and in the state. Match host_admin_* on the PVE host.
+admin_user = "admin"                       # [OPTIONAL] empty => no admin user
+admin_pass = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] empty => no admin password
 
-# [OPTIONAL] DNS injected via Cloud-Init.
-dns = {
-  domain  = "lan"
-  servers = ["192.0.2.1"]
+# Fleet-wide defaults merged into each VM when the per-VM field is unset.
+vm_defaults = {
+  admin_groups           = ["sudo"]                            # [OPTIONAL]
+  ssh_pubkey_file        = "/home/ubuntu/.ssh/id_ed25519.pub"  # [OPTIONAL] empty = no key on VMs
+  sshd_hardening_enabled = false                               # [OPTIONAL] only effective with a pubkey
+  dns = {                                                      # [OPTIONAL]
+    domain  = "lan"
+    servers = ["192.0.2.1"]
+  }
 }
 
 # [REQUIRED] VM fleet. ip_cidr/gateway are the static-IPAM source of truth;
@@ -45,7 +48,7 @@ dns = {
 # nodes.<node_name>.templates). Disk storage resolution:
 #   vms.<name>.disk_storage_id  >  nodes.<node_name>.storage_id  (both empty = error)
 # Per-VM overrides (OPTIONAL): admin_user / admin_pass / admin_groups /
-# ssh_pubkey_file / sshd_hardening_enabled / bios / hostpci / disk_storage_id.
+# ssh_pubkey_file / sshd_hardening_enabled / dns / bios / hostpci / disk_storage_id.
 # Per-VM backup (OPTIONAL): backup = { storage, schedule?, keep_* } (storage is
 # a PVE storage id such as "pbs-local" — distinct from the PBS datastore).
 vms = {
