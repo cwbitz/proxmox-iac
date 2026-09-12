@@ -264,6 +264,36 @@ whenever a new converged convention is decided.
   point) is **gitignored (NOT committed)** like `hosts.yml`; its committed
   template is `vars.yml.example` next to it. Copy the example for new setups;
   secrets still belong in the vaults, never in vars.yml.
+- **Secrets & state protection (Terraform / OpenTofu)**: the repo runs the same
+  `terraform/` tree under either tool (`make … TF=terraform|tofu`).
+  - **OpenTofu** gets client-side state/plan encryption from the generated
+    `terraform/encryption.auto.tofu`. Because it is a `.tofu` file, OpenTofu
+    loads it and **Terraform ignores it** — no conditional HCL. `make encryption`
+    (run by `tf-init`) renders it from a committed
+    `terraform/encryption.<provider>.tofu.tpl`; the generated file is gitignored.
+    The **default** provider is `pbkdf2` (local passphrase + AES-GCM,
+    `enforced`); `pbkdf2-migrate` / `pbkdf2-rollback` convert state to/from
+    plaintext. The passphrase lives OUTSIDE the repo
+    (`~/.config/projects/proxmox-iac/state_encryption_passphrase`), created once
+    by `make state-key` (never overwritten; back it up). **`openbao`** (remote
+    self-hosted KMS via the Transit engine) is an **available but opt-in,
+    non-default** alternative — `encryption.openbao.tofu.tpl` plus transition
+    templates (`openbao-migrate` / `openbao-rollback` /
+    `pbkdf2-to-openbao` / `openbao-to-pbkdf2`), selected with `ENCRYPTION=<name>`
+    (`BAO_ADDR` / `BAO_TOKEN`; the OpenBao server itself is OUTSIDE this repo).
+    All plaintext/PBKDF2/OpenBao transitions are verified (see
+    `docs/runbooks.md`).
+    **Terraform** has no client-side encryption and relies on a remote backend
+    with encryption at rest. `admin_user`/`admin_pass` stay `sensitive` (display
+    redaction only).
+  - **State backend is the operator's choice** (`TF_BACKEND=local|s3`, default
+    `local`; never forced). `make tf-backend` generates the gitignored
+    `terraform/backend.auto.tf`; `s3` covers AWS S3 and any S3-compatible store
+    via `terraform/backends/s3.tfbackend`. Full design:
+    `docs/design-secrets-state.md`.
+  - **Provider locks are per tool** (`.terraform.lock.hcl.terraform` /
+    `.opentofu`); the active `.terraform.lock.hcl` is gitignored and restored by
+    `make tf-lock` (`make tf-lock-save` records after `init`).
 - **Package mirror (pve role `mirror` slice)**: one `mirror_*` setting covers
   both the PVE host's **Debian archive** sources (deb.debian.org /
   security.debian.org, one-line and deb822, TUNA by default via
@@ -329,6 +359,15 @@ whenever a new converged convention is decided.
 
 ## Roadmap / Future Work (decided, not yet implemented)
 
+- **Secrets & state protection — deferred follow-ups (design:
+  `docs/design-secrets-state.md`)**: Phases 1-2 are implemented (see the
+  "Secrets & state protection" convention bullet). The `openbao` key provider is
+  implemented as an **opt-in, non-default** option (templates only; the OpenBao
+  server lives outside this repo). Remaining: additional backends
+  (`gcs` / `azurerm`) and optional `bitwarden-secrets` / `vault` providers for
+  app secrets — note those do **not** keep values out of state. `ephemeral` +
+  write-only remains blocked by bpg/proxmox (no write-only attribute for the
+  cloud-init snippet / VM admin fields).
 - **Container stacks on Docker host VMs — ownership split**: Terraform owns
   the **clean node** (VM lifecycle, static IP, cloud-init user-data, guest
   agent); the Docker container stack (networks, volumes, images, compose

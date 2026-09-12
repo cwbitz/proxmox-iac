@@ -15,6 +15,15 @@ terraform/terraform.tfvars
 terraform/*.auto.tfvars
 # Generated per-node topology (provider aliases + modules), written by the pve role.
 terraform/*.auto.tf
+# Generated OpenTofu encryption config (key provider selection by `make encryption`).
+terraform/*.auto.tofu
+
+# Active provider lock is tool-specific (Terraform vs OpenTofu). The per-tool
+# copies (terraform/.terraform.lock.hcl.terraform|opentofu) are committed and
+# restored by `make tf-lock`.
+terraform/.terraform.lock.hcl
+# Real S3/backend configs carry endpoints/keys; only *.example is committed.
+terraform/backends/*.tfbackend
 
 # ===== Ansible =====
 # hosts.yml is local-only (contains your real host/IP); hosts.yml.example is committed.

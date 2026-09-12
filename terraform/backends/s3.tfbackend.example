@@ -1,0 +1,31 @@
+# Example S3-compatible state backend for `make tf-init TF_BACKEND=s3`.
+# Copy to terraform/backends/s3.tfbackend (gitignored) and fill in real values.
+#
+# Works with AWS S3 and any S3-compatible object store: MinIO, Ceph RGW,
+# Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, Scaleway, ...
+# For non-AWS endpoints set `endpoint` + `use_path_style` and skip the AWS
+# checks (see the commented block).
+#
+# Credentials: prefer environment variables (AWS_ACCESS_KEY_ID /
+# AWS_SECRET_ACCESS_KEY, or AWS_PROFILE). Never commit secrets in this file.
+
+bucket = "proxmox-iac-tfstate"
+key    = "proxmox-iac/terraform.tfstate"
+region = "us-east-1"
+
+# Server-side encryption for this backend (recommended; still backend-side only
+# — use OpenTofu client-side encryption for end-to-end protection).
+# encrypt = true
+
+# State locking. Recent backends: S3-native lock file. Older setups: DynamoDB.
+# use_lockfile   = true
+# dynamodb_table = "proxmox-iac-tflock"
+
+# --- MinIO / self-hosted (uncomment and adjust) -------------------------------
+# endpoint                    = "https://s3.example.lan"
+# use_path_style              = true
+# skip_credentials_validation = true
+# skip_region_validation      = true
+# skip_requesting_account_id  = true
+# skip_metadata_api_check     = true
+# skip_s3_checksum            = true

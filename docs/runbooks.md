@@ -274,6 +274,127 @@ vms = {
 }
 ```
 
+## Secrets & State (Terraform / OpenTofu)
+
+The `admin_user` / `admin_pass` variables are `sensitive` (display redaction
+**only**): they stay plaintext in the gitignored `terraform.tfvars` and in the
+local state. `ephemeral` + write-only cannot be used here because bpg/proxmox
+has no write-only attribute for the cloud-init snippet / VM admin fields. See
+`docs/design-secrets-state.md` for the full analysis. The repo supports the two
+tools as follows:
+
+**OpenTofu — client-side state/plan encryption (recommended).**
+
+- `make encryption` (run automatically by `make tf-init`) renders the gitignored
+  `terraform/encryption.auto.tofu` from the committed
+  `terraform/encryption.pbkdf2.tofu.tpl` template. It enables AES-GCM
+  state/plan encryption with a PBKDF2 key. Because it is a `.tofu` file,
+  OpenTofu loads it while **Terraform ignores it entirely** — same config tree,
+  no conditional logic. Select another key provider with `ENCRYPTION=<name>`;
+  the default is `pbkdf2` (local passphrase). The **opt-in, non-default**
+  `openbao` provider is available too (see below).
+- Create the passphrase once (kept OUTSIDE the repo, like the Ansible vault
+  password; never overwrites):
+
+  ```bash
+  make state-key        # ~/.config/projects/proxmox-iac/state_encryption_passphrase
+  ```
+
+  Override the path with `TF_VAR_state_encryption_passphrase_file`. **Back it
+  up**: without the passphrase the state cannot be decrypted.
+- Run everything with `TF=tofu`:
+
+  ```bash
+  make tf-plan TF=tofu
+  make tf-apply TF=tofu
+  ```
+- **Migrating an existing plaintext state** (one-time): use the dedicated
+  fallback template, then switch back to the enforced one. `make` regenerates
+  `encryption.auto.tofu` from the selected template, so a hand-edit would be
+  clobbered — always select a template via `ENCRYPTION`:
+
+  ```bash
+  make tf-init TF=tofu ENCRYPTION=pbkdf2-migrate
+  make tf-apply TF=tofu ENCRYPTION=pbkdf2-migrate   # writes the state encrypted
+  make tf-init TF=tofu                              # back to enforced pbkdf2
+  ```
+
+  Teardown is the reverse: `ENCRYPTION=pbkdf2-rollback` writes the state back to
+  plaintext (then run Terraform, or re-migrate later). See the OpenTofu
+  "Initial setup" docs for the method/fallback semantics.
+
+**OpenBao key provider (optional, non-default).** Instead of a local passphrase,
+state/plan data keys can be wrapped by an **OpenBao Transit** named key, which
+gives key versioning/rotation (no AES-GCM key saturation) at the cost of a
+runtime dependency (OpenBao down = state unreadable). OpenBao runs **outside
+this repo** (separate project / container stack) — this repo only ships the
+Terraform-side key provider option. Server-side prerequisites:
+
+```bash
+bao secrets enable transit
+bao write -f transit/keys/proxmox-iac-state
+# token/policy must allow:
+#   update on transit/datakey/plaintext/proxmox-iac-state   (generate data key)
+#   update on transit/decrypt/proxmox-iac-state             (unwrap on read)
+```
+
+Then export the connection and select the provider:
+
+```bash
+export BAO_ADDR=https://bao.example.lan:8200
+export BAO_TOKEN=<token with datakey + decrypt on the key>
+# first time over an existing plaintext state:
+make tf-init  TF=tofu ENCRYPTION=openbao-migrate
+make tf-apply TF=tofu ENCRYPTION=openbao-migrate
+make tf-init  TF=tofu ENCRYPTION=openbao
+```
+
+The key name defaults to `proxmox-iac-state` (override with
+`TF_VAR_state_encryption_openbao_key_name`). The server's TLS certificate must
+be trusted by the control node.
+
+**Switching between providers / tools.** The OpenTofu key provider is
+interchangeable via one-time transition templates (each keeps the old provider
+as a `fallback`, so nothing is lost; all verified end-to-end):
+
+| From → To | one-time transition | then enforce |
+|---|---|---|
+| plaintext → PBKDF2 | `ENCRYPTION=pbkdf2-migrate` | `ENCRYPTION=pbkdf2` |
+| PBKDF2 → plaintext (Terraform) | `ENCRYPTION=pbkdf2-rollback` | — |
+| plaintext → OpenBao | `ENCRYPTION=openbao-migrate` | `ENCRYPTION=openbao` |
+| OpenBao → plaintext (Terraform) | `ENCRYPTION=openbao-rollback` | — |
+| PBKDF2 → OpenBao | `ENCRYPTION=pbkdf2-to-openbao` | `ENCRYPTION=openbao` |
+| OpenBao → PBKDF2 | `ENCRYPTION=openbao-to-pbkdf2` | `ENCRYPTION=pbkdf2` |
+
+Run `make tf-init TF=tofu ENCRYPTION=<transition>` then
+`make tf-apply TF=tofu ENCRYPTION=<transition>` for the transition, then
+`make tf-init TF=tofu ENCRYPTION=<target>` to enforce the target. A mismatch
+(e.g. the enforced PBKDF2 config against an OpenBao-encrypted state) fails
+decryption by design — use the transition template. Terraform can only consume
+a **plaintext** state, hence the rollback templates.
+
+**Terraform — no client-side encryption.** Terraform does not support it; the
+state is protected only by a backend with encryption at rest (e.g. S3 `encrypt`
++ access control). Keep secrets out of Git and prefer a remote backend.
+
+**State backend (optional).** Default is `local`; remote is opt-in:
+
+```bash
+cp terraform/backends/s3.tfbackend.example terraform/backends/s3.tfbackend  # fill in
+make tf-init  TF_BACKEND=s3     # generates terraform/backend.auto.tf, then init
+make tf-apply TF_BACKEND=s3
+```
+
+`TF_BACKEND=s3` covers AWS S3 **and** any S3-compatible store (MinIO, Ceph RGW,
+Cloudflare R2, Backblaze B2, Wasabi, ...) via `endpoint` / `use_path_style` in
+the `.tfbackend`. Migrate with `init -migrate-state`. Set `TF_BACKEND=local` to
+go back. `gcs` / `azurerm` are future additions.
+
+**Provider lock files are per tool.** The active `terraform/.terraform.lock.hcl`
+is gitignored; `make tf-lock` restores the correct one for `TF`
+(`.terraform.lock.hcl.terraform` / `.terraform.lock.hcl.opentofu`) and
+`make tf-lock-save` records the active one after `init`.
+
 ## PVE Online Upgrade (minor version, dist-upgrade)
 
 Proxmox minor-version upgrades are performed with `apt dist-upgrade` (never
