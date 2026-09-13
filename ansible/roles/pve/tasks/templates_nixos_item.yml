@@ -5,14 +5,14 @@
 - name: Skip if the PVE template already exists
   ansible.builtin.debug:
     msg: "PVE template '{{ tpl.name }}' already exists — skipping."
-  when: tpl.name in pve_nixos_qm_list.stdout
+  when: tpl.name in nixos_qm_list.stdout
 
 - name: Import the NixOS image as a PVE template
-  when: tpl.name not in pve_nixos_qm_list.stdout
+  when: tpl.name not in nixos_qm_list.stdout
   block:
     - name: Copy the built image to the PVE template cache
       ansible.builtin.copy:
-        src: "{{ hostvars['localhost'].pve_nixos_build_dir }}/{{ tpl.name }}.qcow2"
+        src: "{{ hostvars['localhost'].nixos_build_dir }}/{{ tpl.name }}.qcow2"
         dest: "{{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2"
         mode: "0644"
 
@@ -46,7 +46,6 @@
         --boot order=scsi0
         --ide2 {{ vm_template_defaults.storage }}:cloudinit
         --ipconfig0 ip=dhcp
-        --ciuser {{ vm_template_defaults.ci_user }}
       changed_when: true
 
     - name: Convert to a PVE template

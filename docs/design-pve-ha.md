@@ -57,7 +57,7 @@ These are independent axes and are deliberately phased (below).
   REQUIRED `node_name` and clones the matching entry. The generated
   `terraform/nodes.auto.tf` wires one module per node (provider alias in
   standalone mode, shared default provider in cluster mode). `nodes.<node>.host`
-  drives the template precheck per node (`terraform/modules/pve-node`).
+  drives the template precheck per node (`terraform/modules/node`).
 - **Templates per node**: `vm_templates[]` copies carry a **globally unique**
   `vm_id` per node, built by `make ans-templates` on that node.
 - **Reserved slice wiring**: `pve/tasks/main.yml` documents the `cluster` /
@@ -189,10 +189,11 @@ documented fallback only.
 - **Day-0 before VMs**: cluster + upgrade + templates all precede
   `vm-fleet`; keep the runbook ordering.
 - **Terraform is cluster-wide post-join**: one API token (created by the
-  `rbac` slice on the leader) covers all nodes; VM `node_name` still controls
+  `rbac` slice) covers all nodes; VM `node_name` still controls
   placement; standalone `node_endpoint` aliases collapse to a single
   `cluster_endpoint` and the generated `nodes.auto.tf` switches to the shared
-  default provider (one `manage_rbac` module).
+  default provider. PVE RBAC is Ansible-owned, so the per-node modules stay
+  interchangeable (no cluster singleton).
 - **Reserved slices stay inert**: nothing in §4 is implemented by this doc.
 
 ## 7. Risks / rollback

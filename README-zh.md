@@ -10,19 +10,19 @@
 | 层 | 工具 | 职责 |
 |----|------|------|
 | PVE 宿主机（裸金属） | **Ansible**（role `pve`） | 用户、base、升级、NUT、PBS-local + 存储、cloud-init VM 模板 |
-| 虚拟机 | **Terraform**（bpg/proxmox） | VM 生命周期 + cloud-init user-data + 逐台备份任务 + PVE RBAC |
+| 虚拟机 | **Terraform**（bpg/proxmox） | VM 生命周期 + cloud-init user-data + 逐台备份任务 |
 | 应用栈 | 外部项目 `ansible-docker-stack-deployer` | Docker 运行时与应用；本仓库只交付干净节点 |
 
 ## 架构总览
 
 ```
 make deploy-all
-  ├── pve-day0    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
+  ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
   │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs + templates
+  │           └── PVE RBAC：terraform@pve token + <host_admin_user>@pam（Administrator）
   └── vm-fleet    terraform/                        (bpg/proxmox)
         ├── VM 资源 + user-data 片段  （for_each 遍历 vms map）
-        ├── proxmox_backup_job  逐台备份任务
-        └── proxmox_acl / proxmox_user_token   PVE RBAC
+        └── proxmox_backup_job  逐台备份任务
 ```
 
 核心设计决策：
@@ -30,8 +30,8 @@ make deploy-all
   永不被 Ansible 管理（VM 上没有 `ansible` 用户）。
 - **IPAM 即事实源**：静态 IP 只写在 `terraform/terraform.tfvars`
   （`vms` map）；PVE 宿主静态写在 `ansible/inventory/hosts.yml`。Terraform 不渲染清单。
-- **cloud-init user-data 片段**：用户在创建 VM 时通过渲染的 `#cloud-config`
-  （`terraform/user-data.yaml.tpl`）注入（用户名/密码/组/公钥/sshd 加固）；
+- **cloud-init user-data 片段**：用户在创建 VM 时以 `#cloud-config` 对象（`yamlencode`，
+  位于 `terraform/modules/node`）注入（用户名/密码/组/公钥/sshd 加固）；
   支持顶层 `admin_user` / `admin_pass` 共享默认值 + `vm_defaults` 对象 + `vms`
   map 内逐台 `admin_*` 覆盖。
 - **cloud-init VM 模板** 由 `pve` 角色构建（`make ans-templates`）：从官方镜像
@@ -46,10 +46,10 @@ make deploy-all
 ```
 proxmox-iac/
 ├── terraform/                  # 单层扁平配置（无 environments/modules 拆分）
-│   ├── main.tf                 # VM 资源（for_each 遍历 vms）+ 备份任务 + RBAC
+│   ├── main.tf                 # VM 资源（for_each 遍历 vms）+ 备份任务
 │   ├── variables.tf / terraform.tfvars.example
 │   ├── providers.tf            # bpg/proxmox（ssh 用户 = terraform）
-│   └── user-data.yaml.tpl      # cloud-init user-data 片段模板
+│   └── modules/node/           # 单节点 VM/snippet/备份模块
 ├── ansible/
 │   ├── inventory/             # hosts.yml（本地，由 .example 复制）+ group_vars/pve + host_vars/
 │   ├── playbooks/             # pve.yml（唯一 playbook）
@@ -85,19 +85,19 @@ make ans-vault-init  # 一次性: 生成 vault 口令（记得备份）
 # 3) PVE day-0（新机自动以 root 连接，否则用 ansible 用户）:
 #    一次性填入 root 凭据：
 make ans-vault-edit                  # 在 group_vars/pve/vault.yml 加 pve_root_pass
-#    可选：group_vars/pve/vars.yml 里的 pve_root_ssh_key_file
-make pve-day0
+#    可选：同一个 vault.yml 里的 vault_pve_root_ssh_key_file
+make host-bootstrap
 #    会创建 terraform@pve API token 并写入
 #    terraform/ansible.auto.tfvars（gitignored，Terraform 自动加载）
 
-# 4) VM 生命周期（Terraform）：创建 VM + 备份任务 + RBAC
+# 4) VM 生命周期（Terraform）：创建 VM + 备份任务
 make vm-fleet
 ```
 
 > **PVE 全新首次 bootstrap 自动检测**：localhost 探测 play 先试 `ansible` 自动化用户
 > （先密码后密钥）；若不可达则判定为全新主机，改以 `root` 连接（先密码后可选 root
-> 密钥，来自 `group_vars/pve/vault.yml` 的 `pve_root_pass` / `vars.yml` 的
-> `pve_root_ssh_key_file`）。随后创建标准用户——`ansible`（密钥-only、NOPASSWD sudo）、
+> 密钥，来自 `group_vars/pve/vault.yml` 的 `pve_root_pass` /
+> `vault_pve_root_ssh_key_file`）。随后创建标准用户——`ansible`（密钥-only、NOPASSWD sudo）、
 > `terraform`（密钥-only、NOPASSWD sudo，供 provider 使用）、以及可选管理员用户
 > （`host_admin_user`）——并仅在 sshd 有效值不同时加固。
 > 三个用户使用固定 UID（默认 admin=1000、ansible=1001、terraform=1002）。
@@ -111,12 +111,12 @@ make vm-fleet
 |------|------|
 | `make tf-plan/apply/destroy` | Terraform 规划 / 应用 / 销毁（不渲染清单） |
 | `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
-| `make pve-day0` | **路径 A**：PVE 宿主 day-0 — base、升级、NUT、PBS-local + 存储、模板 |
-| `make vm-fleet` | **路径 B**：创建 VM（Terraform）+ 逐台备份任务 + RBAC |
+| `make host-bootstrap` | **路径 A**：PVE 宿主 bootstrap — base、升级、NUT、PBS-local + 存储、模板 |
+| `make vm-fleet` | **路径 B**：创建 VM（Terraform）+ 逐台备份任务 |
 | `make ans-templates` | 构建 cloud-init VM 模板（pve role templates 切片） |
 | `make ans-pve` | PVE 宿主：用户、base、升级、NUT、PBS-local + 存储 |
 | `make ans-upgrade` | PVE 在线 dist-upgrade（强制；重启会中断运行中 VM） |
-| `make deploy-all` | 端到端：pve-day0 + vm-fleet |
+| `make deploy-all` | 端到端：host-bootstrap + vm-fleet |
 
 ## 扩展路径（平滑升级）
 

@@ -7,7 +7,7 @@
 # Without --tags the whole role runs. Reserved (not implemented): cluster /
 # ceph / ha / watchdog.
 
-- name: Include first-run preflight (root credential check)
+- name: Include fresh-run preflight (root credential check)
   ansible.builtin.import_tasks: preflight.yml
   tags: [preflight]
 

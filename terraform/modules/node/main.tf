@@ -2,15 +2,16 @@
 # (aliased per node in standalone mode; the default provider in cluster mode).
 
 locals {
-  # Effective per-VM credentials: per-VM override > shared default. Null means
-  # "unset" (coalesce falls through); an explicit [] overrides admin_groups to
-  # "no supplementary groups".
+  # Effective per-VM credentials: per-VM override > shared default. `null`
+  # means "unset"; an explicit "" / [] is honored as an override (note:
+  # coalesce() would skip "" and would error when every argument is empty, so
+  # use explicit null checks here).
   vm_admin = {
     for name, vm in var.vms : name => {
-      admin_user      = coalesce(vm.admin_user, var.admin_user, "")
-      admin_pass      = coalesce(vm.admin_pass, var.admin_pass, "")
-      admin_groups    = coalesce(vm.admin_groups, var.vm_defaults.admin_groups)
-      ssh_pubkey_file = coalesce(vm.ssh_pubkey_file, var.vm_defaults.ssh_pubkey_file, "")
+      admin_user      = vm.admin_user != null ? vm.admin_user : var.admin_user
+      admin_pass      = vm.admin_pass != null ? vm.admin_pass : var.admin_pass
+      admin_groups    = vm.admin_groups != null ? vm.admin_groups : var.vm_defaults.admin_groups
+      ssh_pubkey_file = vm.ssh_pubkey_file != null ? vm.ssh_pubkey_file : (var.vm_defaults.ssh_pubkey_file != null ? var.vm_defaults.ssh_pubkey_file : "")
     }
   }
 
@@ -24,9 +25,22 @@ locals {
     for name, vm in var.vms : name => coalesce(vm.sshd_hardening_enabled, var.vm_defaults.sshd_hardening_enabled, false)
   }
 
-  # Effective DNS per VM: per-VM override > vm_defaults.dns.
+  # Effective DNS per VM: per-VM override > vm_defaults.dns > built-in default.
+  # This is the SINGLE place the "lan" / [] defaults are defined (the variable
+  # schemas deliberately leave the dns fields optional/nullable).
   vm_dns = {
-    for name, vm in var.vms : name => coalesce(vm.dns, var.vm_defaults.dns)
+    for name, vm in var.vms : name => {
+      domain = coalesce(
+        try(vm.dns.domain, null),
+        try(var.vm_defaults.dns.domain, null),
+        "lan",
+      )
+      servers = coalesce(
+        try(vm.dns.servers, null),
+        try(var.vm_defaults.dns.servers, null),
+        [],
+      )
+    }
   }
 
   # Effective disk storage per VM: per-VM override > this node's storage_id
@@ -43,39 +57,52 @@ locals {
   # (vm_id) values to precheck on this node.
   node_template_ids = distinct([for name, vm in var.vms : var.node.templates[vm.template].vm_id])
 
-  # cloud-init accepts comma-separated groups as well as a list; fragments are
-  # pre-rendered here (plain ${var} scalars) so the .tpl stays free of %{ }
-  # template directives and remains valid YAML for linting.
+  # cloud-init user-data is built as a Terraform object and serialized with
+  # yamlencode (guaranteed-valid YAML), prefixed with the required
+  # `#cloud-config` marker. No string fragments / templatefile directives.
+  # - no users entry when admin_user is empty (=> no admin user);
+  # - plain_text_passwd (cloud-init hashes it) since admin_pass is plaintext;
+  # - ssh key + sshd hardening only when an admin user AND a public key exist
+  #   (hardening without a user/key would lock everyone out).
   user_data = {
-    for name, admin in local.vm_admin : name => {
-      groups_csv       = join(", ", admin.admin_groups)
-      ssh_key_fragment = local.vm_ssh_pubkey[name] != "" ? "\n    ssh_authorized_keys:\n      - ${local.vm_ssh_pubkey[name]}\n" : ""
-      harden_fragment  = (local.vm_harden[name] && local.vm_ssh_pubkey[name] != "") ? "\nwrite_files:\n  - path: /etc/ssh/sshd_config.d/99-security-hardening.conf\n    content: |\n      PasswordAuthentication no\n      PermitRootLogin prohibit-password\nruncmd:\n  - systemctl restart ssh\n" : ""
-    }
+    for name, admin in local.vm_admin : name => "#cloud-config\n${yamlencode({
+      hostname = name
+      users = admin.admin_user == "" ? [] : [merge(
+        {
+          name        = admin.admin_user
+          groups      = admin.admin_groups
+          shell       = "/bin/bash"
+          sudo        = "ALL=(ALL) ALL"
+          lock_passwd = false
+        },
+        admin.admin_pass != "" ? { plain_text_passwd = admin.admin_pass } : {},
+        local.vm_ssh_pubkey[name] != "" ? { ssh_authorized_keys = [local.vm_ssh_pubkey[name]] } : {},
+      )]
+      # write_files/runcmd are always present (empty when hardening is off) so
+      # the object shape is constant and the conditional type-checks.
+      write_files = (admin.admin_user != "" && local.vm_ssh_pubkey[name] != "" && local.vm_harden[name]) ? [{
+        path    = "/etc/ssh/sshd_config.d/99-security-hardening.conf"
+        content = "PasswordAuthentication no\nPermitRootLogin prohibit-password\n"
+      }] : []
+      runcmd = (admin.admin_user != "" && local.vm_ssh_pubkey[name] != "" && local.vm_harden[name]) ? ["systemctl restart ssh"] : []
+    })}"
   }
 }
 
 # --- Per-VM cloud-init user-data snippet --------------------------------------
-# Rendered from user-data.yaml.tpl, uploaded as a PVE snippet and attached to
-# the VM. IP config / DNS stay inline on the VM resource.
+# Built as a Terraform object (yamlencode), uploaded as a PVE snippet and
+# attached to the VM. IP config / DNS stay inline on the VM resource.
 
 resource "proxmox_virtual_environment_file" "user_data" {
   for_each = var.vms
 
   content_type = "snippets"
   datastore_id = var.snippet_storage_id
-  node_name    = var.node_name
+  node_name    = var.node_hostname
 
   source_raw {
     file_name = "${each.key}-user-data.yaml"
-    data = templatefile("${path.module}/../../user-data.yaml.tpl", {
-      vm_name          = each.key
-      admin_user       = local.vm_admin[each.key].admin_user
-      admin_pass       = local.vm_admin[each.key].admin_pass
-      groups_csv       = local.user_data[each.key].groups_csv
-      ssh_key_fragment = local.user_data[each.key].ssh_key_fragment
-      harden_fragment  = local.user_data[each.key].harden_fragment
-    })
+    data      = local.user_data[each.key]
   }
 }
 
@@ -95,18 +122,18 @@ resource "terraform_data" "template_precheck" {
     interpreter = ["bash", "-c"]
     command     = <<-EOT
       set -euo pipefail
-      user="${var.ssh_username}"
+      user="${var.ssh_user}"
       host="${var.node.host}"
       ok=1
       for id in ${join(" ", [for id in local.node_template_ids : tostring(id)])}; do
         if ! ssh -o BatchMode=yes -o ConnectTimeout=5 $${user}@$${host} \
             "qm status $${id} >/dev/null 2>&1"; then
-          echo "ERROR: template vm_id $${id} missing on node ${var.node_name} ($${host}) — run 'make ans-templates' first" >&2
+          echo "ERROR: template vm_id $${id} missing on node ${var.node_hostname} ($${host}) — run 'make ans-templates' first" >&2
           ok=0
         fi
       done
       [ "$$ok" -eq 1 ] || exit 1
-      echo "template precheck OK for node ${var.node_name}"
+      echo "template precheck OK for node ${var.node_hostname}"
     EOT
   }
 }
@@ -119,7 +146,7 @@ resource "proxmox_virtual_environment_vm" "this" {
   depends_on = [terraform_data.template_precheck]
 
   name      = each.key
-  node_name = var.node_name
+  node_name = var.node_hostname
   vm_id     = each.value.vm_id
   tags      = concat(["vm_base"], each.value.tags)
   on_boot   = each.value.on_boot
@@ -223,47 +250,7 @@ resource "proxmox_backup_job" "this" {
   }
 }
 
-# --- PVE RBAC (once per independent API: every standalone node, one in a cluster)
-# Terraform owns the PAM-user grants; the bootstrap token is created by Ansible
-# day-0 and adopted here.
-
-resource "proxmox_virtual_environment_user" "ansible" {
-  count = var.manage_rbac ? 1 : 0
-
-  user_id = "ansible@pam"
-  comment = "Automation user (host OS user created by Ansible)"
-  enabled = true
-}
-
-resource "proxmox_acl" "ansible_admin" {
-  count = var.manage_rbac ? 1 : 0
-
-  user_id = proxmox_virtual_environment_user.ansible[0].user_id
-  role_id = "PVEAdmin"
-  path    = "/"
-}
-
-resource "proxmox_virtual_environment_user" "admin" {
-  count = var.manage_rbac && var.admin_user != "" ? 1 : 0
-
-  user_id = "${var.admin_user}@pam"
-  comment = "Operator daily-driver (host OS user created by Ansible)"
-  enabled = true
-}
-
-resource "proxmox_acl" "admin_administrator" {
-  count = var.manage_rbac && var.admin_user != "" ? 1 : 0
-
-  user_id = proxmox_virtual_environment_user.admin[0].user_id
-  role_id = "Administrator"
-  path    = "/"
-}
-
-# Adopt the terraform@pve bootstrap token (created by Ansible day-0) so
-# Terraform owns its lifecycle going forward.
-resource "proxmox_user_token" "terraform_bootstrap" {
-  count = var.manage_rbac ? 1 : 0
-
-  user_id    = "terraform@pve"
-  token_name = "terraform"
-}
+# PVE RBAC is owned entirely by Ansible (day-0 `rbac` slice): the terraform@pve
+# bootstrap token AND the operator <host_admin_user>@pam identity. Terraform only
+# consumes the token (api_token) to manage VMs/snippets/backups — it does NOT
+# create users/ACLs/tokens, so there is no import/self-reference problem.

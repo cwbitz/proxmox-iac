@@ -8,19 +8,19 @@
 #
 # Sensitive values do NOT belong here: per-host usernames / SSH key paths live
 # in the encrypted host_vars/<host>/vault.yml (see host_vars/example/), and the
-# first-run root password lives in the encrypted vault.yml next to this file.
+# fresh-run root password lives in the encrypted vault.yml next to this file.
 
 # --- Time & mirror & NTP -----------------------------------------------------
 timezone: Asia/Shanghai  # [OPTIONAL] any tz name, e.g. "UTC"
 
 # Package mirror for the PVE host (Debian apt) AND every VM template image.
-# Enabled when mirror_provider (tuna|ustc) or mirror_base_url is set; both empty
+# Enabled when package_mirror_provider (tuna|ustc) or package_mirror_base_url is set; both empty
 # => official repositories are kept as-is. Proxmox repos are never redirected.
-mirror_provider: tuna  # [OPTIONAL] tuna (Tsinghua) | ustc (USTC)
+package_mirror_provider: tuna  # [OPTIONAL] tuna (Tsinghua) | ustc (USTC)
 # [OPTIONAL] Custom mirror ROOT (e.g. https://mirrors.aliyun.com); each OS's
 # repository is served under its sub-path (/debian, /ubuntu, /freebsd-pkg, ...).
 # Leave empty to use the provider preset above.
-mirror_base_url: ""
+package_mirror_base_url: ""
 
 # [OPTIONAL] NTP servers (also baked into new VM templates).
 ntp_servers:
@@ -32,11 +32,13 @@ ntp_servers:
 # SSH key paths) are held in the per-host encrypted vault.yml as
 # vault_* keys and referenced from main.yml as {{ vault_* }}.
 
-# --- First-run root credentials (auto probe) -----------------------------------
-# [REQUIRED] for the first run on a fresh host: pve_root_pass must be filled
+# --- Fresh-run root credentials (auto probe) -----------------------------------
+# [REQUIRED] for the fresh run on a fresh host: pve_root_pass must be filled
 # in the encrypted group_vars/pve/vault.yml (`make ans-vault-edit`). After sshd
 # hardening root PASSWORD login stops working (one-shot); a root KEY still works.
-pve_root_ssh_key_file: "" # [OPTIONAL] root private key path, e.g. "/home/ubuntu/.ssh/id_ed25519_root"
+# The optional root KEY path is a control-node path, so it lives in the vault too
+# (vault_pve_root_ssh_key_file) and is only referenced here as an intermediate.
+pve_root_ssh_key_file: "{{ vault_pve_root_ssh_key_file | default('') }}"
 
 # --- Base toggles (all on by default; usually leave as-is) --------------------
 remove_enterprise_repo: true  # [OPTIONAL]
@@ -47,9 +49,9 @@ install_node_exporter: true  # [OPTIONAL]
 # --- PVE API / clustering (Terraform bridge) ----------------------------------
 # Used by the pve role to build the Terraform endpoints. Standalone mode emits
 # one `node_endpoint` per host; cluster mode (Phase 1+) emits `cluster_endpoint`.
-pve_api_scheme: https  # [OPTIONAL]
-pve_api_port: 8006  # [OPTIONAL]
-pve_cluster_enabled: false  # [OPTIONAL] true => single cluster_endpoint (pvecm)
+api_endpoint_scheme: ""  # [OPTIONAL] API URL scheme; empty => "https" (role default)
+api_endpoint_port: ""  # [OPTIONAL] API port; empty => 8006 (role default)
+pve_cluster_enabled: false  # [OPTIONAL] true => single cluster_endpoint (requires >= 3 PVE hosts)
 # pve_cluster_leader: pve-node-1  # [OPTIONAL] defaults to the first host
 
 # --- NUT UPS master (only if you have a UPS) -----------------------------------
@@ -58,11 +60,6 @@ pve_cluster_enabled: false  # [OPTIONAL] true => single cluster_endpoint (pvecm)
 nut_ups_user: ups  # [OPTIONAL]
 nut_driver: "" # [OPTIONAL] empty => auto-detected (e.g. usbhid-ups)
 nut_battery_charge_low: 30  # [OPTIONAL]
-
-# --- PBS backup (per host) ------------------------------------------------------
-# The disk is host-specific: pbs_datastore_device_uuid / pbs_datastore_path /
-# pbs_datastore_fs live in ansible/inventory/host_vars/<host>/main.yml (see the
-# example template), NOT in this file.
 
 # --- Cloud-init VM templates (configure BEFORE creating VMs, then `make ans-templates`) -
 # [REQUIRED] if you create VMs: fill vm_templates below. vm_id is REQUIRED.
@@ -91,7 +88,6 @@ vm_template_defaults:  # [OPTIONAL]
   bridge: vmbr0
   cores: 1
   memory_mb: 1024
-  ci_user: "{{ host_admin_user | default('admin') }}"
   timezone: "{{ timezone }}"
   ntp_servers: "{{ ntp_servers }}"
   # Raw virt-customize command lines appended to EVERY template build (no
@@ -121,10 +117,17 @@ vm_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tfv
 # NixOS cloud-init templates (opt-in, built by `make ans-nixos-templates` on a
 # Nix-enabled control node via nixos-generators — NOT the virt-customize path).
 # `format` defaults to `openstack` (ships cloud-init, so Terraform user-data
-# injection works). The repo ships a minimal template flake at
-# ansible/nix-flake (nixosConfigurations.template, nixpkgs = nixos-unstable);
-# point `flake` at it or at your own, e.g. "<path>#nixosConfigurations.<name>".
+# injection works). The repo ships a minimal template flake at ansible/nix-flake
+# (nixpkgs = nixos-unstable). `flake_ref` is a Nix flake reference of the form
+# "<flake-dir-or-URL>#<attribute-path>"; the '#' selects an output of the flake
+# (e.g. "nixosConfigurations.template"). Its base is a control-node path, so the
+# value is a vault entry (vault_nixos_flake_ref), referenced here.
 nixos_templates: []
+# Example:
+# nixos_templates:
+#   - name: nixos-generic
+#     vm_id: 91100
+#     flake_ref: "{{ vault_nixos_flake_ref }}"
 
 # --- PCIe/GPU passthrough (per host) --------------------------------------------
 # Devices (BDF/vendor ids) and the driver blacklist are host-specific:

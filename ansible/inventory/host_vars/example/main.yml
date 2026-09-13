@@ -96,5 +96,5 @@ iommu_unsafe_interrupts_enabled: false # [OPTIONAL]
 ignore_pcie_msrs: false # [OPTIONAL]
 
 # --- Global defaults ---------------------------------------------------------
-# timezone / mirror_* / ntp_servers / pve_api_* live in group_vars/pve/vars.yml;
+# timezone / mirror_* / ntp_servers / api_endpoint_* live in group_vars/pve/vars.yml;
 # override any of them here per host if needed.

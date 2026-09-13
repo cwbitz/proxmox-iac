@@ -50,7 +50,7 @@ export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
 
 .PHONY: help tf-backend encryption tf-lock tf-lock-save state-key tf-init tf-fmt tf-plan tf-apply tf-destroy \
-        ans-deps ans-lint pve-day0 ans-pve ans-upgrade ans-templates ans-nixos-templates \
+        ans-deps ans-lint host-bootstrap ans-pve ans-upgrade ans-templates ans-nixos-templates \
         ans-vault-init ans-vault-edit ans-vault-view \
         deploy-all clean
 
@@ -112,11 +112,11 @@ tf-destroy: tf-init ## Destroy all resources of the environment
 
 # ------------------------------------------------------------ Automation paths ----
 # End-to-end flows (details in docs/runbooks.md -> Automation Paths):
-#   A. pve-day0    provision the PVE host (auto-connects root/ansible)
-#   B. vm-fleet    create VMs + backup jobs + RBAC (Terraform)
+#   A. host-bootstrap  provision the PVE host (auto-connects root/ansible)
+#   B. vm-fleet    create VMs + backup jobs (Terraform)
 #   C. Operational ans-upgrade / ans-templates / ans-pve
 
-pve-day0: ## Path A: PVE host day-0 (base, upgrade, NUT, PBS-local, templates)
+host-bootstrap: ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local, templates)
 	@echo ""
 	@echo "!! Connection user is AUTO-SELECTED (localhost probe):"
 	@echo "!!   - 'ansible' user reachable (password/key)  -> connect as ansible (re-run)"
@@ -185,7 +185,7 @@ ans-vault-view: ## View a vault file (read-only); pass FILE=<path>
 
 # ------------------------------------------------------------ Pipeline ----
 
-deploy-all: pve-day0 vm-fleet ## Day0->Day2: PVE host day-0 -> Terraform VM lifecycle
+deploy-all: host-bootstrap vm-fleet ## PVE host bootstrap -> Terraform VM lifecycle
 	@echo "deploy-all done: PVE host + VM fleet provisioned"
 
 clean: ## Remove caches and collections

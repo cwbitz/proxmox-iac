@@ -11,19 +11,19 @@ are out of scope and live in their own projects.
 | Layer | Tool | Responsibility |
 |-------|------|----------------|
 | PVE host (bare metal) | **Ansible** (role `pve`) | users, base, upgrade, NUT, PBS-local + storage, cloud-init VM templates |
-| VMs | **Terraform** (bpg/proxmox) | VM lifecycle + cloud-init user-data + per-VM backup jobs + PVE RBAC |
+| VMs | **Terraform** (bpg/proxmox) | VM lifecycle + cloud-init user-data + per-VM backup jobs |
 | App stack | External `ansible-docker-stack-deployer` | Docker runtime & apps; this repo only delivers clean nodes |
 
 ## Architecture Overview
 
 ```
 make deploy-all
-  ├── pve-day0    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
+  ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
   │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs + templates
+  │           └── PVE RBAC: terraform@pve token + <host_admin_user>@pam (Administrator)
   └── vm-fleet    terraform/                        (bpg/proxmox)
         ├── VM resource + user-data snippet   (for_each over the vms map)
-        ├── proxmox_backup_job  per-VM backup jobs
-        └── proxmox_acl / proxmox_user_token    PVE RBAC
+        └── proxmox_backup_job  per-VM backup jobs
 ```
 
 Core design decisions:
@@ -34,8 +34,8 @@ Core design decisions:
   static in `ansible/inventory/hosts.yml`. No inventory is rendered by
   Terraform.
 - **cloud-init user-data snippet**: users/groups/password/ssh-key/sshd-hardening
-  are injected at VM creation via a rendered `#cloud-config`
-  (`terraform/user-data.yaml.tpl`); top-level `admin_user` / `admin_pass`
+  are injected at VM creation as a `#cloud-config` object (`yamlencode`) in
+  `terraform/modules/node`; top-level `admin_user` / `admin_pass`
   shared defaults + the `vm_defaults` object + per-VM `admin_*` overrides in the
   `vms` map.
 - **cloud-init VM templates** are built by the `pve` role (`make ans-templates`)
@@ -52,10 +52,10 @@ Core design decisions:
 ```
 proxmox-iac/
 ├── terraform/                  # single flat configuration (no environments/modules split)
-│   ├── main.tf                 # VM resources (for_each over vms) + backup jobs + RBAC
+│   ├── main.tf                 # VM resources (for_each over vms) + backup jobs
 │   ├── variables.tf / terraform.tfvars.example
 │   ├── providers.tf            # bpg/proxmox (ssh user = terraform)
-│   └── user-data.yaml.tpl      # cloud-init user-data snippet template
+│   └── modules/node/           # per-node VM/snippet/backup module
 ├── ansible/
 │   ├── inventory/             # hosts.yml (local, from .example) + group_vars/pve + host_vars/
 │   ├── playbooks/             # pve.yml (the only playbook)
@@ -92,20 +92,20 @@ make ans-vault-init  # one-time: vault password (back it up)
 # 3) PVE day-0 (auto-connects as root on a fresh host, 'ansible' otherwise):
 #    fill root credentials ONCE:
 make ans-vault-edit                  # add pve_root_pass to group_vars/pve/vault.yml
-#    optional: pve_root_ssh_key_file in group_vars/pve/vars.yml
-make pve-day0
+#    optional: vault_pve_root_ssh_key_file in the same vault.yml
+make host-bootstrap
 #    creates the terraform@pve API token and persists it to
 #    terraform/ansible.auto.tfvars (gitignored, auto-loaded by Terraform)
 
-# 4) VM lifecycle (Terraform): create VMs + backup jobs + RBAC
+# 4) VM lifecycle (Terraform): create VMs + backup jobs
 make vm-fleet
 ```
 
 > **First bootstrap on a fresh PVE host** is detected automatically: a localhost
 > probe tries the `ansible` automation user (password then key); if it is not
 > reachable the host is fresh and the run connects as `root` (password first,
-> then the optional root key — from `pve_root_pass` in
-> `group_vars/pve/vault.yml` / `pve_root_ssh_key_file` in `vars.yml`). It
+> then the optional root key — from `pve_root_pass` /
+> `vault_pve_root_ssh_key_file` in `group_vars/pve/vault.yml`). It
 > creates the standard users — `ansible` (key-only, NOPASSWD sudo), `terraform`
 > (key-only, NOPASSWD sudo, for the provider), and an optional `admin` user
 > (`host_admin_user`) — and hardens sshd only when the effective value differs.
@@ -121,12 +121,12 @@ make vm-fleet
 |---------|---------|
 | `make tf-plan/apply/destroy` | Terraform plan / apply / destroy (no inventory render) |
 | `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
-| `make pve-day0` | **Path A**: PVE host day-0 — base, upgrade, NUT, PBS-local + storage, templates |
-| `make vm-fleet` | **Path B**: create VMs (Terraform) + per-VM backup jobs + RBAC |
+| `make host-bootstrap` | **Path A**: PVE host bootstrap — base, upgrade, NUT, PBS-local + storage, templates |
+| `make vm-fleet` | **Path B**: create VMs (Terraform) + per-VM backup jobs |
 | `make ans-templates` | Build cloud-init VM templates (pve role templates slice) |
 | `make ans-pve` | PVE host (users, base, upgrade, NUT, PBS-local + storage) |
 | `make ans-upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
-| `make deploy-all` | End-to-end: pve-day0 + vm-fleet |
+| `make deploy-all` | End-to-end: host-bootstrap + vm-fleet |
 
 ## Growth Path (smooth scaling)
 

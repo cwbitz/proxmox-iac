@@ -2,11 +2,11 @@
 - name: Ensure per-host user secrets (host_admin_pass / ansible_pass)
   ansible.builtin.include_tasks: ensure_secrets.yml
   vars:
-    pve_ensure_secrets_component: users
-    pve_ensure_secrets_per_host: true
-    pve_ensure_secrets_vault_file: >-
+    ensure_secrets_component: users
+    ensure_secrets_per_host: true
+    ensure_secrets_vault_file: >-
       {{ playbook_dir }}/../inventory/host_vars/{{ inventory_hostname }}/vault.yml
-    pve_ensure_secrets_list:
+    ensure_secrets_list:
       - var: host_admin_pass
         type: hex
         length: 24

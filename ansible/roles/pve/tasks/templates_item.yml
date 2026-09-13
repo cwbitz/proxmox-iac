@@ -12,62 +12,62 @@
 - name: Assert the OS is supported
   ansible.builtin.assert:
     that:
-      - tpl.os in pve_template_presets
+      - tpl.os in vm_template_presets
     fail_msg: >-
-      pve_template_presets has no entry for os '{{ tpl.os }}'.
-      Supported: {{ pve_template_presets.keys() | sort | join(', ') }}.
+      vm_template_presets has no entry for os '{{ tpl.os }}'.
+      Supported: {{ vm_template_presets.keys() | sort | join(', ') }}.
 
 - name: Check whether the PVE template already exists
   ansible.builtin.command: qm list
   changed_when: false
-  register: pve_template_qm_list
+  register: template_qm_list
 
 - name: Skip if the template already exists
   ansible.builtin.debug:
     msg: "PVE template '{{ tpl.name }}' already exists — skipping."
-  when: tpl.name in pve_template_qm_list.stdout
+  when: tpl.name in template_qm_list.stdout
 
 - name: Build the template
-  when: tpl.name not in pve_template_qm_list.stdout
+  when: tpl.name not in template_qm_list.stdout
   block:
     - name: Resolve the preset for this template
       ansible.builtin.set_fact:
-        pve_template_preset: "{{ pve_template_presets[tpl.os] }}"
+        template_preset: "{{ vm_template_presets[tpl.os] }}"
 
     - name: Resolve flavor (explicit override or distro default)
       ansible.builtin.set_fact:
-        pve_template_flavor: >-
-          {{ tpl.flavor | default(pve_template_preset.flavor_default) }}
+        template_flavor: >-
+          {{ tpl.flavor | default(template_preset.flavor_default) }}
 
     - name: Assert the host architecture is supported by this OS preset
       ansible.builtin.assert:
         that:
-          - pve_template_host_arch in pve_template_preset.arch_naming
+          - template_host_arch in template_preset.arch_naming
         fail_msg: >-
-          Architecture '{{ pve_template_host_arch }}' is not supported for OS
-          '{{ tpl.os }}'. Supported: {{ pve_template_preset.arch_naming.keys() | join(', ') }}.
+          Architecture '{{ template_host_arch }}' is not supported for OS
+          '{{ tpl.os }}'. Supported: {{ template_preset.arch_naming.keys() | join(', ') }}.
 
     - name: Resolve distro arch name
       ansible.builtin.set_fact:
-        pve_template_distro_arch: "{{ pve_template_preset.arch_naming[pve_template_host_arch] }}"
+        template_distro_arch: "{{ template_preset.arch_naming[template_host_arch] }}"
 
     - name: Compose the base image URL
       ansible.builtin.set_fact:
-        pve_template_base_url: >-
-          {{ pve_template_preset.url
+        template_base_url: >-
+          {{ template_preset.url
              | replace('{{ os_version }}', tpl.os_version)
-             | replace('{{ flavor }}', pve_template_flavor)
-             | replace('{{ arch }}', pve_template_distro_arch)
-             | replace('{{ build }}', tpl.build | default(pve_template_preset.build | default('1.1'))) }}
+             | replace('{{ flavor }}', template_flavor)
+             | replace('{{ arch }}', template_distro_arch)
+             | replace('{{ build }}', tpl.build | default(template_preset.build | default('1.1'))) }}
 
     - name: Compose the checksum URL
       ansible.builtin.set_fact:
-        pve_template_checksum_url: >-
-          {{ pve_template_preset.checksum_url
+        template_checksum_url: >-
+          {{ template_preset.checksum_url
              | replace('{{ os_version }}', tpl.os_version)
-             | replace('{{ flavor }}', pve_template_flavor)
-             | replace('{{ arch }}', pve_template_distro_arch)
-             | replace('{{ build }}', tpl.build | default(pve_template_preset.build | default('1.1'))) }}
+             | replace('{{ flavor }}', template_flavor)
+             | replace('{{ arch }}', template_distro_arch)
+             | replace('{{ build }}', tpl.build | default(template_preset.build | default('1.1'))) }}
 
     - name: Ensure the template cache directory exists
       ansible.builtin.file:
@@ -77,82 +77,82 @@
 
     - name: Resolve the base image filename
       ansible.builtin.set_fact:
-        pve_template_base_filename: "{{ pve_template_base_url | basename }}"
+        template_base_filename: "{{ template_base_url | basename }}"
 
     - name: Check whether this base image is already cached (dedup by os/version/flavor)
       ansible.builtin.stat:
-        path: "{{ vm_template_cache_dir }}/{{ pve_template_base_filename }}"
-      register: pve_template_base_stat
+        path: "{{ vm_template_cache_dir }}/{{ template_base_filename }}"
+      register: template_base_stat
 
     - name: Download the base image (once per os/version/flavor)
       ansible.builtin.get_url:
-        url: "{{ pve_template_base_url }}"
-        dest: "{{ vm_template_cache_dir }}/{{ pve_template_base_filename }}"
+        url: "{{ template_base_url }}"
+        dest: "{{ vm_template_cache_dir }}/{{ template_base_filename }}"
         mode: "0644"
-      when: not pve_template_base_stat.stat.exists
+      when: not template_base_stat.stat.exists
 
     - name: Fetch the checksum file
       ansible.builtin.get_url:
-        url: "{{ pve_template_checksum_url }}"
-        dest: "{{ vm_template_cache_dir }}/{{ pve_template_base_filename }}.sum"
+        url: "{{ template_checksum_url }}"
+        dest: "{{ vm_template_cache_dir }}/{{ template_base_filename }}.sum"
         mode: "0644"
-      when: pve_template_preset.checksum_algorithm is defined
+      when: template_preset.checksum_algorithm is defined
 
     - name: Validate the base image checksum
       ansible.builtin.shell: >-
         set -o pipefail;
         cd {{ vm_template_cache_dir }} &&
-        {% if pve_template_preset.checksum_format | default('standard') == 'bsd' %}
-        expected=$(grep -F '{{ pve_template_base_filename }}' "{{ pve_template_base_filename }}.sum" | sed -E 's/.*= ([0-9a-fA-F]+).*/\1/') &&
-        actual=$({{ pve_template_preset.checksum_algorithm }}sum "{{ pve_template_base_filename }}" | awk '{print $1}') &&
+        {% if template_preset.checksum_format | default('standard') == 'bsd' %}
+        expected=$(grep -F '{{ template_base_filename }}' "{{ template_base_filename }}.sum" | sed -E 's/.*= ([0-9a-fA-F]+).*/\1/') &&
+        actual=$({{ template_preset.checksum_algorithm }}sum "{{ template_base_filename }}" | awk '{print $1}') &&
         [ -n "$expected" ] && [ "$expected" = "$actual" ]
         {% else %}
-        grep -q "{{ pve_template_base_filename }}" "{{ pve_template_base_filename }}.sum" &&
-        {{ pve_template_preset.checksum_algorithm }}sum -c "{{ pve_template_base_filename }}.sum"
-        | grep -w "{{ pve_template_base_filename }}" || exit 1
+        grep -q "{{ template_base_filename }}" "{{ template_base_filename }}.sum" &&
+        {{ template_preset.checksum_algorithm }}sum -c "{{ template_base_filename }}.sum"
+        | grep -w "{{ template_base_filename }}" || exit 1
         {% endif %}
       args:
         executable: /bin/bash
       changed_when: false
-      when: pve_template_preset.checksum_algorithm is defined
+      when: template_preset.checksum_algorithm is defined
 
     - name: Skip checksum verification (no published sums)
       ansible.builtin.debug:
         msg: "No checksum for {{ tpl.os }} — skipping verification."
-      when: not (pve_template_preset.checksum_algorithm is defined)
+      when: not (template_preset.checksum_algorithm is defined)
 
     - name: Extract tar archives (Kali tar.xz)
       ansible.builtin.unarchive:
-        src: "{{ vm_template_cache_dir }}/{{ pve_template_base_filename }}"
+        src: "{{ vm_template_cache_dir }}/{{ template_base_filename }}"
         dest: "{{ vm_template_cache_dir }}"
         remote_src: true
-      when: pve_template_preset.archive is defined and pve_template_preset.archive == 'tar.xz'
+      when: template_preset.archive is defined and template_preset.archive == 'tar.xz'
 
     - name: Decompress xz images (FreeBSD qcow2.xz / raw.xz)
-      ansible.builtin.command: xz -df {{ vm_template_cache_dir }}/{{ pve_template_base_filename }}
+      ansible.builtin.command: xz -df {{ vm_template_cache_dir }}/{{ template_base_filename }}
       changed_when: true
-      when: pve_template_preset.archive is defined and pve_template_preset.archive == 'xz'
+      when: template_preset.archive is defined and template_preset.archive == 'xz'
 
     - name: Resolve the unpacked image path
       ansible.builtin.set_fact:
-        pve_template_image: >-
+        template_image: >-
           {{ (vm_template_cache_dir + '/'
-              + (pve_template_base_filename | replace('.tar.xz', '.qcow2') | replace('.qcow2.xz', '.qcow2') | replace('.raw.xz', '.raw')))
-             if pve_template_preset.archive is defined
-             else (vm_template_cache_dir + '/' + pve_template_base_filename) }}
+              + (template_base_filename | replace('.tar.xz', '.qcow2') | replace('.qcow2.xz', '.qcow2') | replace('.raw.xz', '.raw')))
+             if template_preset.archive is defined
+             else (vm_template_cache_dir + '/' + template_base_filename) }}
 
     - name: Check for an existing working copy
       ansible.builtin.stat:
         path: "{{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2"
-      register: pve_template_work_stat
+      register: template_work_stat
 
     - name: Copy the base image to a working copy
       ansible.builtin.copy:
-        src: "{{ pve_template_image }}"
+        src: "{{ template_image }}"
         dest: "{{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2"
         remote_src: true
         mode: "0644"
-      when: not pve_template_work_stat.stat.exists
+      when: not template_work_stat.stat.exists
 
     - name: Render the virt-customize commands file (common + distro customization)
       ansible.builtin.template:
@@ -160,8 +160,8 @@
         dest: "{{ vm_template_cache_dir }}/{{ tpl.name }}-customize.txt"
         mode: "0600"
       vars:
-        pve_template_os: "{{ tpl.os }}"
-        pve_template_extra_commands: >-
+        template_os: "{{ tpl.os }}"
+        template_extra_commands: >-
           {{ (tpl.customize | default({})).extra_commands | default([])
              + (vm_template_defaults.extra_commands | default([])) }}
 
@@ -169,9 +169,9 @@
       ansible.builtin.command: >-
         virt-customize -a {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
         --commands-from-file {{ vm_template_cache_dir }}/{{ tpl.name }}-customize.txt
-      register: pve_template_customize
+      register: template_customize
       changed_when: true
-      when: not pve_template_work_stat.stat.exists
+      when: not template_work_stat.stat.exists
 
     - name: Sparsify and compress the customized image
       ansible.builtin.command: >-
@@ -179,14 +179,14 @@
         {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
         {{ vm_template_cache_dir }}/{{ tpl.name }}-zc.qcow2
       changed_when: true
-      when: not pve_template_work_stat.stat.exists
+      when: not template_work_stat.stat.exists
 
     - name: Replace the working image with the compressed one
       ansible.builtin.command: >-
         mv -f {{ vm_template_cache_dir }}/{{ tpl.name }}-zc.qcow2
         {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
       changed_when: true
-      when: not pve_template_work_stat.stat.exists
+      when: not template_work_stat.stat.exists
 
     - name: Create the template VM (no media, no disk)
       ansible.builtin.command: >-
@@ -199,7 +199,7 @@
         --serial0 socket
         --vga serial0
         --agent enabled=1
-        --ostype {{ pve_template_preset.ostype | default('l26') }}
+        --ostype {{ template_preset.ostype | default('l26') }}
         --machine q35
       changed_when: true
 
@@ -218,7 +218,6 @@
         --boot order=scsi0
         --ide2 {{ vm_template_defaults.storage }}:cloudinit
         --ipconfig0 ip=dhcp
-        --ciuser {{ vm_template_defaults.ci_user }}
       changed_when: true
 
     - name: Convert to a PVE template

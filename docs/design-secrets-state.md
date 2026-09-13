@@ -39,7 +39,8 @@ Today:
 
 - `terraform/terraform.tfvars` is **gitignored** but holds `admin_user` /
   `admin_pass` in plaintext.
-- `admin_pass` is consumed by `terraform/user-data.yaml.tpl`, uploaded as a
+- `admin_pass` is consumed by the cloud-init user-data object in
+  `terraform/modules/node/main.tf` (serialized with `yamlencode`), uploaded as a
   snippet (`proxmox_virtual_environment_file.source_raw.data`) and recorded in
   `terraform_data.template_precheck.input` — both persisted to **state**.
 - State is local `terraform/tfstate` (plaintext JSON, gitignored).

@@ -12,13 +12,13 @@
 
 - name: Resolve template source arch naming
   ansible.builtin.set_fact:
-    pve_template_host_arch: "{{ ansible_facts.architecture | default('') }}"
+    template_host_arch: "{{ ansible_facts.architecture | default('') }}"
 
 - name: Assert libguestfs-tools availability (virt-customize)
   ansible.builtin.shell: command -v virt-customize # noqa: command-instead-of-shell
   changed_when: false
   failed_when: false
-  register: pve_template_vc_bin
+  register: template_vc_bin
 
 - name: Install libguestfs-tools when missing
   ansible.builtin.apt:
@@ -26,7 +26,7 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
-  when: pve_template_vc_bin.rc != 0
+  when: template_vc_bin.rc != 0
 
 - name: Create cloud-init VM templates
   ansible.builtin.include_tasks: templates_item.yml

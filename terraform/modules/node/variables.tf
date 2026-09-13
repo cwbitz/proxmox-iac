@@ -14,7 +14,7 @@ terraform {
 
 # --- Node topology (from the generated `nodes` map) ---------------------------
 
-variable "node_name" {
+variable "node_hostname" {
   description = "PVE node name this module manages (the actual hostname)."
   type        = string
 }
@@ -64,9 +64,9 @@ variable "vms" {
     ssh_pubkey_file        = optional(string)
     sshd_hardening_enabled = optional(bool)
     dns = optional(object({
-      domain  = optional(string, "lan")
-      servers = optional(list(string), [])
-    }), null)
+      domain  = optional(string)
+      servers = optional(list(string))
+    }))
     backup = optional(object({
       storage      = string
       schedule     = optional(string, "0 2 * * *")
@@ -84,30 +84,26 @@ variable "snippet_storage_id" {
   type        = string
 }
 
-variable "ssh_username" {
+variable "ssh_user" {
   description = "SSH user for the template precheck (the dedicated 'terraform' user)."
   type        = string
 }
 
-# --- Cluster-level RBAC ownership ---------------------------------------------
-# Standalone: each node owns its own users/ACLs/token (all modules true).
-# Cluster: the objects are cluster-wide, so only ONE module may manage them.
-
-variable "manage_rbac" {
-  description = "Whether this module creates the PVE users/ACLs/bootstrap token. Must be true for exactly one module in cluster mode; true for every module in standalone mode."
-  type        = bool
-}
-
 # --- Shared VM admin identity (per-VM overrides live in `vms`) ----------------
+# These are the credentials of the user created INSIDE each VM by cloud-init.
+# They are a Terraform-only concern and are UNRELATED to the PVE host's
+# `host_admin_user` (which Ansible owns, along with all PVE RBAC).
 
 variable "admin_user" {
-  type      = string
-  sensitive = true
+  description = "Shared cloud-init admin username (per-VM override: vms.<name>.admin_user). Empty => no admin user in the VM."
+  type        = string
+  sensitive   = true
 }
 
 variable "admin_pass" {
-  type      = string
-  sensitive = true
+  description = "Shared cloud-init admin password (per-VM override: vms.<name>.admin_pass). Empty => no admin password."
+  type        = string
+  sensitive   = true
 }
 
 # Fleet-wide defaults merged into each VM when the per-VM field is unset.
@@ -117,8 +113,8 @@ variable "vm_defaults" {
     ssh_pubkey_file        = optional(string)
     sshd_hardening_enabled = optional(bool, false)
     dns = optional(object({
-      domain  = optional(string, "lan")
-      servers = optional(list(string), [])
-    }), { domain = "lan", servers = [] })
+      domain  = optional(string)
+      servers = optional(list(string))
+    }))
   })
 }

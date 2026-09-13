@@ -2,29 +2,29 @@
 # (gitignored). [REQUIRED] = you must set it; [OPTIONAL] = has a working default.
 #
 # Naming:
-#   * `pve_*`         = PVE-specific settings. We deliberately avoid a generic
-#                       `proxmox_*` prefix because the Proxmox product line also
-#                       includes PBS and PMG.
+#   * Connection settings are `tls_insecure` / `api_token` / `ssh_user`; we
+#     avoid a generic `proxmox_*` prefix because the Proxmox product line also
+#     includes PBS and PMG.
 #   * `*_storage_id`  = where VM disks / templates live (a PVE storage, e.g.
 #                       local-lvm). The PBS backup repository keeps the term
 #                       `datastore` so the two are not confused.
 
 # --- Connection (one provider per node; see providers.tf / nodes.auto.tf) -----
 
-variable "pve_insecure" {
+variable "tls_insecure" {
   description = "[OPTIONAL] Skip TLS verification (self-signed PVE cert)"
   type        = bool
   default     = true
 }
 
-variable "pve_api_token" {
-  description = "Auto-filled by `make pve-day0` into the gitignored terraform/ansible.auto.tfvars; do not set here. Falls back to env PROXMOX_VE_API_TOKEN."
+variable "api_token" {
+  description = "Auto-filled by `make host-bootstrap` into the gitignored terraform/ansible.auto.tfvars; do not set here. Falls back to env PROXMOX_VE_API_TOKEN."
   type        = string
   sensitive   = true
   default     = ""
 }
 
-variable "pve_ssh_username" {
+variable "ssh_user" {
   description = "[OPTIONAL] SSH user for node access (the dedicated 'terraform' user; never root)"
   type        = string
   default     = "terraform"
@@ -74,19 +74,23 @@ variable "snippet_storage_id" {
 }
 
 # --- Shared VM admin identity (defaults; per-VM overrides live in the vms map) --
+# Credentials of the user cloud-init creates INSIDE each VM. Terraform-only and
+# fully decoupled from the PVE host's `host_admin_user` (Ansible owns the host
+# OS user and all PVE RBAC). Set explicitly to create the VM admin user; empty
+# => no admin user in the VM.
 # Both are sensitive: plan/apply output is redacted. NOTE: `sensitive` is display
 # redaction only — values remain plaintext in terraform.tfvars and in the state
 # file. At-rest protection is a separate concern (roadmap: SOPS / encrypted state).
 
 variable "admin_user" {
-  description = "[OPTIONAL] Shared cloud-init admin username (should match host_admin_user on the host). Empty => no admin user. Per-VM override: vms.<name>.admin_user"
+  description = "[OPTIONAL] Shared cloud-init admin username created inside each VM. Empty => no admin user. Per-VM override: vms.<name>.admin_user"
   type        = string
   sensitive   = true
   default     = ""
 }
 
 variable "admin_pass" {
-  description = "[OPTIONAL] Shared cloud-init admin password (password sudo). Empty => no admin password. Per-VM override: vms.<name>.admin_pass"
+  description = "[OPTIONAL] Shared cloud-init admin password (password sudo) for the in-VM user. Empty => no admin password. Per-VM override: vms.<name>.admin_pass"
   type        = string
   sensitive   = true
   default     = ""
@@ -101,9 +105,9 @@ variable "vm_defaults" {
     ssh_pubkey_file        = optional(string)
     sshd_hardening_enabled = optional(bool, false)
     dns = optional(object({
-      domain  = optional(string, "lan")
-      servers = optional(list(string), [])
-    }), { domain = "lan", servers = [] })
+      domain  = optional(string)
+      servers = optional(list(string))
+    }))
   })
   default = {}
 }
@@ -154,11 +158,11 @@ variable "vms" {
     admin_groups           = optional(list(string))
     ssh_pubkey_file        = optional(string)
     sshd_hardening_enabled = optional(bool)
-    # Per-VM DNS override (unset => vm_defaults.dns).
+    # Per-VM DNS override (unset => vm_defaults.dns => built-in default).
     dns = optional(object({
-      domain  = optional(string, "lan")
-      servers = optional(list(string), [])
-    }), null)
+      domain  = optional(string)
+      servers = optional(list(string))
+    }))
     # Optional per-VM backup job (created by Terraform proxmox_backup_job).
     backup = optional(object({
       storage      = string

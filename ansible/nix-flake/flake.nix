@@ -14,8 +14,8 @@
 #   you pin (e.g. "26.05").
 #
 # To customize this template, extend the module list of
-# `nixosConfigurations.template` or point the `flake` entry in vars.yml at your
-# own flake exposing a `nixosConfigurations.<name>` output.
+# `nixosConfigurations.template` or point the `flake_ref` entry in vars.yml at
+# your own flake exposing a `nixosConfigurations.<name>` output.
 
 {
   description = "Minimal NixOS cloud-init VM template (openstack format)";

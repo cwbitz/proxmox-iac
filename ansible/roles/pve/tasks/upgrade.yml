@@ -2,11 +2,11 @@
 - name: Check for pveversion binary (must be a PVE host)
   ansible.builtin.stat:
     path: /usr/bin/pveversion
-  register: pve_upgrade_pveversion_bin
+  register: pveversion_bin
 
 - name: Fail if target is not a Proxmox VE host
   ansible.builtin.assert:
-    that: pve_upgrade_pveversion_bin.stat.exists
+    that: pveversion_bin.stat.exists
     fail_msg: >-
       pveversion not found -- this playbook must only run on hosts in the
       [pve] inventory group.
@@ -22,33 +22,33 @@
       { qm list 2>/dev/null | awk 'NR>1 && $3=="running"';
         pct list 2>/dev/null | awk 'NR>1 && $2=="running"'; } | wc -l
     executable: /bin/bash
-  register: pve_upgrade_running_guests
+  register: running_guests
   changed_when: false
   failed_when: false
   when: require_fresh_install
 
 - name: Decide whether to run the upgrade
   ansible.builtin.set_fact:
-    pve_upgrade_run: >-
+    run_upgrade: >-
       {{ (not require_fresh_install) or
-         (pve_upgrade_running_guests is defined and
-          pve_upgrade_running_guests.stdout | int == 0) }}
+         (running_guests is defined and
+          running_guests.stdout | int == 0) }}
 
 - name: Report skipped upgrade (not a fresh install)
   ansible.builtin.debug:
     msg: >-
       Running guests detected -- dist-upgrade skipped by the fresh-install
       guard. Use 'make ans-upgrade' to force on production nodes.
-  when: require_fresh_install and not pve_upgrade_run
+  when: require_fresh_install and not run_upgrade
 
 # --- Online upgrade --------------------------------------------------------
 
 - name: Perform online upgrade
-  when: pve_upgrade_run
+  when: run_upgrade
   block:
     - name: Capture running kernel before upgrade
       ansible.builtin.set_fact:
-        pve_upgrade_running_kernel: "{{ ansible_facts.kernel }}"
+        running_kernel: "{{ ansible_facts.kernel }}"
 
     - name: Run apt dist-upgrade
       ansible.builtin.apt:
@@ -56,12 +56,12 @@
         update_cache: true
         cache_valid_time: 0
         dpkg_options: force-confold,force-confdef
-      when: pve_upgrade_dist_upgrade
+      when: run_dist_upgrade
 
     - name: Autoremove orphaned packages
       ansible.builtin.apt:
         autoremove: true
-      when: pve_upgrade_autoremove
+      when: upgrade_autoremove
 
     - name: Find newest installed kernel image
       ansible.builtin.shell:
@@ -71,52 +71,52 @@
         executable: /bin/bash
       changed_when: false
       failed_when: false
-      register: pve_upgrade_newest_kernel
+      register: newest_kernel
 
     - name: Reboot if a new kernel was installed
       ansible.builtin.reboot:
-        reboot_timeout: "{{ pve_upgrade_reboot_timeout }}"
+        reboot_timeout: "{{ reboot_timeout }}"
       when:
-        - pve_upgrade_reboot_on_kernel
-        - pve_upgrade_newest_kernel.stdout | length > 0
-        - pve_upgrade_newest_kernel.stdout != pve_upgrade_running_kernel
+        - reboot_on_kernel_upgrade
+        - newest_kernel.stdout | length > 0
+        - newest_kernel.stdout != running_kernel
 
     - name: List installed Proxmox kernel packages
       ansible.builtin.command: >-
         dpkg-query -W -f='${Package}\n' 'pve-kernel-*' 'proxmox-kernel-*'
       changed_when: false
       failed_when: false
-      register: pve_upgrade_kernel_packages
+      register: kernel_packages
       when: remove_old_kernels
 
     - name: Compute stale kernels (older than the running one, not the newest)
       ansible.builtin.set_fact:
-        pve_upgrade_stale_kernels: >-
-          {{ pve_upgrade_kernel_packages.stdout_lines
-             | reject('search', pve_upgrade_running_kernel)
-             | reject('search', pve_upgrade_newest_kernel.stdout)
+        stale_kernels: >-
+          {{ kernel_packages.stdout_lines
+             | reject('search', running_kernel)
+             | reject('search', newest_kernel.stdout)
              | list }}
       when: remove_old_kernels
 
     - name: Purge stale Proxmox kernels
       ansible.builtin.apt:
-        name: "{{ pve_upgrade_stale_kernels }}"
+        name: "{{ stale_kernels }}"
         state: absent
         autoremove: true
       when:
         - remove_old_kernels
-        - pve_upgrade_stale_kernels is defined
-        - pve_upgrade_stale_kernels | length > 0
-        - pve_upgrade_newest_kernel.stdout | length > 0
-        - pve_upgrade_newest_kernel.stdout == ansible_facts.kernel
+        - stale_kernels is defined
+        - stale_kernels | length > 0
+        - newest_kernel.stdout | length > 0
+        - newest_kernel.stdout == ansible_facts.kernel
 
     - name: Show PVE version summary
       ansible.builtin.command: pveversion -v
       changed_when: false
-      register: pve_upgrade_pveversion
-      when: pve_upgrade_show_pveversion
+      register: pveversion_value
+      when: show_pveversion
 
     - name: Print PVE version summary
       ansible.builtin.debug:
-        var: pve_upgrade_pveversion.stdout_lines
-      when: pve_upgrade_show_pveversion
+        var: pveversion_value.stdout_lines
+      when: show_pveversion

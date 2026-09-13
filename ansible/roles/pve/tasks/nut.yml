@@ -4,9 +4,9 @@
 - name: Ensure NUT secrets exist in the project vault
   ansible.builtin.include_tasks: ensure_secrets.yml
   vars:
-    pve_ensure_secrets_component: nut
-    pve_ensure_secrets_vault_file: "{{ group_vault_file }}"
-    pve_ensure_secrets_list:
+    ensure_secrets_component: nut
+    ensure_secrets_vault_file: "{{ group_vault_file }}"
+    ensure_secrets_list:
       - { var: nut_slave_pass, type: hex, length: 24 }
       - { var: nut_admin_pass, type: hex, length: 24 }
 
@@ -43,12 +43,12 @@
     executable: /bin/bash
   changed_when: false
   failed_when: false
-  register: pve_nut_scan_result
+  register: nut_scan_result
 
 - name: Set effective UPS driver
   ansible.builtin.set_fact:
-    pve_nut_ups_found: "{{ pve_nut_scan_result.stdout | length > 0 }}"
-    nut_driver: "{{ nut_driver | default(pve_nut_scan_result.stdout, true) }}"
+    nut_ups_found: "{{ nut_scan_result.stdout | length > 0 }}"
+    nut_driver: "{{ nut_driver | default(nut_scan_result.stdout, true) }}"
 
 - name: Warn and skip UPS configuration (no supported UPS detected)
   ansible.builtin.debug:
@@ -56,29 +56,29 @@
       No supported UPS detected by nut-scanner on this host. UPS configuration
       is skipped. If a UPS is connected, check the USB link and the NUT hardware
       compatibility list.
-  when: not pve_nut_ups_found
+  when: not nut_ups_found
 
 - name: Validate the detected NUT driver binary exists
   ansible.builtin.shell: >-
     test -e /lib/nut/{{ nut_driver }} || test -e /usr/lib/nut/{{ nut_driver }}
   changed_when: false
   failed_when: false
-  register: pve_nut_driver_bin
-  when: pve_nut_ups_found
+  register: nut_driver_bin
+  when: nut_ups_found
 
 - name: Fail on unknown NUT driver
   ansible.builtin.assert:
-    that: pve_nut_driver_bin.rc == 0
+    that: nut_driver_bin.rc == 0
     fail_msg: >-
       Driver '{{ nut_driver }}' was not found in /lib/nut or /usr/lib/nut.
       The driver is bundled with the nut-server package; install it or override
       nut_driver.
-  when: pve_nut_ups_found
+  when: nut_ups_found
 
 # --- UPS configuration (only when a supported UPS is present) ----------------
 
 - name: Configure NUT master
-  when: pve_nut_ups_found
+  when: nut_ups_found
   block:
     - name: Assert a valid UPS identifier
       ansible.builtin.assert:
@@ -146,11 +146,11 @@
     - name: Verify UPS status via upsc
       ansible.builtin.command: "upsc {{ nut_ups_user }}@127.0.0.1 ups.status"
       changed_when: false
-      register: pve_nut_upsc_status
+      register: nut_upsc_status
       retries: 5
       delay: 2
-      until: pve_nut_upsc_status.rc == 0
+      until: nut_upsc_status.rc == 0
 
     - name: Report UPS status
       ansible.builtin.debug:
-        msg: "UPS status: {{ pve_nut_upsc_status.stdout }}"
+        msg: "UPS status: {{ nut_upsc_status.stdout }}"

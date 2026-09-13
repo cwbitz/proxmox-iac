@@ -3,7 +3,7 @@
   ansible.builtin.command: sshd -T
   become: true
   changed_when: false
-  register: pve_sshd_effective
+  register: sshd_effective
   when: host_sshd_hardening_enabled | default(true)
 
 # Hardening is applied via a drop-in file (only when the effective value
@@ -24,6 +24,6 @@
   when:
     - host_sshd_hardening_enabled | default(true)
     - >-
-      'passwordauthentication no' not in (pve_sshd_effective.stdout | lower) or
-      'permitrootlogin prohibit-password' not in (pve_sshd_effective.stdout | lower)
+      'passwordauthentication no' not in (sshd_effective.stdout | lower) or
+      'permitrootlogin prohibit-password' not in (sshd_effective.stdout | lower)
   notify: Restart ssh

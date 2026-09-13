@@ -68,9 +68,9 @@ whenever a new converged convention is decided.
   object; its PVE connection settings keep the `pve_*` prefix.
 - **Role `defaults/` vs operator knobs (placement convention)**: `roles/pve/defaults/main.yml`
   holds ONLY (a) **static presets** / deployment-independent lookup tables
-  (`pve_mirror_presets`, `pve_mirror_os_path`, `pve_repo_profiles`,
-  `pve_template_presets`) and (b) **role-internal constants / derived values**
-  (`group_vault_file`, `pve_terraform_auto_tfvars_file`, fixed UIDs, RBAC/NUT/PBS
+  (`package_mirror_presets`, `package_mirror_os_path`, `package_repo_profiles`,
+  `vm_template_presets`) and (b) **role-internal constants / derived values**
+  (`group_vault_file`, `terraform_auto_tfvars_file`, fixed UIDs, RBAC/NUT/PBS
   internals, `pbs_supported_fs`, assertion constants). **Operator knobs** are
   split by scope: group-wide settings (timezone / mirror / NTP / repo / UPS /
   template toggles) live in `group_vars/pve/vars.yml` (template
@@ -81,7 +81,7 @@ whenever a new converged convention is decided.
   a knob supplies its own safe fallback inline (`pcie_passthrough_enabled |
   default(false)`, `vfio_blacklist_drivers | default([])`, `host_sshd_hardening_enabled |
   default(true)`) or resolves it once via a task-level `set_fact` with a default
-  (e.g. `pve_pbs_datastore_fs`), so the role still runs when the knob is absent.
+  (e.g. `pbs_datastore_fs`), so the role still runs when the knob is absent.
   Required inputs instead fail loudly via `assert`. Rationale: one authoritative
   source for operator settings, no duplicated default values.
 - **Standard users (Ansible side, PVE host)**: the `ansible` automation user
@@ -111,15 +111,17 @@ whenever a new converged convention is decided.
   `ansible_pass` (per-host, auto-generated), `vault_host_admin_user` /
   `vault_host_ansible_ssh_pubkey_file` / `vault_host_admin_ssh_pubkey_file` /
   `vault_host_terraform_ssh_pubkey_file` (per-host, operator-set),
-  `pbs_backup_pass` / `nut_slave_pass` / `nut_admin_pass`
-  (pve vault).
-- **First-run root connection (auto probe)**: `pve.yml` starts with a localhost
+  `vault_pve_root_ssh_key_file` / `vault_nixos_flake_ref` (pve vault,
+  operator-set; control-node paths), `pbs_backup_pass` / `nut_slave_pass` /
+  `nut_admin_pass` (pve vault).
+- **Fresh-run root connection (auto probe)**: `pve.yml` starts with a localhost
   probe that tries the `ansible` automation user — password (per-host vault,
   non-interactive via `sshpass`) first, then key (SSH agent, `BatchMode`). If
   reachable, day-0 was done and the run connects as `ansible`; otherwise the
   host is fresh and the run connects as `root`, trying `pve_root_pass`
   (encrypted `group_vars/pve/vault.yml`) first then the optional
-  `pve_root_ssh_key_file` (`group_vars/pve/vars.yml`) via
+  `vault_pve_root_ssh_key_file` (same vault; referenced as the intermediate
+  `pve_root_ssh_key_file`) via
   `PreferredAuthentications=password,publickey`. The chosen connection vars are
   injected per-run with `add_host`, so hosts.yml does NOT set a connection user;
   the fallback default `remote_user = ansible` lives in `ansible.cfg`, and no
@@ -168,47 +170,53 @@ whenever a new converged convention is decided.
   single state. The pve role generates `terraform/nodes.auto.tf` (gitignored)
   with, per PVE host, either a provider alias bound to that node's
   `node_endpoint` (standalone mode) or the default provider (cluster mode,
-  single `cluster_endpoint`), plus one `module "pve-node"` per node. All
-  VM/snippet/backup resources live in `terraform/modules/pve-node`; cluster-wide
-  RBAC objects (users/ACLs/bootstrap token) are managed by exactly one module
-  (`manage_rbac`), while standalone nodes each manage their own. Adding a host
+  single `cluster_endpoint`), plus one `module "node"` instance per node. All
+  VM/snippet/backup resources live in `terraform/modules/node`. PVE RBAC is
+  entirely Ansible-owned (see below), so the per-node modules are interchangeable
+  and there is no cluster-singleton concern. Adding a host
   to `hosts.yml` + `host_vars/<host>/` is enough — the generated topology and
-  tfvars refresh on the next `make pve-day0` / `make ans-pve` (no HCL edits).
+  tfvars refresh on the next `make host-bootstrap` / `make ans-pve` (no HCL edits).
 - **Provider endpoints (bridge)**: the operator does NOT set endpoints in
   tfvars. The pve role builds them from the inventory: standalone mode emits
   `node_endpoint = { <node> = "<scheme>://<ansible_host>:<port>/" }` (one per
-  host); cluster mode emits a single `cluster_endpoint` (`pve_api_scheme` /
-  `pve_api_port` pick the port/scheme). A domain is NOT required — TLS
-  verification can be skipped (`pve_insecure`) for the self-signed PVE cert. The
+  host); cluster mode emits a single `cluster_endpoint` (`api_endpoint_scheme` /
+  `api_endpoint_port` pick the scheme/port). A domain is NOT required — TLS
+  verification can be skipped (`tls_insecure`) for the self-signed PVE cert. The
   SSH precheck host comes from `nodes.<node>.host` (`ansible_host`). Prefix note:
-  connection variables use `pve_*`, NOT `proxmox_*`, because the Proxmox product
+  the Terraform connection settings are `tls_insecure` / `api_token` /
+  `ssh_user`; we avoid a generic `proxmox_*` prefix because the Proxmox product
   line also includes PBS/PMG; `*_storage_id` = the PVE storage holding VM disks,
   while the PBS backup repository keeps the term `datastore`.
 - **Cloud-init VM user-data (Terraform, snippet-based)**: users/groups/
   password/ssh-key/sshd-hardening are injected at VM creation via a rendered
-  `#cloud-config` snippet (`terraform/user-data.yaml.tpl`,
-  uploaded as a PVE snippet and attached with `user_data_file_id`). The
-  template MUST set `hostname: <vm_name>` explicitly (custom user-data
-  overrides the PVE-injected local-hostname). `ip_config`/`dns` stay inline on
+  `#cloud-config` snippet built as a Terraform object (`yamlencode`) in
+  `terraform/modules/node/main.tf`, uploaded as a PVE snippet and attached with
+  `user_data_file_id`. The config MUST set `hostname: <vm_name>` explicitly
+  (custom user-data overrides the PVE-injected local-hostname). `ip_config`/
+  `dns` stay inline on
   the VM resource. `admin_pass` (and `admin_user`) are shared defaults and may be
-  empty (=> no admin user); sshd hardening is applied only when a public key is
-  present AND the VM's effective `sshd_hardening_enabled` is true. This is the ONLY
+  empty (=> no admin user); the in-VM user is a Terraform-only concern, fully
+  decoupled from the PVE host's `host_admin_user`. sshd hardening is applied only
+  when a public key is present AND the VM's effective `sshd_hardening_enabled`
+  is true. This is the ONLY
   place VM users/hardening are configured — never in the cloud-init template
   build (Part B).
 - **Automation paths** are named end-to-end flows, one Make target each
-  (`pve-day0`, `vm-fleet`, `ans-templates`, `deploy-all`), documented in
+  (`host-bootstrap`, `vm-fleet`, `ans-templates`, `deploy-all`), documented in
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
-  decoupled: `pve-day0` (Ansible: base + upgrade + NUT + PBS + templates)
-  runs before `vm-fleet` (Terraform: create VMs + backup jobs + RBAC).
-- **PVE RBAC (split by tool)**: `ansible@pam` -> PVEAdmin and
-  `<host_admin_user>@pam` -> Administrator (ACL at `/`) are managed by
-  TERRAFORM (`proxmox_virtual_environment_user` / `proxmox_acl`). The ONLY
-  Ansible-side RBAC item is the **`terraform@pve` bootstrap API token**
-  (`pve role rbac slice`, day-0, `pveum`), whose secret is persisted to the
-  gitignored `terraform/ansible.auto.tfvars` (auto-loaded by Terraform) and
-  printed once; Terraform then adopts it (`proxmox_user_token`,
-  `terraform import`). pvesh/pveum never creates PAM users (OS-layer,
-  Ansible users slice does).
+  decoupled: `host-bootstrap` (Ansible: base + upgrade + NUT + PBS + templates)
+  runs before `vm-fleet` (Terraform: create VMs + backup jobs).
+- **PVE RBAC (Ansible-owned)**: the pve role's `rbac` slice owns ALL PVE-side
+  RBAC on day-0: (a) the **`terraform@pve` bootstrap API token**, granted a
+  least-privilege **custom role** (`TerraformProvisioner`: all VM.* + Datastore.*
+  + `Sys.Audit`; the provider manages no RBAC, so no `Permissions.Modify` is
+  needed), whose secret is persisted to the gitignored
+  `terraform/ansible.auto.tfvars`; and (b) the operator
+  **`<host_admin_user>@pam`** PVE identity -> Administrator (ACL at `/`). The OS
+  users are created by the `users` slice; the `ansible` OS user deliberately
+  gets NO PVE identity. Terraform only consumes `api_token` and never creates
+  users/ACLs/tokens (no import / self-reference problem); pvesh/pveum never
+  creates PAM OS users (OS-layer, Ansible users slice does).
 - **PVE online upgrade (pve role upgrade slice)**: guarded dist-upgrade
   (fresh-install guard) + kernel-change reboot; once the newest kernel is
   booted it also purges Proxmox kernels older than the running one
@@ -253,7 +261,7 @@ whenever a new converged convention is decided.
   (`host_vars/example/vault.yml.example`) are committed. The vault password
   stays OUTSIDE the repo at `~/.config/projects/proxmox-iac/vault_pass`.
   Auto-generated secrets (e.g. NUT passwords) are written by the role on the
-  controller, accumulated in a `pve_generated_secrets` fact, and printed in a
+  controller, accumulated in a `generated_secrets` fact, and printed in a
   unified summary at the end of the run. `pbs_backup_pass` stays
   Ansible-generated (vault) — Terraform's backup jobs reference storage IDs
   only, so **no shared secret layer is extracted**; if a future PBS storage
@@ -297,12 +305,12 @@ whenever a new converged convention is decided.
 - **Package mirror (pve role `mirror` slice)**: one `mirror_*` setting covers
   both the PVE host's **Debian archive** sources (deb.debian.org /
   security.debian.org, one-line and deb822, TUNA by default via
-  `mirror_provider: tuna` in `group_vars/pve/vars.yml`, selectable `ustc` or a
-  custom `mirror_base_url` ROOT) and every cloud-init VM template image during
+  `package_mirror_provider: tuna` in `group_vars/pve/vars.yml`, selectable `ustc` or a
+  custom `package_mirror_base_url` ROOT) and every cloud-init VM template image during
   Part B. Proxmox repositories (enterprise / no-subscription) are NEVER
-  redirected. Enabled when `mirror_provider` is a known preset OR
-  `mirror_base_url` is set; both empty => official repositories are kept as-is
-  (`mirror_base_url` takes precedence over `mirror_provider`).
+  redirected. Enabled when `package_mirror_provider` is a known preset OR
+  `package_mirror_base_url` is set; both empty => official repositories are kept as-is
+  (`package_mirror_base_url` takes precedence over `package_mirror_provider`).
 - **PVE apt sources**: repository configuration (enterprise removal +
   no-subscription enable) is owned by the **`pve` role's base slice**,
   which also provides `proxmox-backup-server` from the `pve-no-subscription`
@@ -341,8 +349,10 @@ whenever a new converged convention is decided.
   `nixos-templates.yml`): images are compiled with nixos-generators on a
   Nix-enabled control node (WSL Ubuntu / native Debian; macOS NOT supported)
   from a flake — the repo ships a minimal template flake at
-  `ansible/nix-flake` (`nixosConfigurations.template`, nixpkgs pinned to
-  `nixos-unstable`) — and imported on the PVE host; it is NOT part of the
+  `ansible/nix-flake` (nixpkgs pinned to `nixos-unstable`), selected per
+  template via `flake_ref` (`<flake>#<attribute>`, a control-node value kept in
+  the vault as `vault_nixos_flake_ref`) — and imported on the PVE host; it is NOT
+  part of the
   virt-customize pipeline
   (no official prebuilt cloud-init image, declarative rootfs). Each
   `vm_templates[]` entry requires an explicit `vm_id` (no auto-increment);
@@ -374,11 +384,12 @@ whenever a new converged convention is decided.
   files, config/secrets) is deployed by the external project
   `ansible-docker-stack-deployer` — NOT by adding per-container Terraform
   resources.
-- **user_data_extra (per-VM cloud-init fragment)**: v1 uses a single
-  `user-data.yaml.tpl` + `admin_groups` only. If instance-level one-offs are
+- **user_data_extra (per-VM cloud-init fragment)**: v1 builds the base
+  user-data as a Terraform object (`yamlencode`) in `terraform/modules/node`
+  (`admin_groups` only). If instance-level one-offs are
   later needed (e.g. a VM that installs packages at first boot), implement it
   via cloud-init's NATIVE merge (`#cloud-config-archive` / MIME multi-part),
-  NOT string concatenation. Keep the base user-data template as the single
+  NOT string concatenation. Keep the base object as the single
   source for users/groups/keys/hardening.
 - **NetBox sync (Direction A — one-way from tfvars)**: decision made. Keep
   `terraform.tfvars` as the single source of truth (IPAM). When a NetBox

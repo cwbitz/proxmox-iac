@@ -9,30 +9,30 @@
 
 - name: Detect PVE Debian codename from OS facts
   ansible.builtin.set_fact:
-    pve_debian_codename: "{{ ansible_facts.distribution_release | lower }}"
+    debian_codename: "{{ ansible_facts.distribution_release | lower }}"
   when: ansible_facts.distribution_release is defined
 
 - name: Assert PVE Debian codename is supported
   ansible.builtin.assert:
     that:
-      - pve_debian_codename | default('') in pve_repo_profiles
+      - debian_codename | default('') in package_repo_profiles
     fail_msg: >-
       Could not determine a supported PVE/Debian release
-      (detected: '{{ pve_debian_codename | default('') }}').
-      Supported codenames: {{ pve_repo_profiles.keys() | sort | join(', ') }}.
+      (detected: '{{ debian_codename | default('') }}').
+      Supported codenames: {{ package_repo_profiles.keys() | sort | join(', ') }}.
       Either gathering facts failed (distribution_release missing) or the release
       is unsupported (PVE 1.x/2.x predate the apt enterprise model).
-      Append a new entry to pve_repo_profiles (role defaults) to extend support.
+      Append a new entry to package_repo_profiles (role defaults) to extend support.
 
 - name: Resolve repository profile for the detected codename
   ansible.builtin.set_fact:
-    pve_repo: "{{ pve_repo_profiles[pve_debian_codename] }}"
+    repo: "{{ package_repo_profiles[debian_codename] }}"
 
 - name: Compose PVE no-subscription repo line for the detected release
   ansible.builtin.set_fact:
-    pve_no_subscription_repo_source: >-
-      deb {{ pve_repo_scheme }}://{{ pve_repo.download }}/{{ pve_repo.path }}
-      {{ pve_debian_codename }} pve-no-subscription
+    no_subscription_repo_source: >-
+      deb {{ package_repo_scheme }}://{{ repo.download }}/{{ repo.path }}
+      {{ debian_codename }} pve-no-subscription
 
 # --- Repositories ----------------------------------------------------------
 # Remove the enterprise repo (all historical formats) and enable the
@@ -59,7 +59,7 @@
 
 - name: Enable no-subscription repository
   ansible.builtin.apt_repository:
-    repo: "{{ pve_no_subscription_repo_source }}"
+    repo: "{{ no_subscription_repo_source }}"
     filename: pve-no-subscription
     state: present
   when: no_subscription_repo_enabled
@@ -70,7 +70,7 @@
 
 - name: Install base host packages
   ansible.builtin.apt:
-    name: "{{ pve_extra_packages }}"
+    name: "{{ extra_packages }}"
     state: present
     update_cache: true
     cache_valid_time: 3600

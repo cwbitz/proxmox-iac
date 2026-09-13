@@ -7,7 +7,7 @@
 # placeholders. Keep your own IPAM.
 #
 # Auto-generated bridge files (do NOT set their keys here):
-#   terraform/ansible.auto.tfvars    -> pve_api_token          (make pve-day0)
+#   terraform/ansible.auto.tfvars    -> api_token          (make host-bootstrap)
 #   terraform/inventory.auto.tfvars  -> cluster_endpoint / node_endpoint / nodes
 #                                       (pve role, from the PVE inventory)
 #   terraform/nodes.auto.tf          -> provider aliases + one module per node
@@ -17,17 +17,19 @@
 #   PROXMOX_VE_ENDPOINT / PROXMOX_VE_API_TOKEN
 # ============================================================
 
-# PVE-specific connection settings. Endpoints are NOT set here: the pve role
-# emits `cluster_endpoint` (cluster mode) or `node_endpoint` (standalone) from
-# the inventory. NOTE: we use the `pve_*` prefix, not `proxmox_*`, because the
-# Proxmox product line also includes PBS and PMG.
-pve_insecure     = true        # [OPTIONAL] skip TLS verification (self-signed PVE cert)
-pve_ssh_username = "terraform" # [OPTIONAL] dedicated provider SSH user (never root)
-snippet_storage_id = "local"   # [OPTIONAL] PVE storage with 'Snippets' content
+# PVE connection settings. Endpoints are NOT set here: the pve role emits
+# `cluster_endpoint` (cluster mode) or `node_endpoint` (standalone) from the
+# inventory. NOTE: we avoid a generic `proxmox_*` prefix because the Proxmox
+# product line also includes PBS and PMG.
+tls_insecure       = true          # [OPTIONAL] skip TLS verification (self-signed PVE cert)
+ssh_user           = "terraform"   # [OPTIONAL] dedicated provider SSH user (never root)
+snippet_storage_id = "local"       # [OPTIONAL] PVE storage with 'Snippets' content
 
 # --- Shared VM admin identity (all VMs; per-VM overrides in the vms map) ------
+# Credentials of the user cloud-init creates INSIDE each VM. This is a
+# Terraform-only concern, independent of the PVE host's `host_admin_user`.
 # Both are redacted in plan output (sensitive), but stay plaintext in this
-# gitignored file and in the state. Match host_admin_* on the PVE host.
+# gitignored file and in the state.
 admin_user = "admin"                       # [OPTIONAL] empty => no admin user
 admin_pass = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] empty => no admin password
 

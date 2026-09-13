@@ -19,11 +19,11 @@ terraform {
 # (same insecure/token/ssh settings).
 provider "proxmox" {
   endpoint  = var.cluster_endpoint != "" ? var.cluster_endpoint : null
-  insecure  = var.pve_insecure
-  api_token = var.pve_api_token == "" ? null : var.pve_api_token
+  insecure  = var.tls_insecure
+  api_token = var.api_token == "" ? null : var.api_token
 
   ssh {
     agent    = true
-    username = var.pve_ssh_username # 'terraform' user (key-only, NOPASSWD sudo); never root
+    username = var.ssh_user # 'terraform' user (key-only, NOPASSWD sudo); never root
   }
 }

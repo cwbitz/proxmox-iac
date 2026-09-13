@@ -6,24 +6,22 @@
 
 # --- Package mirror (host + VM templates) ------------------------------------
 # Internal presets. The mirror you actually configure is
-# mirror_provider / mirror_base_url in group_vars/pve/vars.yml.
-# Enabled when mirror_provider is a known preset OR mirror_base_url is set;
-# both empty => official repositories are kept as-is.
-pve_mirror_presets:
+# package_mirror_provider / package_mirror_base_url in group_vars/pve/vars.yml.
+# Enabled when package_mirror_provider is a known preset OR package_mirror_base_url
+# is set; both empty => official repositories are kept as-is.
+package_mirror_presets:
   tuna: "https://mirrors.tuna.tsinghua.edu.cn"
   ustc: "https://mirrors.ustc.edu.cn"
-pve_mirror_provider: "{{ mirror_provider | default('') }}"
-pve_mirror_base_url: "{{ mirror_base_url | default('') }}"
-pve_mirror_active: >-
-  {{ (pve_mirror_provider in pve_mirror_presets) or (pve_mirror_base_url | default('') | trim | length > 0) }}
-pve_mirror_root: >-
+package_mirror_active: >-
+  {{ (package_mirror_provider | default('') in package_mirror_presets) or (package_mirror_base_url | default('') | trim | length > 0) }}
+package_mirror_root: >-
   {{
-    (pve_mirror_base_url | default('') | trim | length > 0)
-    | ternary(pve_mirror_base_url, pve_mirror_presets.get(pve_mirror_provider, ''))
+    (package_mirror_base_url | default('') | trim | length > 0)
+    | ternary(package_mirror_base_url, package_mirror_presets.get(package_mirror_provider | default(''), ''))
   }}
 # Per-OS repository sub-path under the mirror ROOT (used by template builds and
 # the host Debian rewrite). nixos is only used for the build-machine substituter.
-pve_mirror_os_path:
+package_mirror_os_path:
   debian: /debian
   ubuntu: /ubuntu
   kali: /kali
@@ -36,14 +34,14 @@ pve_mirror_os_path:
   nixos: /nix-channels/store
 
 # --- base -------------------------------------------------------------
-pve_repo_scheme: https
+package_repo_scheme: https
 
 # Internal: version-proof nag removal (locates the nag JS by content fingerprint).
-pve_nag_scan_dir: "/usr/share/"
-pve_nag_fingerprint: "checked_command:\\s*function\\s*(orig_cmd)"
+nag_scan_dir: "/usr/share/"
+nag_fingerprint: "checked_command:\\s*function\\s*(orig_cmd)"
 
 # Internal: per-PVE-release repo profile (enterprise removal + no-subscription).
-pve_repo_profiles:
+package_repo_profiles:
   wheezy:
     enterprise: archive.proxmox.com
     download: archive.proxmox.com
@@ -74,7 +72,7 @@ pve_repo_profiles:
     path: debian/pve
 
 # [OPTIONAL] Extra packages installed on the PVE host.
-pve_extra_packages:
+extra_packages:
   - curl
   - git
   - htop
@@ -85,21 +83,21 @@ pve_extra_packages:
   - vim
 
 # Internal: node exporter binds to the node IP (scrapeable on the LAN only).
-pve_node_exporter_listen: "{{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
-pve_node_exporter_args: >-
-  --web.listen-address={{ pve_node_exporter_listen }}:9100
+node_exporter_listen_ip: "{{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
+node_exporter_args: >-
+  --web.listen-address={{ node_exporter_listen_ip }}:9100
   --collector.systemd
   --collector.textfile.directory=/var/lib/prometheus/node-exporter
 
 # --- upgrade ---------------------------------------------------------------
 # [OPTIONAL] Upgrade behaviour. Defaults are safe; `make ans-upgrade` forces
 # the dist-upgrade regardless of the fresh-install guard.
-pve_upgrade_dist_upgrade: true
-pve_upgrade_autoremove: true
-pve_upgrade_reboot_on_kernel: true
+run_dist_upgrade: true
+upgrade_autoremove: true
+reboot_on_kernel_upgrade: true
 require_fresh_install: true
-pve_upgrade_reboot_timeout: 600
-pve_upgrade_show_pveversion: true
+reboot_timeout: 600
+show_pveversion: true
 # [OPTIONAL] Remove Proxmox kernels older than the running one (after reboot).
 remove_old_kernels: true
 
@@ -117,22 +115,33 @@ host_ansible_uid: 1001
 host_terraform_uid: 1002
 
 # --- PVE RBAC (base slice) ----------------------------------------------------
-# Internal: RBAC grants for standard PAM users are managed by TERRAFORM; the
-# only Ansible-side item is the terraform@pve bootstrap API token (day-0).
-pve_rbac_grants_base:
-  - { user: ansible@pam, role: PVEAdmin }
-pve_terraform_token_id: terraform
-pve_terraform_token_user: terraform@pve
+# Internal: ALL PVE-side RBAC is owned by Ansible (the `rbac` slice): the
+# terraform@pve bootstrap API token and the operator <host_admin_user>@pam
+# identity. Terraform only consumes the token to manage VMs/snippets/backups,
+# so its custom role needs no Permissions.Modify — just VM.* + Datastore.* +
+# Sys.Audit (least privilege). Built-in PVEVMAdmin lacks Datastore.AllocateTemplate
+# (snippets) and Sys.Audit.
+terraform_api_token: terraform
+terraform_api_user: terraform@pve
+terraform_api_role: TerraformProvisioner
+terraform_api_privs: >-
+  VM.Allocate VM.Audit VM.Backup VM.Clone VM.Config.CDROM VM.Config.CPU
+  VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType VM.Config.Memory
+  VM.Config.Network VM.Config.Options VM.Console VM.Migrate VM.Monitor
+  VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback
+  Datastore.Allocate Datastore.AllocateSpace Datastore.AllocateTemplate
+  Datastore.Audit
+  Sys.Audit
 # Internal: path of the generated tfvars that Terraform auto-loads
 # (terraform/ansible.auto.tfvars, gitignored) with the bootstrap token.
-pve_terraform_auto_tfvars_file: "{{ playbook_dir }}/../../terraform/ansible.auto.tfvars"
+terraform_auto_tfvars_file: "{{ playbook_dir }}/../../terraform/ansible.auto.tfvars"
 # Internal: generated, gitignored bridge with values Ansible owns (PVE node
 # name, default datastore, template lookup table) so Terraform does not restate
 # them. Auto-loaded by Terraform (*.auto.tfvars).
-pve_terraform_inventory_auto_tfvars_file: "{{ playbook_dir }}/../../terraform/inventory.auto.tfvars"
+terraform_inventory_auto_tfvars_file: "{{ playbook_dir }}/../../terraform/inventory.auto.tfvars"
 # Internal: generated, gitignored per-node Terraform topology (provider aliases
 # + one module per PVE host + merged outputs). Auto-loaded by Terraform (*.tf).
-pve_terraform_nodes_auto_tf_file: "{{ playbook_dir }}/../../terraform/nodes.auto.tf"
+terraform_nodes_auto_tf_file: "{{ playbook_dir }}/../../terraform/nodes.auto.tf"
 
 # --- Secrets (reusable provisioning) ------------------------------------------
 # Internal: the group vault (group_vars/pve/vault.yml) on the controller, used
@@ -175,7 +184,7 @@ pbs_role: DatastoreBackup
 # is configured in group_vars/pve/vars.yml.
 # Internal: official cloud-init image URL patterns per (os, os_version, arch).
 # NixOS is not included (no official cloud-init image).
-pve_template_presets:
+vm_template_presets:
   debian:
     url: "https://cloud.debian.org/images/cloud/{{ os_version }}/latest/debian-{{ os_version }}-{{ flavor }}-{{ arch }}.qcow2"
     checksum_url: "https://cloud.debian.org/images/cloud/{{ os_version }}/latest/SHA512SUMS"

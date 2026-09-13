@@ -26,13 +26,13 @@ make ans-vault-init
 #    root (password first, then optional key). After hardening, root PASSWORD
 #    login stops working — subsequent runs use the 'ansible' user.
 make ans-vault-edit                  # add pve_root_pass to group_vars/pve/vault.yml
-#    optional: pve_root_ssh_key_file in group_vars/pve/vars.yml
-make pve-day0
+#    optional: vault_pve_root_ssh_key_file in the same vault.yml
+make host-bootstrap
 
 # 4) The run creates the terraform@pve API token and persists it to
 #    terraform/ansible.auto.tfvars (gitignored, auto-loaded by Terraform).
 #    Optionally export PROXMOX_VE_API_TOKEN to override it.
-#    Then Terraform adopts the token: terraform import ...
+#    Terraform only CONSUMES the token (no import / RBAC management).
 ```
 
 > Root login policy on the target is the OPERATOR's responsibility: the project
@@ -96,24 +96,24 @@ ansible-playbook -i ansible/inventory/hosts.yml \
 ## Automation Paths
 
 Named end-to-end flows (one Make target each). PVE-host and VM lifecycles are
-decoupled: `pve-day0` (Ansible, the PVE host) runs before `vm-fleet`
+decoupled: `host-bootstrap` (Ansible, the PVE host) runs before `vm-fleet`
 (Terraform, VM creation).
 
-**Path A — PVE host day-0** (bare metal, BEFORE creating VMs)
+**Path A — PVE host bootstrap** (bare metal, BEFORE creating VMs)
 ```bash
-make pve-day0    # ans-pve: base/users, guarded upgrade, NUT, PBS-local
+make host-bootstrap    # ans-pve: base/users, guarded upgrade, NUT, PBS-local
                  # + PBS storage registration + cloud-init VM templates
 ```
 - Connection user is auto-selected by a localhost probe: 'ansible' user if
   reachable (password then key), else root on a fresh host
-  (`pve_root_pass` in the vault / optional `pve_root_ssh_key_file` in
-  vars.yml). `-e ansible_user=root ...` remains an override.
+  (`pve_root_pass` / optional `vault_pve_root_ssh_key_file`, both in
+  `group_vars/pve/vault.yml`). `-e ansible_user=root ...` remains an override.
 - Prints the `terraform@pve` API token secret once and persists it to
   `terraform/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
 
 **Path B — VM lifecycle** (Terraform)
 ```bash
-make vm-fleet    # tf-apply: create VMs + per-VM backup jobs + PVE RBAC
+make vm-fleet    # tf-apply: create VMs + per-VM backup jobs
 ```
 - Per-VM backup is declared in tfvars (`backup = { storage = "pbs-local" }`)
   and created by Terraform (`proxmox_backup_job`) — one job per VM.
@@ -128,14 +128,14 @@ make ans-templates # rebuild cloud-init VM templates
 
 **Path D — full converge**
 ```bash
-make deploy-all    # pve-day0 (PVE host) + vm-fleet (Terraform VMs)
+make deploy-all    # host-bootstrap (PVE host) + vm-fleet (Terraform VMs)
 ```
 
 ## Cloud-Init VM user-data (users / groups / keys / hardening)
 
-At VM creation, Terraform renders a `#cloud-config` snippet
-(`terraform/user-data.yaml.tpl`) uploaded as a PVE snippet and
-attached via `user_data_file_id`. It configures:
+At VM creation, Terraform builds a `#cloud-config` snippet (a Terraform object
+serialized with `yamlencode` in `terraform/modules/node/main.tf`), uploaded as a
+PVE snippet and attached via `user_data_file_id`. It configures:
 
 - `hostname` = VM name (`vms` map key) — set explicitly because custom
   user-data overrides the PVE-injected local-hostname.
@@ -168,7 +168,6 @@ vm_storage_id: local-lvm   # VM disks + template builds on THIS node (required)
 vm_template_defaults:
   storage: "{{ vm_storage_id }}"
   bridge: vmbr0
-  ci_user: admin
 vm_templates:
   - name: debian-13-generic   # base image debian/trixie/generic (downloaded once)
     os: debian
@@ -204,17 +203,18 @@ friendly, so it uses a **separate** builder: `make ans-nixos-templates`
 node** (must have Nix + `nixos-generators`; WSL Ubuntu / native Debian, NOT
 macOS), then imports it on the PVE host.
 
-- Configure `nixos_templates` in `group_vars/pve/vars.yml`
-  (`name` / `vm_id` / `flake`, e.g. `"/path/to/flake#nixosConfigurations.x"`).
-  The repo ships a minimal template flake at `ansible/nix-flake`
-  (`nixosConfigurations.template`, nixpkgs pinned to `nixos-unstable`), so the
-  default entry works out of the box; point `flake` at your own flake to
-  customize.
+- Configure `nixos_templates` in `group_vars/pve/vars.yml` (`name` / `vm_id` /
+  `flake_ref`). `flake_ref` is a Nix flake reference
+  (`<flake-dir-or-URL>#<attribute>`, e.g. `nixosConfigurations.template`); its
+  base is a control-node path, so the value lives in the vault as
+  `vault_nixos_flake_ref`. The repo ships a minimal template flake at
+  `ansible/nix-flake` (nixpkgs pinned to `nixos-unstable`), so the default entry
+  works out of the box.
 - `format` defaults to `openstack` — the image ships **cloud-init**, so the
   Terraform cloud-init user-data injection (admin user / keys / sshd
   hardening) works unchanged.
 - The Nix **binary-cache substituter** on the build machine is set from the
-  same `mirror_provider` / `mirror_base_url`
+  same `package_mirror_provider` / `package_mirror_base_url`
   (`substituters = <mirror>/nix-channels/store https://cache.nixos.org/`).
   This is build-machine config, NOT baked into the image.
 - Terraform references the built template exactly like any other
@@ -407,7 +407,7 @@ This is part of the pve playbook (upgrade slice):
 Recommended timing — **fresh install, before creating any VM**:
 
 ```bash
-make pve-day0    # bootstrap -> base -> upgrade -> NUT -> PBS -> templates
+make host-bootstrap    # bootstrap -> base -> upgrade -> NUT -> PBS -> templates
 ```
 
 The upgrade step is gated by a **fresh-install guard** (default on): if the
@@ -426,7 +426,7 @@ Behavior:
 - Optionally `apt autoremove` orphaned packages
 - Detects kernel change by comparing the newest `/boot/vmlinuz-*` image with the
   running kernel (`uname`); reboots automatically when they differ
-  (`pve_upgrade_reboot_on_kernel: true`)
+  (`reboot_on_kernel_upgrade: true`)
 - **Old-kernel cleanup** (`remove_old_kernels: true`): once the
   newest kernel is booted, Proxmox kernels older than the RUNNING one are
   purged (the running + newest are always kept)
@@ -434,15 +434,18 @@ Behavior:
 - Guard variable `require_fresh_install` (default `true`) toggles
   the fresh-install check; `make ans-upgrade` sets it to `false`
 
-## PVE Web/API RBAC (split by tool)
+## PVE Web/API RBAC (Ansible-owned)
 
-- **Terraform** manages `ansible@pam` -> PVEAdmin and
-  `<host_admin_user>@pam` -> Administrator (ACL at `/`) via
-  `proxmox_virtual_environment_user` / `proxmox_acl`.
-- **Ansible** (pve role `rbac` slice, day-0) creates the **`terraform@pve`
-  bootstrap API token** (`pveum`), persisting the secret to the gitignored
-  `terraform/ansible.auto.tfvars` (auto-loaded by Terraform) and printing it once.
-  Terraform then adopts it via `terraform import`.
+The pve role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:
+
+- the **`terraform@pve` bootstrap API token**, granted a least-privilege
+  **custom role** (`TerraformProvisioner`: all VM.* + Datastore.* + `Sys.Audit`;
+  the provider manages no RBAC, so no `Permissions.Modify`), persisting the
+  secret to the gitignored `terraform/ansible.auto.tfvars` (auto-loaded by
+  Terraform) and printing it once. Terraform only consumes it.
+- the operator **`<host_admin_user>@pam`** identity -> Administrator (ACL at `/`),
+  created only when `host_admin_user` is set (its OS user is created by the
+  `users` slice first). The `ansible` OS user deliberately gets NO PVE identity.
 
 ## PCIe/GPU passthrough
 
@@ -569,13 +572,13 @@ one-line and deb822) are redirected by the pve role's `mirror` slice (before
 any apt operation), and the same mirror is baked into cloud-init VM templates
 during Part B. Configure in `group_vars/pve/vars.yml`:
 
-- `mirror_provider` — `tuna` (Tsinghua) | `ustc`.
-- `mirror_base_url` — optional custom mirror ROOT
+- `package_mirror_provider` — `tuna` (Tsinghua) | `ustc`.
+- `package_mirror_base_url` — optional custom mirror ROOT
   (e.g. `https://mirrors.aliyun.com`); each OS's repository is served under its
   sub-path (`/debian`, `/ubuntu`, `/freebsd-pkg`, ...).
-- The mirror is **enabled** when `mirror_provider` is a known preset OR
-  `mirror_base_url` is set; when both are empty the official repositories are
-  kept as-is. `mirror_base_url` takes precedence over `mirror_provider`.
+- The mirror is **enabled** when `package_mirror_provider` is a known preset OR
+  `package_mirror_base_url` is set; when both are empty the official repositories are
+  kept as-is. `package_mirror_base_url` takes precedence over `package_mirror_provider`.
 
 Proxmox repositories (enterprise / no-subscription) are **never** redirected —
 they are configured by the `pve` role.

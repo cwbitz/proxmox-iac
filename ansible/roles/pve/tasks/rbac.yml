@@ -1,55 +1,92 @@
 ---
-# Create the terraform@pve bootstrap API token (day-0, once) and persist its
-# secret to the gitignored terraform/ansible.auto.tfvars (auto-loaded by
-# Terraform). Other PAM-user RBAC is managed by Terraform.
+# PVE-side RBAC owned by Ansible (day-0):
+#   * the terraform@pve bootstrap API token (persisted to ansible.auto.tfvars);
+#   * the operator <host_admin_user>@pam identity (Administrator).
+# The OS users themselves are created by the earlier `users` slice; Terraform
+# only consumes the token and manages VMs/snippets/backups (no RBAC).
 
 - name: List existing PVE users
   ansible.builtin.command: pvesh get /access/users --output-format json
   changed_when: false
-  register: pve_rbac_users
+  register: rbac_users
 
 - name: Create the terraform@pve PVE user (bootstrap)
   ansible.builtin.command: >-
-    pveum user add {{ pve_terraform_token_user }}
+    pveum user add {{ terraform_api_user }}
   changed_when: true
   no_log: true
-  when: pve_terraform_token_user not in (pve_rbac_users.stdout | from_json | map(attribute='userid') | list)
+  when: terraform_api_user not in (rbac_users.stdout | from_json | map(attribute='userid') | list)
 
-- name: Grant the terraform@pve user the provider privileges (bootstrap)
+- name: Create the operator admin PVE user (PAM realm)
   ansible.builtin.command: >-
-    pveum acl modify / -user {{ pve_terraform_token_user }}
-    -role {{ pve_terraform_token_role | default('PVEVMAdmin') }}
+    pveum user add {{ host_admin_user }}@pam
+  changed_when: true
+  when:
+    - host_admin_user | default('') | string | trim | length > 0
+    - (host_admin_user ~ '@pam') not in (rbac_users.stdout | from_json | map(attribute='userid') | list)
+
+- name: Grant the operator admin PVE user Administrator
+  ansible.builtin.command: >-
+    pveum acl modify / -user {{ host_admin_user }}@pam -role Administrator
+  changed_when: false
+  when: host_admin_user | default('') | string | trim | length > 0
+
+- name: List existing PVE roles
+  ansible.builtin.command: pveum role list --output-format json
+  changed_when: false
+  register: rbac_roles
+
+- name: Compute whether the terraform provisioning role already exists
+  ansible.builtin.set_fact:
+    terraform_api_role_exists: >-
+      {{ terraform_api_role in (rbac_roles.stdout | from_json | map(attribute='roleid') | list) }}
+
+- name: Create the least-privilege terraform provisioning role
+  ansible.builtin.command: >-
+    pveum role add {{ terraform_api_role }} --privs "{{ terraform_api_privs }}"
+  changed_when: true
+  when: not terraform_api_role_exists
+
+- name: Update the terraform provisioning role privileges
+  ansible.builtin.command: >-
+    pveum role modify {{ terraform_api_role }} --privs "{{ terraform_api_privs }}"
+  changed_when: true
+  when: terraform_api_role_exists
+
+- name: Grant the terraform@pve user the provisioning role (bootstrap)
+  ansible.builtin.command: >-
+    pveum acl modify / -user {{ terraform_api_user }} -role {{ terraform_api_role }}
   changed_when: false
 
 - name: List existing API tokens
   ansible.builtin.command: >-
-    pvesh get /access/users/{{ pve_terraform_token_user }}/token
+    pvesh get /access/users/{{ terraform_api_user }}/token
   changed_when: false
   failed_when: false
-  register: pve_rbac_tokens
+  register: rbac_tokens
 
 - name: Compute whether the bootstrap token already exists
   ansible.builtin.set_fact:
-    pve_rbac_token_exists: >-
-      {{ pve_rbac_tokens.stdout | from_json
-         | selectattr('tokenid', 'equalto', pve_terraform_token_id)
+    rbac_token_exists: >-
+      {{ rbac_tokens.stdout | from_json
+         | selectattr('tokenid', 'equalto', terraform_api_token)
          | list | length > 0 }}
 
 - name: Create the terraform API token
   ansible.builtin.command: >-
-    pveum user token add {{ pve_terraform_token_user }} {{ pve_terraform_token_id }}
+    pveum user token add {{ terraform_api_user }} {{ terraform_api_token }}
     --privsep 0
   changed_when: true
-  register: pve_rbac_token_create
-  when: not pve_rbac_token_exists
+  register: rbac_token_create
+  when: not rbac_token_exists
 
 - name: Extract the terraform API token secret (full-tokenid form)
   ansible.builtin.set_fact:
-    pve_rbac_token_value: >-
-      {{ pve_rbac_token_create.stdout
-         | regex_search(pve_terraform_token_user ~ '!' ~ pve_terraform_token_id ~ '=[0-9a-fA-F-]+')
+    rbac_token_value: >-
+      {{ rbac_token_create.stdout
+         | regex_search(terraform_api_user ~ '!' ~ terraform_api_token ~ '=[0-9a-fA-F-]+')
          | default('') }}
-  when: pve_rbac_token_create.changed | default(false)
+  when: rbac_token_create.changed | default(false)
   no_log: true
   # noqa: no-handler (the token secret is only available inline after creation;
   # it must be extracted + persisted immediately, not deferred to a handler)
@@ -59,14 +96,14 @@
   become: false
   run_once: true
   ansible.builtin.copy:
-    dest: "{{ pve_terraform_auto_tfvars_file }}"
+    dest: "{{ terraform_auto_tfvars_file }}"
     content: |
-      # Generated by the pve role (make pve-day0) — DO NOT EDIT.
+      # Generated by the pve role (make host-bootstrap) — DO NOT EDIT.
       # Auto-loaded by Terraform (*.auto.tfvars). GITIGNORED; never commit.
       # Regenerate: delete the token AND this file, then re-run the rbac slice.
-      pve_api_token = "{{ pve_rbac_token_value }}"
+      api_token = "{{ rbac_token_value }}"
     mode: "0600"
-  when: pve_rbac_token_create.changed | default(false)
+  when: rbac_token_create.changed | default(false)
   # noqa: no-handler (see above: the freshly created token secret must be
   # written to the generated tfvars file inline, not deferred to a handler)
 
@@ -76,8 +113,8 @@
   ansible.builtin.debug:
     msg: >-
       terraform@pve API token created (secret shown only once):
-      {{ pve_rbac_token_value }}
-      Saved to {{ pve_terraform_auto_tfvars_file }} (auto-loaded by Terraform).
+      {{ rbac_token_value }}
+      Saved to {{ terraform_auto_tfvars_file }} (auto-loaded by Terraform).
       Override with PROXMOX_VE_API_TOKEN if you prefer env.
-  when: pve_rbac_token_create.changed | default(false)
+  when: rbac_token_create.changed | default(false)
   # noqa: no-handler (the token secret must be printed inline, not deferred)

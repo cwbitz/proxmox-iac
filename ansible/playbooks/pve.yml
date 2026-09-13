@@ -1,6 +1,6 @@
 ---
 # Provision the PVE host (users, base, upgrade, NUT, PBS, cloud-init templates).
-# Run it via `make pve-day0` / `make ans-pve` / `make ans-templates`.
+# Run it via `make host-bootstrap` / `make ans-pve` / `make ans-templates`.
 # VMs are managed by Terraform, not here.
 #
 # You don't need to pass any connection flag: the first play auto-detects
@@ -12,75 +12,75 @@
   gather_facts: false
   become: false
   vars:
-    pve_probe_host: "{{ groups['pve'] | first }}"
-    pve_probe_host_addr: "{{ hostvars[pve_probe_host].ansible_host | default(pve_probe_host) }}"
-    pve_probe_ssh_opts: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5"
+    probe_host: "{{ groups['pve'] | first }}"
+    probe_host_addr: "{{ hostvars[probe_host].ansible_host | default(probe_host) }}"
+    probe_ssh_opts: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5"
   tasks:
     - name: "Probe ansible user via password (non-interactive)"
       ansible.builtin.shell: >-
-        SSHPASS='{{ hostvars[pve_probe_host].ansible_pass | default('') }}'
-        sshpass -e ssh {{ pve_probe_ssh_opts }}
+        SSHPASS='{{ hostvars[probe_host].ansible_pass | default('') }}'
+        sshpass -e ssh {{ probe_ssh_opts }}
         -o PreferredAuthentications=password
-        ansible@{{ pve_probe_host_addr }} true
+        ansible@{{ probe_host_addr }} true
       changed_when: false
       failed_when: false
-      register: pve_probe_ansible_pass
+      register: probe_ansible_pass
       no_log: true
-      when: hostvars[pve_probe_host].ansible_pass | default('') | string | trim | length > 0
+      when: hostvars[probe_host].ansible_pass | default('') | string | trim | length > 0
       # noqa: command-instead-of-shell (sshpass needs an inline SSHPASS env var)
 
     - name: "Probe ansible user via key (BatchMode)"
       ansible.builtin.command: >-
-        ssh {{ pve_probe_ssh_opts }} -o BatchMode=yes
+        ssh {{ probe_ssh_opts }} -o BatchMode=yes
         -o PreferredAuthentications=publickey
-        ansible@{{ pve_probe_host_addr }} true
+        ansible@{{ probe_host_addr }} true
       changed_when: false
       failed_when: false
-      register: pve_probe_ansible_key
+      register: probe_ansible_key
 
     - name: "Compute probe result flags"
       ansible.builtin.set_fact:
-        pve_probe_pass_rc: "{{ (pve_probe_ansible_pass | default({})).rc | default(1) }}"
-        pve_probe_key_rc: "{{ (pve_probe_ansible_key | default({})).rc | default(1) }}"
-        pve_probe_pass_ok: "{{ (pve_probe_ansible_pass | default({})).rc | default(1) == 0 }}"
-        pve_probe_key_ok: "{{ (pve_probe_ansible_key | default({})).rc | default(1) == 0 }}"
-        pve_probe_root: "{{ (pve_probe_ansible_pass | default({})).rc | default(1) != 0 and (pve_probe_ansible_key | default({})).rc | default(1) != 0 }}"
+        probe_pass_rc: "{{ (probe_ansible_pass | default({})).rc | default(1) }}"
+        probe_key_rc: "{{ (probe_ansible_key | default({})).rc | default(1) }}"
+        probe_pass_ok: "{{ (probe_ansible_pass | default({})).rc | default(1) == 0 }}"
+        probe_key_ok: "{{ (probe_ansible_key | default({})).rc | default(1) == 0 }}"
+        probe_root: "{{ (probe_ansible_pass | default({})).rc | default(1) != 0 and (probe_ansible_key | default({})).rc | default(1) != 0 }}"
 
     - name: "Assert root credentials exist on a fresh host"
       ansible.builtin.assert:
         that:
-          - (hostvars[pve_probe_host].pve_root_pass | default('') | string | trim | length > 0) or
-            (hostvars[pve_probe_host].pve_root_ssh_key_file | default('') | string | trim | length > 0)
+          - (hostvars[probe_host].pve_root_pass | default('') | string | trim | length > 0) or
+            (hostvars[probe_host].pve_root_ssh_key_file | default('') | string | trim | length > 0)
         fail_msg: >-
           Fresh host detected (the 'ansible' user is not reachable). Configure
-          root credentials first: pve_root_pass in group_vars/pve/vault.yml
-          (make ans-vault-edit) and/or pve_root_ssh_key_file in
-          group_vars/pve/vars.yml, then re-run.
-      when: pve_probe_root
+          root credentials first: pve_root_pass and/or
+          vault_pve_root_ssh_key_file in group_vars/pve/vault.yml
+          (make ans-vault-edit), then re-run.
+      when: probe_root
 
     - name: "Decide the connection profile for the pve host"
       ansible.builtin.add_host:
-        name: "{{ pve_probe_host }}"
-        ansible_user: "{{ 'root' if pve_probe_root else 'ansible' }}"
+        name: "{{ probe_host }}"
+        ansible_user: "{{ 'root' if probe_root else 'ansible' }}"
         ansible_password: >-
-          {{ (hostvars[pve_probe_host].ansible_pass | default(''))
-             if pve_probe_pass_ok
-             else (hostvars[pve_probe_host].pve_root_pass | default(''))
-                  if pve_probe_root
+          {{ (hostvars[probe_host].ansible_pass | default(''))
+             if probe_pass_ok
+             else (hostvars[probe_host].pve_root_pass | default(''))
+                  if probe_root
                   else omit }}
         ansible_ssh_private_key_file: >-
-          {{ (hostvars[pve_probe_host].pve_root_ssh_key_file | default(''))
-             if (pve_probe_root and (hostvars[pve_probe_host].pve_root_ssh_key_file | default('') | string | trim | length > 0))
+          {{ (hostvars[probe_host].pve_root_ssh_key_file | default(''))
+             if (probe_root and (hostvars[probe_host].pve_root_ssh_key_file | default('') | string | trim | length > 0))
              else omit }}
         ansible_ssh_common_args: >-
-          {{ '-o PreferredAuthentications=password,publickey' if pve_probe_root else omit }}
+          {{ '-o PreferredAuthentications=password,publickey' if probe_root else omit }}
 
     - name: "Report the selected connection user"
       ansible.builtin.debug:
         msg: >-
-          day-0 state: ansible user reachable={{ not pve_probe_root }}
-          (pass={{ pve_probe_pass_ok }}, key={{ pve_probe_key_ok }})
-          -> connecting as {{ 'root' if pve_probe_root else 'ansible' }}
+          day-0 state: ansible user reachable={{ not probe_root }}
+          (pass={{ probe_pass_ok }}, key={{ probe_key_ok }})
+          -> connecting as {{ 'root' if probe_root else 'ansible' }}
 
 - name: "PVE hypervisor (users + base + upgrade + NUT + PBS + templates)"
   hosts: pve
