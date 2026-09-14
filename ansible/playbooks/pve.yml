@@ -3,84 +3,86 @@
 # Run it via `make host-bootstrap` / `make ans-pve` / `make ans-templates`.
 # VMs are managed by Terraform, not here.
 #
-# You don't need to pass any connection flag: the first play auto-detects
-# whether to connect as 'root' (fresh host) or as the 'ansible' user
-# (day-0 already done). Just make sure the root credentials are filled once
-# (pve_root_pass in group_vars/pve/vault.yml).
-- name: "Probe ansible-user connectivity and select the connection user"
+# No connection flag is needed: the first play probes EVERY PVE host and picks a
+# working credential per host, trying `root` first (password, then SSH-agent
+# key) and then the `ansible` automation user (password, then SSH-agent key). A
+# host with no working credential fails loudly. The chosen connection vars are
+# injected with add_host, so hosts.yml sets no connection user. All role tasks
+# are idempotent, so a run from any reachable state converges.
+- name: "Probe connectivity and select the connection user (per PVE host)"
   hosts: localhost
   gather_facts: false
   become: false
   vars:
-    probe_host: "{{ groups['pve'] | first }}"
-    probe_host_addr: "{{ hostvars[probe_host].ansible_host | default(probe_host) }}"
     probe_ssh_opts: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5"
   tasks:
-    - name: "Probe ansible user via password (non-interactive)"
-      ansible.builtin.shell: >-
-        SSHPASS='{{ hostvars[probe_host].ansible_pass | default('') }}'
-        sshpass -e ssh {{ probe_ssh_opts }}
-        -o PreferredAuthentications=password
-        ansible@{{ probe_host_addr }} true
+    - name: "Probe every PVE host (root, then ansible; password then agent key)"
+      ansible.builtin.shell: |
+        set -u
+        addr="{{ hostvars[item].ansible_host | default(item) }}"
+        opts="{{ probe_ssh_opts }}"
+        result="none"
+        if [ -n "${ROOT_PASS:-}" ] && \
+           SSHPASS="$ROOT_PASS" sshpass -e ssh $opts \
+             -o PreferredAuthentications=password -o PubkeyAuthentication=no \
+             "root@$addr" true 2>/dev/null; then
+          result="root:password"
+        elif ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
+             "root@$addr" true 2>/dev/null; then
+          result="root:key"
+        elif [ -n "${ANS_PASS:-}" ] && \
+             SSHPASS="$ANS_PASS" sshpass -e ssh $opts \
+               -o PreferredAuthentications=password -o PubkeyAuthentication=no \
+               "ansible@$addr" true 2>/dev/null; then
+          result="ansible:password"
+        elif ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
+             "ansible@$addr" true 2>/dev/null; then
+          result="ansible:key"
+        fi
+        printf '%s\n' "$result"
+      loop: "{{ groups['pve'] }}"
+      loop_control:
+        label: "{{ item }}"
+      environment:
+        ROOT_PASS: "{{ hostvars[item].vault_host_root_pass | default('') }}"
+        ANS_PASS: "{{ hostvars[item].host_ansible_pass | default('') }}"
       changed_when: false
       failed_when: false
-      register: probe_ansible_pass
       no_log: true
-      when: hostvars[probe_host].ansible_pass | default('') | string | trim | length > 0
+      register: pve_probe
       # noqa: command-instead-of-shell (sshpass needs an inline SSHPASS env var)
 
-    - name: "Probe ansible user via key (BatchMode)"
-      ansible.builtin.command: >-
-        ssh {{ probe_ssh_opts }} -o BatchMode=yes
-        -o PreferredAuthentications=publickey
-        ansible@{{ probe_host_addr }} true
-      changed_when: false
-      failed_when: false
-      register: probe_ansible_key
-
-    - name: "Compute probe result flags"
-      ansible.builtin.set_fact:
-        probe_pass_rc: "{{ (probe_ansible_pass | default({})).rc | default(1) }}"
-        probe_key_rc: "{{ (probe_ansible_key | default({})).rc | default(1) }}"
-        probe_pass_ok: "{{ (probe_ansible_pass | default({})).rc | default(1) == 0 }}"
-        probe_key_ok: "{{ (probe_ansible_key | default({})).rc | default(1) == 0 }}"
-        probe_root: "{{ (probe_ansible_pass | default({})).rc | default(1) != 0 and (probe_ansible_key | default({})).rc | default(1) != 0 }}"
-
-    - name: "Assert root credentials exist on a fresh host"
+    - name: "Fail when a PVE host has no usable credential"
       ansible.builtin.assert:
         that:
-          - (hostvars[probe_host].pve_root_pass | default('') | string | trim | length > 0) or
-            (hostvars[probe_host].pve_root_ssh_key_file | default('') | string | trim | length > 0)
+          - (item.stdout | default('none') | trim) != 'none'
         fail_msg: >-
-          Fresh host detected (the 'ansible' user is not reachable). Configure
-          root credentials first: pve_root_pass and/or
-          vault_pve_root_ssh_key_file in group_vars/pve/vault.yml
-          (make ans-vault-edit), then re-run.
-      when: probe_root
+          Host '{{ item.item }}': no working SSH credential. Tried 'root'
+          (password, then SSH-agent key) and the 'ansible' user (password, then
+          SSH-agent key). Load the keys into the SSH agent (`ssh-add`) or set
+          vault_host_root_pass in group_vars/pve/vault.yml
+          (`make ans-vault-edit`), then re-run.
+        success_msg: "{{ item.item }}: connecting as {{ item.stdout | trim }}"
+      loop: "{{ pve_probe.results }}"
+      loop_control:
+        label: "{{ item.item }}"
 
-    - name: "Decide the connection profile for the pve host"
+    - name: "Select the connection profile per host"
       ansible.builtin.add_host:
-        name: "{{ probe_host }}"
-        ansible_user: "{{ 'root' if probe_root else 'ansible' }}"
+        name: "{{ item.item }}"
+        ansible_user: "{{ 'root' if (item.stdout | trim).startswith('root:') else 'ansible' }}"
         ansible_password: >-
-          {{ (hostvars[probe_host].ansible_pass | default(''))
-             if probe_pass_ok
-             else (hostvars[probe_host].pve_root_pass | default(''))
-                  if probe_root
+          {{ (hostvars[item.item].vault_host_root_pass | default(''))
+             if (item.stdout | trim) == 'root:password'
+             else (hostvars[item.item].host_ansible_pass | default(''))
+                  if (item.stdout | trim) == 'ansible:password'
                   else omit }}
-        ansible_ssh_private_key_file: >-
-          {{ (hostvars[probe_host].pve_root_ssh_key_file | default(''))
-             if (probe_root and (hostvars[probe_host].pve_root_ssh_key_file | default('') | string | trim | length > 0))
-             else omit }}
         ansible_ssh_common_args: >-
-          {{ '-o PreferredAuthentications=password,publickey' if probe_root else omit }}
-
-    - name: "Report the selected connection user"
-      ansible.builtin.debug:
-        msg: >-
-          day-0 state: ansible user reachable={{ not probe_root }}
-          (pass={{ probe_pass_ok }}, key={{ probe_key_ok }})
-          -> connecting as {{ 'root' if probe_root else 'ansible' }}
+          {{ '-o PreferredAuthentications=password,publickey'
+             if (item.stdout | trim).endswith(':password') else omit }}
+      loop: "{{ pve_probe.results }}"
+      loop_control:
+        label: "{{ item.item }}"
 
 - name: "PVE hypervisor (users + base + upgrade + NUT + PBS + templates)"
   hosts: pve

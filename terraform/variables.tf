@@ -96,6 +96,13 @@ variable "admin_pass" {
   default     = ""
 }
 
+variable "root_pass" {
+  description = "[OPTIONAL] Shared cloud-init root password (console/sudo) set inside each VM. Empty => no root password. Per-VM override: vms.<name>.root_pass. Root SSH PASSWORD login stays disabled by the sshd hardening (key-only root)."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 # Fleet-wide defaults merged into each VM when the per-VM field is unset. Per-VM
 # values override (an explicit [] overrides admin_groups to "no groups").
 variable "vm_defaults" {
@@ -103,6 +110,8 @@ variable "vm_defaults" {
   type = object({
     admin_groups           = optional(list(string), ["sudo"])
     ssh_pubkey_file        = optional(string)
+    root_ssh_pubkey_file   = optional(string)
+    permit_root_login      = optional(string, "prohibit-password")
     sshd_hardening_enabled = optional(bool, false)
     dns = optional(object({
       domain  = optional(string)
@@ -110,6 +119,13 @@ variable "vm_defaults" {
     }))
   })
   default = {}
+  validation {
+    condition = contains(
+      ["prohibit-password", "no"],
+      var.vm_defaults.permit_root_login,
+    )
+    error_message = "vm_defaults.permit_root_login must be 'prohibit-password' or 'no'."
+  }
 }
 
 # --- VM fleet -----------------------------------------------------------------
@@ -152,11 +168,14 @@ variable "vms" {
     })), [])
     # Template to clone from (key into nodes.<node_name>.templates). [REQUIRED].
     template = string
-    # Per-VM cloud-init admin overrides (unset => shared default; [] / "" override).
+    # Per-VM cloud-init user overrides (unset => shared default; [] / "" override).
     admin_user             = optional(string)
     admin_pass             = optional(string)
     admin_groups           = optional(list(string))
     ssh_pubkey_file        = optional(string)
+    root_pass              = optional(string)
+    root_ssh_pubkey_file   = optional(string)
+    permit_root_login      = optional(string)
     sshd_hardening_enabled = optional(bool)
     # Per-VM DNS override (unset => vm_defaults.dns => built-in default).
     dns = optional(object({
@@ -197,5 +216,15 @@ variable "vms" {
       contains(keys(try(var.nodes[vm.node_name].templates, {})), vm.template)
     ])
     error_message = "vms.<name>.template must be a key of nodes.<node_name>.templates (build it with `make ans-templates`)."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      contains(
+        ["prohibit-password", "no"],
+        coalesce(vm.permit_root_login, var.vm_defaults.permit_root_login, "prohibit-password"),
+      )
+    ])
+    error_message = "vms.<name>.permit_root_login must be 'prohibit-password' or 'no'."
   }
 }

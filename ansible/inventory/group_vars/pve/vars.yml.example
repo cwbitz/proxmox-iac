@@ -33,12 +33,18 @@ ntp_servers:
 # vault_* keys and referenced from main.yml as {{ vault_* }}.
 
 # --- Fresh-run root credentials (auto probe) -----------------------------------
-# [REQUIRED] for the fresh run on a fresh host: pve_root_pass must be filled
-# in the encrypted group_vars/pve/vault.yml (`make ans-vault-edit`). After sshd
-# hardening root PASSWORD login stops working (one-shot); a root KEY still works.
-# The optional root KEY path is a control-node path, so it lives in the vault too
-# (vault_pve_root_ssh_key_file) and is only referenced here as an intermediate.
-pve_root_ssh_key_file: "{{ vault_pve_root_ssh_key_file | default('') }}"
+# [REQUIRED] for the fresh run on a fresh host: vault_host_root_pass must be
+# filled in the encrypted group_vars/pve/vault.yml (`make ans-vault-edit`).
+# After sshd hardening root PASSWORD login stops working (one-shot); a root KEY
+# still works. KEY auth (root and ansible) goes through the SSH agent — load the
+# keys with `ssh-add` before running (no key path variable).
+
+# --- sshd hardening ------------------------------------------------------------
+# [OPTIONAL] Root SSH login policy written into the hardening drop-in:
+#   prohibit-password (default) = key-only root (the root pubkey IS installed)
+#   no                          = root SSH disabled (the root pubkey is NOT
+#                                 installed; root stays reachable via console/sudo)
+permit_root_login: prohibit-password
 
 # --- Base toggles (all on by default; usually leave as-is) --------------------
 remove_enterprise_repo: true  # [OPTIONAL]
@@ -76,8 +82,8 @@ vm_template_base_packages:
   - vim
   - htop
   - rsync
-  - ca-certificates
   - qemu-guest-agent
+  - ca-certificates
 
 # The VM-disk storage is HOST-SPECIFIC and REQUIRED: set `vm_storage_id` in
 # ansible/inventory/host_vars/<host>/main.yml (no default). `storage` here just
@@ -122,16 +128,15 @@ vm_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tfv
 # "<flake-dir-or-URL>#<attribute-path>"; the '#' selects an output of the flake
 # (e.g. "nixosConfigurations.template"). Its base is a control-node path, so the
 # value is a vault entry (vault_nixos_flake_ref), referenced here.
+# [OPTIONAL] Control-node Nix builder auto-install (OFF by default). When true
+# and nix/nixos-generators are missing, `make ans-nixos-templates` runs the
+# official multi-user Nix installer and installs nixos-generators. This is a
+# SYSTEM-LEVEL change to the control node (/nix, nixbld group, nix-daemon) and
+# needs network + sudo. Leave false to install Nix yourself. See docs/runbooks.md.
+nix_install_enabled: false
 nixos_templates: []
 # Example:
 # nixos_templates:
 #   - name: nixos-generic
 #     vm_id: 91100
 #     flake_ref: "{{ vault_nixos_flake_ref }}"
-
-# --- PCIe/GPU passthrough (per host) --------------------------------------------
-# Devices (BDF/vendor ids) and the driver blacklist are host-specific:
-# pcie_passthrough_enabled / pcie_passthrough_devices / vfio_blacklist_drivers /
-# iommu_passthrough_enabled / iommu_unsafe_interrupts_enabled / ignore_pcie_msrs live in
-# ansible/inventory/host_vars/<host>/main.yml (see the example template), NOT in
-# this file.

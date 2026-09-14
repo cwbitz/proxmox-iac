@@ -32,8 +32,8 @@ make deploy-all
   （`vms` map）；PVE 宿主静态写在 `ansible/inventory/hosts.yml`。Terraform 不渲染清单。
 - **cloud-init user-data 片段**：用户在创建 VM 时以 `#cloud-config` 对象（`yamlencode`，
   位于 `terraform/modules/node`）注入（用户名/密码/组/公钥/sshd 加固）；
-  支持顶层 `admin_user` / `admin_pass` 共享默认值 + `vm_defaults` 对象 + `vms`
-  map 内逐台 `admin_*` 覆盖。
+  支持顶层 `admin_user` / `admin_pass` / `root_pass` 共享默认值 + `vm_defaults`
+  对象 + `vms` map 内逐台覆盖（root 为密钥-only，root 公钥默认取 admin 公钥）。
 - **cloud-init VM 模板** 由 `pve` 角色构建（`make ans-templates`）：从官方镜像
   （Debian/Ubuntu/Rocky/Alma/Fedora/openSUSE/Arch/Kali）离线 `virt-customize` 定制。
 - **PVE 单一 playbook + 单一 role**：`pve.yml`（hosts `pve`）+ `roles/pve`；
@@ -84,8 +84,8 @@ make ans-vault-init  # 一次性: 生成 vault 口令（记得备份）
 
 # 3) PVE day-0（新机自动以 root 连接，否则用 ansible 用户）:
 #    一次性填入 root 凭据：
-make ans-vault-edit                  # 在 group_vars/pve/vault.yml 加 pve_root_pass
-#    可选：同一个 vault.yml 里的 vault_pve_root_ssh_key_file
+make ans-vault-edit                  # 在 group_vars/pve/vault.yml 加 vault_host_root_pass
+#    密钥认证走 SSH agent：运行前先 `ssh-add` 装载密钥
 make host-bootstrap
 #    会创建 terraform@pve API token 并写入
 #    terraform/ansible.auto.tfvars（gitignored，Terraform 自动加载）
@@ -94,10 +94,10 @@ make host-bootstrap
 make vm-fleet
 ```
 
-> **PVE 全新首次 bootstrap 自动检测**：localhost 探测 play 先试 `ansible` 自动化用户
-> （先密码后密钥）；若不可达则判定为全新主机，改以 `root` 连接（先密码后可选 root
-> 密钥，来自 `group_vars/pve/vault.yml` 的 `pve_root_pass` /
-> `vault_pve_root_ssh_key_file`）。随后创建标准用户——`ansible`（密钥-only、NOPASSWD sudo）、
+> localhost 探测 play 会**逐台**选择连接用户：先试 `root`（先密码，再经 SSH agent 的
+> root 密钥），再试 `ansible` 自动化用户（先密码后 agent 密钥）；全部失败则明确报错。
+> `vault_host_root_pass` 位于 `group_vars/pve/vault.yml`；密钥认证（root 与 ansible）
+> 统一走 SSH agent（`ssh-add`）。随后创建标准用户——`ansible`（密钥-only、NOPASSWD sudo）、
 > `terraform`（密钥-only、NOPASSWD sudo，供 provider 使用）、以及可选管理员用户
 > （`host_admin_user`）——并仅在 sshd 有效值不同时加固。
 > 三个用户使用固定 UID（默认 admin=1000、ansible=1001、terraform=1002）。

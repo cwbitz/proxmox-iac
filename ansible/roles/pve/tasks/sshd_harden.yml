@@ -6,6 +6,18 @@
   register: sshd_effective
   when: host_sshd_hardening_enabled | default(true)
 
+- name: Resolve the root SSH login policy
+  ansible.builtin.set_fact:
+    sshd_permit_root_login: "{{ permit_root_login | default('prohibit-password') }}"
+
+- name: Assert a valid root SSH login policy
+  ansible.builtin.assert:
+    that:
+      - sshd_permit_root_login in ['prohibit-password', 'no']
+    fail_msg: >-
+      permit_root_login must be 'prohibit-password' or 'no'
+      (got '{{ sshd_permit_root_login }}').
+
 # Hardening is applied via a drop-in file (only when the effective value
 # differs) and validated with `sshd -t` before writing to avoid lockouts.
 
@@ -18,12 +30,12 @@
     content: |
       # Managed by Ansible - proxmox-iac sshd hardening
       PasswordAuthentication no
-      PermitRootLogin prohibit-password
+      PermitRootLogin {{ sshd_permit_root_login }}
     validate: /usr/sbin/sshd -t -f %s
   become: true
   when:
     - host_sshd_hardening_enabled | default(true)
     - >-
       'passwordauthentication no' not in (sshd_effective.stdout | lower) or
-      'permitrootlogin prohibit-password' not in (sshd_effective.stdout | lower)
+      ('permitrootlogin ' ~ sshd_permit_root_login) not in (sshd_effective.stdout | lower)
   notify: Restart ssh

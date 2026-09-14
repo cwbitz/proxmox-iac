@@ -1,0 +1,94 @@
+---
+# Load the control-node private keys for the PVE host OS users into the RUNNING
+# SSH agent. The SSH agent is key-based, not path-based: it simply holds private
+# keys, and the target's authorized_keys decides which one is accepted. To make
+# the agent's key set precise, this playbook derives each private key from the
+# PUBLIC key path recorded in the per-host vault
+# (vault_host_{ansible,terraform,admin,root}_ssh_pubkey_file minus the trailing
+# '.pub'), so the operator does not have to remember the paths.
+#
+# Prerequisites: an agent must already be running in THIS shell
+#   eval "$(ssh-agent -s)"
+# Run via `make ssh-agent-load`.
+#
+# Keys that ssh-add rejects due to file permissions (e.g. private keys on the
+# WSL /mnt/c mount, mode 755) are loaded via stdin (`ssh-add - < key`), which
+# skips the file-permission check.
+
+- name: "Load the PVE OS-user private keys into the running SSH agent"
+  hosts: localhost
+  gather_facts: false
+  become: false
+  vars:
+    pve_hosts: "{{ groups['pve'] | default([]) }}"
+  tasks:
+    - name: "Assert an SSH agent is reachable in this shell"
+      ansible.builtin.assert:
+        that:
+          - lookup('env', 'SSH_AUTH_SOCK') | length > 0
+        fail_msg: >-
+          SSH_AUTH_SOCK is not set. Start an agent in this shell first:
+          eval "$(ssh-agent -s)", then re-run `make ssh-agent-load`.
+
+    - name: "Collect the configured public-key file paths (per host)"
+      ansible.builtin.set_fact:
+        agent_pubkey_files: >-
+          {{ (agent_pubkey_files | default([])) +
+             [ hostvars[item].vault_host_ansible_ssh_pubkey_file | default(''),
+               hostvars[item].vault_host_terraform_ssh_pubkey_file | default(''),
+               hostvars[item].vault_host_admin_ssh_pubkey_file | default(''),
+               hostvars[item].vault_host_root_ssh_pubkey_file | default('') ] }}
+      loop: "{{ pve_hosts }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: "Derive the unique private-key paths (public key minus a trailing .pub)"
+      ansible.builtin.set_fact:
+        agent_private_keys: >-
+          {{ agent_pubkey_files | select | map('regex_replace', '\.pub$', '')
+             | unique | list }}
+
+    - name: "Warn when no public-key paths are configured"
+      ansible.builtin.debug:
+        msg: >-
+          No vault_host_*_ssh_pubkey_file values found (no hosts, or empty
+          vaults). Nothing to load.
+      when: agent_private_keys | length == 0
+
+    - name: "Load each private key into the SSH agent"
+      ansible.builtin.shell: |
+        set -u
+        key="{{ item }}"
+        if [ ! -f "$key" ]; then
+          echo "SKIP (missing): $key"
+          exit 0
+        fi
+        if ssh-add "$key" >/dev/null 2>&1; then
+          echo "ADDED: $key"
+        elif ssh-add - < "$key" >/dev/null 2>&1; then
+          echo "ADDED (via stdin, permissions): $key"
+        else
+          echo "FAILED: $key"
+          exit 1
+        fi
+      loop: "{{ agent_private_keys }}"
+      loop_control:
+        label: "{{ item }}"
+      changed_when: false
+      register: agent_load
+      # noqa: command-instead-of-shell (needs the stdin fallback)
+
+    - name: "Show what was loaded"
+      ansible.builtin.debug:
+        msg: "{{ agent_load.results | map(attribute='stdout') | list }}"
+      when: agent_load.results | length > 0
+
+    - name: "List the identities currently held by the agent"
+      ansible.builtin.command: ssh-add -l
+      changed_when: false
+      failed_when: false
+      register: agent_identities
+
+    - name: "Agent identities"
+      ansible.builtin.debug:
+        msg: "{{ agent_identities.stdout_lines | default(['<none>']) }}"

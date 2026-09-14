@@ -62,6 +62,9 @@ variable "vms" {
     admin_pass             = optional(string)
     admin_groups           = optional(list(string))
     ssh_pubkey_file        = optional(string)
+    root_pass              = optional(string)
+    root_ssh_pubkey_file   = optional(string)
+    permit_root_login      = optional(string)
     sshd_hardening_enabled = optional(bool)
     dns = optional(object({
       domain  = optional(string)
@@ -106,15 +109,31 @@ variable "admin_pass" {
   sensitive   = true
 }
 
+variable "root_pass" {
+  description = "Shared cloud-init root password (per-VM override: vms.<name>.root_pass). Empty => no root password. Root SSH password login stays disabled by the sshd hardening."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 # Fleet-wide defaults merged into each VM when the per-VM field is unset.
 variable "vm_defaults" {
   type = object({
     admin_groups           = optional(list(string), ["sudo"])
     ssh_pubkey_file        = optional(string)
+    root_ssh_pubkey_file   = optional(string)
+    permit_root_login      = optional(string, "prohibit-password")
     sshd_hardening_enabled = optional(bool, false)
     dns = optional(object({
       domain  = optional(string)
       servers = optional(list(string))
     }))
   })
+  validation {
+    condition = contains(
+      ["prohibit-password", "no"],
+      var.vm_defaults.permit_root_login,
+    )
+    error_message = "vm_defaults.permit_root_login must be 'prohibit-password' or 'no'."
+  }
 }

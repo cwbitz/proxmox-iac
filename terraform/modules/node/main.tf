@@ -20,6 +20,47 @@ locals {
     for name, admin in local.vm_admin : name => admin.ssh_pubkey_file != "" ? trimspace(file(admin.ssh_pubkey_file)) : ""
   }
 
+  # Effective root identity per VM: per-VM `root_pass` / `root_ssh_pubkey_file`
+  # > shared `root_pass` / `vm_defaults.root_ssh_pubkey_file` > the admin's
+  # `ssh_pubkey_file` (root and admin share the same key by convention).
+  vm_root = {
+    for name, vm in var.vms : name => {
+      root_pass = vm.root_pass != null ? vm.root_pass : var.root_pass
+      root_ssh_pubkey_file = (
+        vm.root_ssh_pubkey_file != null
+        ? vm.root_ssh_pubkey_file
+        : (var.vm_defaults.root_ssh_pubkey_file != null
+          ? var.vm_defaults.root_ssh_pubkey_file
+        : local.vm_admin[name].ssh_pubkey_file)
+      )
+    }
+  }
+
+  vm_root_ssh_pubkey = {
+    for name, root in local.vm_root : name => root.root_ssh_pubkey_file != "" ? trimspace(file(root.root_ssh_pubkey_file)) : ""
+  }
+
+  # Effective root SSH login policy per VM (prohibit-password | no).
+  vm_permit_root_login = {
+    for name, vm in var.vms : name => coalesce(vm.permit_root_login, var.vm_defaults.permit_root_login, "prohibit-password")
+  }
+  vm_root_login_allowed = {
+    for name, policy in local.vm_permit_root_login : name => policy != "no"
+  }
+
+  # Root key actually installed: only when root login is allowed AND a key is
+  # configured. With `no` the configured root key is deliberately ignored (no
+  # dormant credential for a disabled login path).
+  vm_root_key = {
+    for name, root in local.vm_root : name => (local.vm_root_login_allowed[name] && local.vm_root_ssh_pubkey[name] != "") ? local.vm_root_ssh_pubkey[name] : ""
+  }
+
+  # A VM gets sshd hardening only when it has at least one authorized key
+  # (admin or root); otherwise hardening would lock everyone out.
+  vm_has_key = {
+    for name, admin in local.vm_admin : name => local.vm_ssh_pubkey[name] != "" || local.vm_root_key[name] != ""
+  }
+
   # Effective sshd hardening per VM: per-VM override > shared default > false.
   vm_harden = {
     for name, vm in var.vms : name => coalesce(vm.sshd_hardening_enabled, var.vm_defaults.sshd_hardening_enabled, false)
@@ -60,31 +101,45 @@ locals {
   # cloud-init user-data is built as a Terraform object and serialized with
   # yamlencode (guaranteed-valid YAML), prefixed with the required
   # `#cloud-config` marker. No string fragments / templatefile directives.
-  # - no users entry when admin_user is empty (=> no admin user);
-  # - plain_text_passwd (cloud-init hashes it) since admin_pass is plaintext;
-  # - ssh key + sshd hardening only when an admin user AND a public key exist
-  #   (hardening without a user/key would lock everyone out).
+  # - the admin user entry exists only when admin_user is non-empty;
+  # - a root entry is added when root has a key or a password (key-only root:
+  #   the sshd hardening disables PasswordAuthentication);
+  # - root is NOT disabled by cloud-init (`disable_root: false`) so its
+  #   authorized_keys can take effect;
+  # - plain_text_passwd (cloud-init hashes it) since the passwords are plaintext;
+  # - sshd hardening only when the VM has at least one authorized key.
   user_data = {
     for name, admin in local.vm_admin : name => "#cloud-config\n${yamlencode({
-      hostname = name
-      users = admin.admin_user == "" ? [] : [merge(
-        {
-          name        = admin.admin_user
-          groups      = admin.admin_groups
-          shell       = "/bin/bash"
-          sudo        = "ALL=(ALL) ALL"
-          lock_passwd = false
-        },
-        admin.admin_pass != "" ? { plain_text_passwd = admin.admin_pass } : {},
-        local.vm_ssh_pubkey[name] != "" ? { ssh_authorized_keys = [local.vm_ssh_pubkey[name]] } : {},
-      )]
+      hostname     = name
+      disable_root = false
+      users = concat(
+        admin.admin_user == "" ? [] : [merge(
+          {
+            name        = admin.admin_user
+            groups      = admin.admin_groups
+            shell       = "/bin/bash"
+            sudo        = "ALL=(ALL) ALL"
+            lock_passwd = false
+          },
+          admin.admin_pass != "" ? { plain_text_passwd = admin.admin_pass } : {},
+          local.vm_ssh_pubkey[name] != "" ? { ssh_authorized_keys = [local.vm_ssh_pubkey[name]] } : {},
+        )],
+        (local.vm_root_key[name] != "" || local.vm_root[name].root_pass != "") ? [merge(
+          {
+            name        = "root"
+            lock_passwd = false
+          },
+          local.vm_root[name].root_pass != "" ? { plain_text_passwd = local.vm_root[name].root_pass } : {},
+          local.vm_root_key[name] != "" ? { ssh_authorized_keys = [local.vm_root_key[name]] } : {},
+        )] : [],
+      )
       # write_files/runcmd are always present (empty when hardening is off) so
       # the object shape is constant and the conditional type-checks.
-      write_files = (admin.admin_user != "" && local.vm_ssh_pubkey[name] != "" && local.vm_harden[name]) ? [{
+      write_files = (local.vm_has_key[name] && local.vm_harden[name]) ? [{
         path    = "/etc/ssh/sshd_config.d/99-security-hardening.conf"
-        content = "PasswordAuthentication no\nPermitRootLogin prohibit-password\n"
+        content = "PasswordAuthentication no\nPermitRootLogin ${local.vm_permit_root_login[name]}\n"
       }] : []
-      runcmd = (admin.admin_user != "" && local.vm_ssh_pubkey[name] != "" && local.vm_harden[name]) ? ["systemctl restart ssh"] : []
+      runcmd = (local.vm_has_key[name] && local.vm_harden[name]) ? ["systemctl restart ssh"] : []
     })}"
   }
 }
@@ -127,13 +182,18 @@ resource "terraform_data" "template_precheck" {
       ok=1
       for id in ${join(" ", [for id in local.node_template_ids : tostring(id)])}; do
         if ! ssh -o BatchMode=yes -o ConnectTimeout=5 $${user}@$${host} \
-            "qm status $${id} >/dev/null 2>&1"; then
+            "sudo -n qm status $${id} >/dev/null 2>&1"; then
           echo "ERROR: template vm_id $${id} missing on node ${var.node_hostname} ($${host}) — run 'make ans-templates' first" >&2
           ok=0
         fi
       done
+      if ! ssh -o BatchMode=yes -o ConnectTimeout=5 $${user}@$${host} \
+          "sudo -n pvesh get /storage/${var.snippet_storage_id} --output-format json" 2>/dev/null | grep -q 'snippets'; then
+        echo "ERROR: snippet_storage_id '${var.snippet_storage_id}' is not a PVE storage with 'Snippets' content on node ${var.node_hostname} ($${host})" >&2
+        ok=0
+      fi
       [ "$$ok" -eq 1 ] || exit 1
-      echo "template precheck OK for node ${var.node_hostname}"
+      echo "precheck OK for node ${var.node_hostname}"
     EOT
   }
 }

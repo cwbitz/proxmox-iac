@@ -17,6 +17,37 @@
   loop: "{{ groups['pve'] }}"
   run_once: true
 
+- name: Query the registered PVE storages on this node
+  ansible.builtin.command: pvesh get /storage --output-format json
+  changed_when: false
+  register: pve_storage_config
+
+- name: Assert this node's vm_storage_id is a registered PVE storage
+  ansible.builtin.assert:
+    that:
+      - vm_storage_id in (pve_storage_config.stdout | from_json | map(attribute='storage') | list)
+    fail_msg: >-
+      Host '{{ inventory_hostname }}': vm_storage_id '{{ vm_storage_id }}' is not
+      a registered PVE storage on this node. Registered storages:
+      {{ pve_storage_config.stdout | from_json | map(attribute='storage') | list }}.
+      Create the storage or fix host_vars/<host>/main.yml.
+
+- name: Resolve this node's VM storage content types
+  ansible.builtin.set_fact:
+    vm_storage_content: >-
+      {{ (pve_storage_config.stdout | from_json
+          | selectattr('storage', 'equalto', vm_storage_id) | list
+          | first | default({})).content | default('') }}
+
+- name: Assert the VM storage can hold VM disk images
+  ansible.builtin.assert:
+    that:
+      - "'images' in (vm_storage_content | string) or 'rootdir' in (vm_storage_content | string)"
+    fail_msg: >-
+      Host '{{ inventory_hostname }}': storage '{{ vm_storage_id }}' has content
+      '{{ vm_storage_content }}' and cannot hold VM disk images (needs 'images'
+      or 'rootdir'). Enable the content type or pick another vm_storage_id.
+
 - name: Build the per-node Terraform bridge data (all PVE hosts)
   ansible.builtin.set_fact:
     node_topology: >-

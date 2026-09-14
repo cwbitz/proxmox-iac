@@ -20,13 +20,27 @@ cp ansible/inventory/host_vars/example/vault.yml.example \
 # 2) Control-node prerequisites + vault password (once)
 make ans-deps         # installs collections AND sshpass (for root-password login)
 make ans-vault-init
+#    BOTH Ansible and Terraform use KEY auth through the SSH agent (there is no
+#    private-key path variable). Start an agent and load the PVE users' keys:
+#      eval "$(ssh-agent -s)"
+#      make ssh-agent-load     # ansible + terraform (+ admin) keys from the vault
+#    `make tf-apply`/`tf-destroy` auto-run `ssh-agent-load` + `check-ssh-agent`
+#    (so an agent must already be started).
+#    NOTE (WSL /mnt/c keys): ssh/ssh-add reject a key readable by others; /mnt/c
+#    is mode 755 by default. `make ssh-agent-load` already falls back to
+#    `ssh-add - < key`, so no copy/chmod is needed.
+#    NixOS templates (make ans-nixos-templates) need nix + nixos-generators:
+#    `make check-nix-deps`. Set `nix_install_enabled: true` in vars.yml to let
+#    the playbook run the official Nix installer instead (opt-in, system-level).
 
 # 3) First bootstrap on a fresh PVE host: fill root credentials ONCE, then run.
-#    The playbook auto-detects a fresh host (localhost probe) and connects as
-#    root (password first, then optional key). After hardening, root PASSWORD
-#    login stops working — subsequent runs use the 'ansible' user.
-make ans-vault-edit                  # add pve_root_pass to group_vars/pve/vault.yml
-#    optional: vault_pve_root_ssh_key_file in the same vault.yml
+#    The playbook probes every host and picks root (password then agent key) if
+#    reachable, otherwise the 'ansible' user (password then agent key). After
+#    hardening, root PASSWORD login stops working — subsequent runs use the
+#    'ansible' user (or a root key loaded in the SSH agent).
+make ans-vault-edit                  # add vault_host_root_pass to group_vars/pve/vault.yml
+#    KEY auth uses the SSH agent: load keys with `ssh-add` before running
+#    (no key-path variable).
 make host-bootstrap
 
 # 4) The run creates the terraform@pve API token and persists it to
@@ -35,12 +49,13 @@ make host-bootstrap
 #    Terraform only CONSUMES the token (no import / RBAC management).
 ```
 
-> Root login policy on the target is the OPERATOR's responsibility: the project
-> does not preset `PermitRootLogin`. PVE ships `PermitRootLogin yes` (root
-> password works); stock Debian/Ubuntu default to `prohibit-password` (root key
-> only, Ubuntu also locks root). The bootstrap hardens sshd to
-> `PasswordAuthentication no` + `PermitRootLogin prohibit-password` only when
-> the effective value already differs (file: `99-security-hardening.conf`).
+> The bootstrap applies sshd hardening when the effective value differs (file:
+> `99-security-hardening.conf`): `PasswordAuthentication no` +
+> `PermitRootLogin <permit_root_login>`, where the group var `permit_root_login`
+> is `prohibit-password` (default, key-only root) or `no` (root SSH disabled).
+> With `no`, the root public key is NOT installed. PVE ships
+> `PermitRootLogin yes` (root password works); stock Debian/Ubuntu default to
+> `prohibit-password` (root key only, Ubuntu also locks root).
 
 ## Per-Host Configuration
 
@@ -50,10 +65,17 @@ The PVE host keeps its user-facing variables in TWO files:
   operator maintains: non-sensitive settings inline (`host_admin_groups`, UIDs,
   `host_sshd_hardening_enabled`) plus `{{ vault_* }}` references for the sensitive
   ones (`host_admin_user`, `host_ansible_ssh_pubkey_file`,
-  `host_admin_ssh_pubkey_file`, `host_terraform_ssh_pubkey_file`).
+  `host_root_ssh_pubkey_file`, `host_admin_ssh_pubkey_file`,
+  `host_terraform_ssh_pubkey_file`). Root SSH policy is the group var
+  `permit_root_login` (`prohibit-password` default = key-only root |
+  `no` = root SSH disabled, root key not installed) — **overridable per host**
+  by setting `permit_root_login` in `host_vars/<host>/main.yml` (host_vars wins
+  over group_vars); a configured root key under `no` is ignored with a warning.
+  `vault_host_root_ssh_pubkey_file` is set to the same key as admin by
+  convention.
 - `ansible/inventory/host_vars/<host>/vault.yml` — encrypted per-host
   vault (gitignored, NOT committed) holding the `vault_*` values
-  (operator-set) and auto-generated `host_admin_pass` / `ansible_pass`.
+  (operator-set) and auto-generated `host_admin_pass` / `host_ansible_pass`.
   Copy `host_vars/example/vault.yml.example` to create it.
 
 **Only the PVE host needs a `host_vars/<host>/main.yml`.** Terraform-managed
@@ -104,10 +126,12 @@ decoupled: `host-bootstrap` (Ansible, the PVE host) runs before `vm-fleet`
 make host-bootstrap    # ans-pve: base/users, guarded upgrade, NUT, PBS-local
                  # + PBS storage registration + cloud-init VM templates
 ```
-- Connection user is auto-selected by a localhost probe: 'ansible' user if
-  reachable (password then key), else root on a fresh host
-  (`pve_root_pass` / optional `vault_pve_root_ssh_key_file`, both in
-  `group_vars/pve/vault.yml`). `-e ansible_user=root ...` remains an override.
+- Connection user is selected PER HOST by a localhost probe, trying root first
+  (`vault_host_root_pass`, then the root key via the SSH agent) and then the
+  `ansible` user (password then agent key). A host with no working credential
+  fails loudly. `vault_host_root_pass` lives in `group_vars/pve/vault.yml`;
+  KEY auth (root and ansible) uses the SSH agent (`ssh-add`).
+  `-e ansible_user=root ...` remains an override.
 - Prints the `terraform@pve` API token secret once and persists it to
   `terraform/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
 
@@ -139,15 +163,24 @@ PVE snippet and attached via `user_data_file_id`. It configures:
 
 - `hostname` = VM name (`vms` map key) — set explicitly because custom
   user-data overrides the PVE-injected local-hostname.
-- the admin user: username / password / groups / ssh pubkey / sudo.
-- sshd hardening only when a public key is present AND the VM's effective
-  `sshd_hardening_enabled` is true.
+- the admin user: username / password / groups / ssh pubkey / sudo (only when
+  `admin_user` is non-empty).
+- root: password + ssh pubkey, with `disable_root: false` (`root_pass` empty and
+  no root key => no root entry). When the effective `permit_root_login` is `no`,
+  root's pubkey is NOT written (root stays console/sudo only).
+- sshd hardening (PasswordAuthentication no + PermitRootLogin
+  `<permit_root_login>`) when the VM has at least one authorized key AND the
+  effective `sshd_hardening_enabled` is true.
 
-Shared admin defaults live in tfvars: top-level `admin_user` / `admin_pass`
-(both `sensitive`; empty = no admin user) and the `vm_defaults` object
-(`admin_groups` / `ssh_pubkey_file` / `sshd_hardening_enabled` / `dns`). Each VM
-may override any of them (`admin_user` / `admin_pass` / `admin_groups` /
-`ssh_pubkey_file` / `sshd_hardening_enabled` / `dns`). `sensitive` is display
+Shared defaults live in tfvars: top-level `admin_user` / `admin_pass` /
+`root_pass` (all `sensitive`; empty = no admin user / no root password) and the
+`vm_defaults` object (`admin_groups` / `ssh_pubkey_file` / `root_ssh_pubkey_file`
+/ `permit_root_login` / `sshd_hardening_enabled` / `dns`;
+`root_ssh_pubkey_file` defaults to the admin key, `permit_root_login` defaults to
+`prohibit-password`). Each VM may override any of them (`admin_user` /
+`admin_pass` / `root_pass` / `admin_groups` / `ssh_pubkey_file` /
+`root_ssh_pubkey_file` / `permit_root_login` / `sshd_hardening_enabled` / `dns`).
+`sensitive` is display
 redaction only — values stay plaintext in the state. Omit a pubkey → never harden
 (password-only login, security relies on the VM network boundary).
 
@@ -202,6 +235,15 @@ friendly, so it uses a **separate** builder: `make ans-nixos-templates`
 (`nixos-templates.yml`) compiles each image from a Nix flake on the **control
 node** (must have Nix + `nixos-generators`; WSL Ubuntu / native Debian, NOT
 macOS), then imports it on the PVE host.
+
+- **Nix bootstrap (opt-in, OFF by default)**: set
+  `nix_install_enabled: true` in `group_vars/pve/vars.yml` and the playbook runs
+  the official multi-user Nix installer (`--daemon`) with `become`, then installs
+  `nixos-generators` into the user profile. This is a **system-level change** to
+  the control node (creates `/nix`, the `nixbld` group and a `nix-daemon`
+  systemd unit) and needs network + sudo. Leave it `false` to manage Nix
+  yourself. `make check-nix-deps` allows the run through when the switch is on,
+  otherwise it fails early with install instructions.
 
 - Configure `nixos_templates` in `group_vars/pve/vars.yml` (`name` / `vm_id` /
   `flake_ref`). `flake_ref` is a Nix flake reference
@@ -276,10 +318,11 @@ vms = {
 
 ## Secrets & State (Terraform / OpenTofu)
 
-The `admin_user` / `admin_pass` variables are `sensitive` (display redaction
-**only**): they stay plaintext in the gitignored `terraform.tfvars` and in the
-local state. `ephemeral` + write-only cannot be used here because bpg/proxmox
-has no write-only attribute for the cloud-init snippet / VM admin fields. See
+The `admin_user` / `admin_pass` / `root_pass` variables are `sensitive` (display
+redaction **only**): they stay plaintext in the gitignored `terraform.tfvars` and
+in the local state. `ephemeral` + write-only cannot be used here because
+bpg/proxmox has no write-only attribute for the cloud-init snippet / VM user
+fields. See
 `docs/design-secrets-state.md` for the full analysis. The repo supports the two
 tools as follows:
 
@@ -508,7 +551,7 @@ Role: `ansible/roles/pve` (nut slice; `--tags nut` for a solo run).
   (e.g. APC Back-UPS via `usbhid-ups`).
 - **Hardware pre-detection**: `nut-scanner` probes the USB bus; if no supported
   UPS is found the UPS configuration is skipped (no failure).
-- **Passwords**: `nut_admin_pass` and `nut_slave_pass` are
+- **Passwords**: `vault_nut_admin_pass` and `vault_nut_slave_pass` are
   auto-generated (unless present) into the encrypted project vault
   (`group_vars/pve/vault.yml`) and **printed at the end of the run**.
 - **Slaves are SELF-MANAGED** — this repo does NOT run a `nut_slave` role.
@@ -522,7 +565,7 @@ Role: `ansible/roles/pve` (nut slice; `--tags nut` for a solo run).
 
   Connection recipe for all slaves:
   `ups@<pve-ip>` on TCP `3493`, account **`slave`**, password =
-  `nut_slave_pass` (printed at run end / readable from the vault).
+  `vault_nut_slave_pass` (printed at run end / readable from the vault).
 
 ## PBS (backup) — local on the PVE host
 
@@ -548,7 +591,7 @@ backing model:
   `pbs_datastore_path` instead.
 - The dedicated **`backup@pbs`** user (`pbs_user`) gets a `DatastoreBackup`
   ACL (`pbs_role`) on the datastore; its password is auto-generated into
-  `group_vars/pve/vault.yml` (`pbs_backup_pass`) and printed at run end.
+  `group_vars/pve/vault.yml` (`vault_pbs_backup_pass`) and printed at run end.
 
 After the PBS side is ready:
 

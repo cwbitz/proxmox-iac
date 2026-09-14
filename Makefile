@@ -41,6 +41,7 @@ endif
 ANS_DIR  := ansible
 ANS_PLAY := ansible-playbook
 INV      := $(ANS_DIR)/inventory/hosts.yml
+VARS_FILE := $(ANS_DIR)/inventory/group_vars/pve/vars.yml
 
 VAULT_PASS := $(HOME)/.config/projects/proxmox-iac/vault_pass
 VAULT_FILE ?= $(ANS_DIR)/inventory/group_vars/pve/vault.yml
@@ -50,8 +51,8 @@ export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
 
 .PHONY: help tf-backend encryption tf-lock tf-lock-save state-key tf-init tf-fmt tf-plan tf-apply tf-destroy \
-        ans-deps ans-lint host-bootstrap ans-pve ans-upgrade ans-templates ans-nixos-templates \
-        ans-vault-init ans-vault-edit ans-vault-view \
+        check-deps check-ssh-agent check-nix-deps ans-deps ans-lint host-bootstrap ans-pve ans-upgrade \
+        ans-templates ans-nixos-templates ssh-agent-load ans-vault-init ans-vault-edit ans-vault-view \
         deploy-all clean
 
 help: ## Show available targets
@@ -104,10 +105,10 @@ tf-fmt: ## Format all Terraform code
 tf-plan: tf-init ## Plan changes (does not touch anything)
 	$(TF) -chdir=$(TF_DIR) plan $(TFVARS)
 
-tf-apply: tf-init ## Apply; creates VMs + backup jobs + RBAC (no inventory render)
+tf-apply: ssh-agent-load check-ssh-agent tf-init ## Apply; creates VMs + backup jobs + RBAC (no inventory render)
 	$(TF) -chdir=$(TF_DIR) apply $(TFVARS) -auto-approve
 
-tf-destroy: tf-init ## Destroy all resources of the environment
+tf-destroy: ssh-agent-load check-ssh-agent tf-init ## Destroy all resources of the environment
 	$(TF) -chdir=$(TF_DIR) destroy $(TFVARS)
 
 # ------------------------------------------------------------ Automation paths ----
@@ -116,14 +117,13 @@ tf-destroy: tf-init ## Destroy all resources of the environment
 #   B. vm-fleet    create VMs + backup jobs (Terraform)
 #   C. Operational ans-upgrade / ans-templates / ans-pve
 
-host-bootstrap: ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local, templates)
+host-bootstrap: check-deps ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local, templates)
 	@echo ""
-	@echo "!! Connection user is AUTO-SELECTED (localhost probe):"
-	@echo "!!   - 'ansible' user reachable (password/key)  -> connect as ansible (re-run)"
-	@echo "!!   - otherwise (fresh host)                   -> connect as root"
-	@echo "!! Root credentials (filled once): pve_root_pass in"
-	@echo "!!   group_vars/pve/vault.yml (make ans-vault-edit); optional"
-	@echo "!!   pve_root_ssh_key_file in group_vars/pve/vars.yml."
+	@echo "!! Connection user is SELECTED PER HOST (localhost probe), trying:"
+	@echo "!!   root password -> root agent key -> ansible password -> ansible agent key"
+	@echo "!! Root PASSWORD (fresh host, filled once): vault_host_root_pass in"
+	@echo "!!   group_vars/pve/vault.yml (make ans-vault-edit)."
+	@echo "!! KEY auth (root + ansible) uses the SSH agent: load keys with ssh-add."
 	@echo ""
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml
 
@@ -132,8 +132,51 @@ vm-fleet: tf-apply ## Path B: create VMs (Terraform; cloud-init injects users/gr
 
 # -------------------------------------------------------------- Ansible ----
 
-ans-deps: ## Install control-node prerequisites + collections
-	@command -v sshpass >/dev/null 2>&1 || sudo apt-get install -y sshpass
+check-deps: ## Ensure control-node prerequisites (installs sshpass if missing)
+	@command -v sshpass >/dev/null 2>&1 || { \
+		echo "sshpass not found — installing (requires sudo)..."; \
+		sudo apt-get install -y sshpass; }
+
+check-ssh-agent: ## Ensure an SSH agent with a loaded key (Terraform provider uses agent=true)
+	@if [ -z "$${SSH_AUTH_SOCK:-}" ] || [ ! -S "$${SSH_AUTH_SOCK:-/nonexistent}" ]; then \
+		echo "ERROR: no SSH agent (SSH_AUTH_SOCK unset or not a socket)."; \
+		echo "The bpg/proxmox provider uses 'agent = true' (ssh block in providers.tf)."; \
+		echo "Start one, then load the PVE keys (derived from the vault pubkey paths):"; \
+		echo "  eval \"\$$(ssh-agent -s)\""; \
+		echo "  make ssh-agent-load"; \
+		exit 1; \
+	fi
+	@ssh-add -l >/dev/null 2>&1 || { \
+		echo "ERROR: the SSH agent has no identities loaded."; \
+		echo "Load the PVE users' keys (derived from the vault public-key paths):"; \
+		echo "  make ssh-agent-load"; \
+		exit 1; }
+
+ssh-agent-load: ## Load the PVE OS-user private keys (from the vault pubkey paths) into the running SSH agent
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/ssh-agent-load.yml
+
+check-nix-deps: ## Ensure the NixOS template builder prerequisites (nix + nixos-generators)
+	@auto=0; grep -Eq '^[[:space:]]*nix_install_enabled:[[:space:]]*true' "$(VARS_FILE)" 2>/dev/null && auto=1; \
+	missing=0; \
+	if ! command -v nix >/dev/null 2>&1 && ! test -x /nix/var/nix/profiles/default/bin/nix; then \
+		echo "MISSING: nix"; missing=1; \
+	fi; \
+	if ! command -v nixos-generators >/dev/null 2>&1 && ! test -x "$$HOME/.nix-profile/bin/nixos-generators"; then \
+		echo "MISSING: nixos-generators"; missing=1; \
+	fi; \
+	if [ "$$missing" = "1" ]; then \
+		if [ "$$auto" = "1" ]; then \
+			echo "nix_install_enabled=true: the playbook will install the missing Nix tooling (system-level; needs sudo + network)."; \
+		else \
+			echo "ERROR: NixOS builder prerequisites missing on the control node."; \
+			echo "Install:  sh <(curl -L https://nixos.org/nix/install) --daemon"; \
+			echo "          nix --extra-experimental-features 'nix-command flakes' profile install nixpkgs#nixos-generators"; \
+			echo "Or set nix_install_enabled: true in $(VARS_FILE) to auto-install (opt-in)."; \
+			exit 1; \
+		fi; \
+	fi
+
+ans-deps: check-deps ## Install control-node prerequisites + collections
 	ansible-galaxy collection install -r $(ANS_DIR)/requirements.yml -p $(ANS_DIR)/collections
 
 ans-lint: ans-deps ## Syntax check + ansible-lint
@@ -146,10 +189,10 @@ ans-lint: ans-deps ## Syntax check + ansible-lint
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
 
-ans-pve: ## PVE host (users, base, upgrade, NUT, PBS-local + storage)
+ans-pve: check-deps ## PVE host (users, base, upgrade, NUT, PBS-local + storage)
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml
 
-ans-upgrade: ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
+ans-upgrade: check-deps ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
 	@echo ""
 	@echo "!! WARNING: 'make ans-upgrade' FORCES dist-upgrade on the target nodes."
 	@echo "!!          Nodes with running VMs will be REBOOTED and those VMs interrupted."
@@ -158,10 +201,10 @@ ans-upgrade: ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
 	@echo ""
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml -e require_fresh_install=false
 
-ans-templates: ## Build cloud-init VM templates (pve role templates slice)
+ans-templates: check-deps ## Build cloud-init VM templates (pve role templates slice)
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml --tags templates
 
-ans-nixos-templates: ## Build NixOS cloud-init templates (control-node Nix builder)
+ans-nixos-templates: check-nix-deps ## Build NixOS cloud-init templates (control-node Nix builder)
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos-templates.yml
 
 # ------------------------------------------------------------- Vault ----

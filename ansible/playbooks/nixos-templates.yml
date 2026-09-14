@@ -36,33 +36,90 @@
 
     - name: Resolve the NixOS build directory
       ansible.builtin.set_fact:
-        nixos_build_dir: "{{ ansible_env.HOME }}/.cache/proxmox-iac/nixos-templates"
+        nixos_build_dir: "{{ lookup('env', 'HOME') }}/.cache/proxmox-iac/nixos-templates"
+
+    - name: Resolve the Nix profile binary paths
+      ansible.builtin.set_fact:
+        nix_default_bin: /nix/var/nix/profiles/default/bin
+        nix_profile_bin: "{{ lookup('env', 'HOME') }}/.nix-profile/bin"
 
     - name: Check for nix on the build machine
-      ansible.builtin.shell: command -v nix # noqa: command-instead-of-shell (builtin check)
+      ansible.builtin.shell: >-
+        command -v nix || test -x {{ nix_default_bin }}/nix
+      # noqa: command-instead-of-shell (command -v is a shell builtin)
       changed_when: false
       failed_when: false
       register: nixos_nix_bin
 
+    - name: "Install Nix on the control node (opt-in: nix_install_enabled)"
+      when:
+        - nixos_nix_bin.rc != 0
+        - nix_install_enabled | default(false) | bool
+      become: true
+      block:
+        - name: Warn before the official Nix installer runs
+          ansible.builtin.debug:
+            msg: >-
+              nix_install_enabled=true: running the official multi-user Nix
+              installer. This is a SYSTEM-LEVEL change to the control node
+              (creates /nix, the nixbld group and a nix-daemon systemd unit)
+              and requires network + sudo. It is opt-in and OFF by default.
+
+        - name: Run the official multi-user Nix installer
+          ansible.builtin.shell: >-
+            set -o pipefail;
+            curl -fsSL https://nixos.org/nix/install | sh -s -- --daemon --no-confirm
+          args:
+            executable: /bin/bash
+            creates: "{{ nix_default_bin }}/nix"
+
     - name: Check for nixos-generators on the build machine
-      ansible.builtin.shell: command -v nixos-generators # noqa: command-instead-of-shell (builtin check)
+      ansible.builtin.shell: >-
+        command -v nixos-generators
+        || test -x {{ nix_profile_bin }}/nixos-generators
+        || test -x {{ nix_default_bin }}/nixos-generators
+      # noqa: command-instead-of-shell (command -v is a shell builtin)
       changed_when: false
       failed_when: false
       register: nixos_gen_bin
 
+    - name: "Install nixos-generators (opt-in: nix_install_enabled)"
+      when:
+        - nixos_gen_bin.rc != 0
+        - nix_install_enabled | default(false) | bool
+      environment:
+        NIX_CONFIG: "experimental-features = nix-command flakes"
+      ansible.builtin.command: >-
+        {{ nix_default_bin }}/nix profile install nixpkgs#nixos-generators
+      register: nixos_generators_install
+      changed_when: nixos_generators_install.rc == 0
+
+    - name: Re-check the Nix tooling after any install
+      ansible.builtin.shell: >-
+        (command -v nix || test -x {{ nix_default_bin }}/nix)
+        && (command -v nixos-generators
+            || test -x {{ nix_profile_bin }}/nixos-generators
+            || test -x {{ nix_default_bin }}/nixos-generators)
+      # noqa: command-instead-of-shell (command -v is a shell builtin)
+      changed_when: false
+      failed_when: false
+      register: nixos_tooling
+
     - name: Assert Nix tooling is present on the build machine
       ansible.builtin.assert:
         that:
-          - nixos_nix_bin.rc == 0
-          - nixos_gen_bin.rc == 0
+          - nixos_tooling.rc == 0
         fail_msg: >-
-          The control node (Nix builder) must have Nix and nixos-generators
-          installed: 'sh <(curl -L https://nixos.org/nix/install) --daemon',
-          then 'nix profile install nixpkgs#nixos-generators'.
+          The control node (Nix builder) must have Nix and nixos-generators.
+          Install them: 'sh <(curl -L https://nixos.org/nix/install) --daemon',
+          then 'nix --extra-experimental-features "nix-command flakes" profile
+          install nixpkgs#nixos-generators'. Or set nix_install_enabled: true in
+          group_vars/pve/vars.yml to let this playbook install them (opt-in,
+          system-level change, needs network + sudo).
 
     - name: Configure the Nix binary-cache substituter on the build machine
       ansible.builtin.blockinfile:
-        path: "{{ ansible_env.HOME }}/.config/nix/nix.conf"
+        path: "{{ lookup('env', 'HOME') }}/.config/nix/nix.conf"
         create: true
         mode: "0644"
         block: |
@@ -100,6 +157,9 @@
         nixos-generators -f {{ item.format | default('openstack') }}
         -c {{ item.flake_ref }}
         -o {{ nixos_build_dir }}/{{ item.name }}.qcow2
+      environment:
+        PATH: "{{ nix_profile_bin }}:{{ nix_default_bin }}:{{ lookup('env', 'PATH') }}"
+        NIX_CONFIG: "experimental-features = nix-command flakes"
       loop: "{{ nixos_templates }}"
       changed_when: true
 

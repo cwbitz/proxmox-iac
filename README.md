@@ -35,9 +35,9 @@ Core design decisions:
   Terraform.
 - **cloud-init user-data snippet**: users/groups/password/ssh-key/sshd-hardening
   are injected at VM creation as a `#cloud-config` object (`yamlencode`) in
-  `terraform/modules/node`; top-level `admin_user` / `admin_pass`
-  shared defaults + the `vm_defaults` object + per-VM `admin_*` overrides in the
-  `vms` map.
+  `terraform/modules/node`; top-level `admin_user` / `admin_pass` / `root_pass`
+  shared defaults + the `vm_defaults` object + per-VM overrides in the
+  `vms` map (root is key-only; the root key defaults to the admin key).
 - **cloud-init VM templates** are built by the `pve` role (`make ans-templates`)
   from official images (Debian/Ubuntu/Rocky/Alma/Fedora/openSUSE/Arch/Kali)
   with offline `virt-customize` customization.
@@ -91,8 +91,8 @@ make ans-vault-init  # one-time: vault password (back it up)
 
 # 3) PVE day-0 (auto-connects as root on a fresh host, 'ansible' otherwise):
 #    fill root credentials ONCE:
-make ans-vault-edit                  # add pve_root_pass to group_vars/pve/vault.yml
-#    optional: vault_pve_root_ssh_key_file in the same vault.yml
+make ans-vault-edit                  # add vault_host_root_pass to group_vars/pve/vault.yml
+#    KEY auth uses the SSH agent: load keys with `ssh-add` before running
 make host-bootstrap
 #    creates the terraform@pve API token and persists it to
 #    terraform/ansible.auto.tfvars (gitignored, auto-loaded by Terraform)
@@ -101,11 +101,11 @@ make host-bootstrap
 make vm-fleet
 ```
 
-> **First bootstrap on a fresh PVE host** is detected automatically: a localhost
-> probe tries the `ansible` automation user (password then key); if it is not
-> reachable the host is fresh and the run connects as `root` (password first,
-> then the optional root key — from `pve_root_pass` /
-> `vault_pve_root_ssh_key_file` in `group_vars/pve/vault.yml`). It
+> A localhost probe picks the connection user **per host**, trying `root` first
+> (password, then the root key via the SSH agent) and then the `ansible`
+> automation user (password then agent key); a host with no working credential
+> fails loudly. `vault_host_root_pass` lives in `group_vars/pve/vault.yml`; KEY
+> auth (root and ansible) uses the SSH agent. It
 > creates the standard users — `ansible` (key-only, NOPASSWD sudo), `terraform`
 > (key-only, NOPASSWD sudo, for the provider), and an optional `admin` user
 > (`host_admin_user`) — and hardens sshd only when the effective value differs.
