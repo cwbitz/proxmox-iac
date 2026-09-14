@@ -5,6 +5,10 @@ TF       ?= terraform
 TF_DIR   := terraform
 TFVARS   := -var-file=terraform.tfvars
 
+# Extra Ansible vars appended to every playbook invocation, e.g.
+#   make host-bootstrap ANS_EXTRA='-e pbs_datastore_format_force=true'
+ANS_EXTRA ?=
+
 # State backend selection: `local` (default) or `s3` (AWS S3 / MinIO / any
 # S3-compatible). `make tf-backend` writes terraform/backend.auto.tf accordingly.
 TF_BACKEND ?= local
@@ -69,7 +73,8 @@ export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
 
 .PHONY: help tf-backend encryption tf-lock-restore tf-lock-save state-key tf-init tf-fmt tf-plan tf-apply tf-destroy \
-        check-deps check-ssh-agent check-keychain keychain-fetch verify-keychain-pin agent-setup check-nix-deps \
+        check-deps check-ansible-collections install-sshpass-local check-ssh-agent check-keychain \
+        keychain-fetch verify-keychain-pin agent-setup check-nix-deps \
         ans-deps ans-lint host-bootstrap ans-pve ans-upgrade \
         ans-templates ans-nixos-templates ssh-agent-load ans-vault-init ans-vault-edit ans-vault-view \
         deploy-all clean
@@ -138,7 +143,7 @@ tf-destroy: ssh-agent-load check-ssh-agent tf-init ## Destroy all resources of t
 #   B. vm-fleet    create VMs + backup jobs (Terraform)
 #   C. Operational ans-upgrade / ans-templates / ans-pve
 
-host-bootstrap: check-deps check-keychain ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local, templates)
+host-bootstrap: check-deps check-ansible-collections check-keychain ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local, templates)
 	@echo ""
 	@echo "!! Connection user is SELECTED PER HOST (localhost probe), trying:"
 	@echo "!!   root password -> root agent key -> ansible password -> ansible agent key"
@@ -147,7 +152,7 @@ host-bootstrap: check-deps check-keychain ## Path A: PVE host bootstrap (base, u
 	@echo "!! KEY auth uses the Keychain ssh-agent: run 'make ssh-agent-load' to load keys."
 	@echo ""
 	@$(KEYCHAIN_AGENT); \
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml $(ANS_EXTRA)
 
 vm-fleet: tf-apply ## Path B: create VMs (Terraform; cloud-init injects users/groups/keys/hardening)
 	@echo "vm-fleet done: VMs created; backup jobs + RBAC managed by Terraform"
@@ -201,10 +206,46 @@ agent-setup: check-keychain ## Append Keychain agent startup to ~/.bashrc (idemp
 
 # -------------------------------------------------------------- Ansible ----
 
-check-deps: ## Ensure control-node prerequisites (installs sshpass if missing)
-	@command -v sshpass >/dev/null 2>&1 || { \
-		echo "sshpass not found — installing (requires sudo)..."; \
-		sudo apt-get install -y sshpass; }
+# sshpass is a control-node prerequisite. When passwordless sudo is unavailable
+# (fully automated runs), fall back to a rootless install into ~/.local/bin
+# (already on PATH): `apt-get download` + `dpkg-deb -x`, no sudo required.
+SSHPASS_BIN ?= $(HOME)/.local/bin/sshpass
+
+check-deps: ## Ensure control-node prerequisites (installs sshpass; rootless fallback when no sudo)
+	@if command -v sshpass >/dev/null 2>&1; then \
+		echo "sshpass: $$(command -v sshpass)"; \
+	elif [ -x "$(SSHPASS_BIN)" ]; then \
+		echo "sshpass: $(SSHPASS_BIN)"; \
+	elif sudo -n true >/dev/null 2>&1; then \
+		echo "sshpass not found — installing via sudo apt-get..."; \
+		sudo -n apt-get install -y sshpass; \
+	else \
+		echo "sshpass not found and no passwordless sudo — installing rootless to ~/.local..."; \
+		$(MAKE) install-sshpass-local; \
+	fi
+
+install-sshpass-local: ## (internal) install sshpass into ~/.local without root
+	@set -e; \
+	tmp=$$(mktemp -d); \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	cd "$$tmp"; \
+	apt-get download sshpass >/dev/null 2>&1; \
+	dpkg-deb -x sshpass_*.deb root; \
+	mkdir -p "$(dir $(SSHPASS_BIN))"; \
+	install -m 0755 root/usr/bin/sshpass "$(SSHPASS_BIN)"; \
+	echo "sshpass installed: $(SSHPASS_BIN)"
+
+# Install collections only when missing, so fully automated paths
+# (host-bootstrap / ans-*) do not require a separate `make ans-deps`.
+check-ansible-collections: ## Ensure required Ansible collections are installed (only if missing)
+	@cols="$$(ansible-galaxy collection list 2>/dev/null)"; \
+	if printf '%s\n' "$$cols" | grep -qE '^community\.general[[:space:]]' \
+	   && printf '%s\n' "$$cols" | grep -qE '^ansible\.posix[[:space:]]'; then \
+		echo "ansible collections: present"; \
+	else \
+		echo "ansible collections: missing — installing"; \
+		ansible-galaxy collection install -r $(ANS_DIR)/requirements.yml -p $(ANS_DIR)/collections; \
+	fi
 
 check-ssh-agent: check-keychain ## Ensure the Keychain ssh-agent is running with identities loaded
 	@$(KEYCHAIN_AGENT); \
@@ -242,8 +283,7 @@ check-nix-deps: ## Ensure the NixOS template builder prerequisites (nix + nixos-
 		fi; \
 	fi
 
-ans-deps: check-deps ## Install control-node prerequisites + collections
-	ansible-galaxy collection install -r $(ANS_DIR)/requirements.yml -p $(ANS_DIR)/collections
+ans-deps: check-deps check-ansible-collections ## Install control-node prerequisites + collections (only if missing)
 
 ans-lint: ans-deps ## Syntax check + ansible-lint
 	@for p in $(ANS_DIR)/playbooks/*.yml; do \
@@ -255,11 +295,11 @@ ans-lint: ans-deps ## Syntax check + ansible-lint
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
 
-ans-pve: check-deps check-keychain ## PVE host (users, base, upgrade, NUT, PBS-local + storage)
+ans-pve: check-deps check-ansible-collections check-keychain ## PVE host (users, base, upgrade, NUT, PBS-local + storage)
 	@$(KEYCHAIN_AGENT); \
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml $(ANS_EXTRA)
 
-ans-upgrade: check-deps check-keychain ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
+ans-upgrade: check-deps check-ansible-collections check-keychain ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
 	@echo ""
 	@echo "!! WARNING: 'make ans-upgrade' FORCES dist-upgrade on the target nodes."
 	@echo "!!          Nodes with running VMs will be REBOOTED and those VMs interrupted."
@@ -267,15 +307,15 @@ ans-upgrade: check-deps check-keychain ## PVE online dist-upgrade (forced; reboo
 	@echo "!!          For production, target one node at a time: --limit <host>"
 	@echo ""
 	@$(KEYCHAIN_AGENT); \
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml -e require_fresh_install=false
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml -e require_fresh_install=false $(ANS_EXTRA)
 
-ans-templates: check-deps check-keychain ## Build cloud-init VM templates (pve role templates slice)
+ans-templates: check-deps check-ansible-collections check-keychain ## Build cloud-init VM templates (pve role templates slice)
 	@$(KEYCHAIN_AGENT); \
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml --tags templates
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml --tags templates $(ANS_EXTRA)
 
-ans-nixos-templates: check-nix-deps check-keychain ## Build NixOS cloud-init templates (control-node Nix builder)
+ans-nixos-templates: check-nix-deps check-ansible-collections check-keychain ## Build NixOS cloud-init templates (control-node Nix builder)
 	@$(KEYCHAIN_AGENT); \
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos-templates.yml
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos-templates.yml $(ANS_EXTRA)
 
 # ------------------------------------------------------------- Vault ----
 
