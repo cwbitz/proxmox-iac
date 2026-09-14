@@ -12,6 +12,27 @@ Guidelines for AI coding agents working in this repository.
 - Wait for the user's explicit approval before committing.
 - If a previous commit needs fixing, create a new commit; do not amend without asking.
 
+## Commit Messages & Releases (Mandatory)
+
+Commits must follow **Conventional Commits**; release-please derives the next
+SemVer version and the CHANGELOG from them. Config lives in
+`release-please-config.json` + `.release-please-manifest.json`; the current
+version is `VERSION` (bootstrapped at `0.1.0`).
+
+- Format: `<type>(<scope>)?: <description>`; types: `feat`, `fix`, `chore`,
+  `docs`, `refactor`, `test`, `ci`, `build`, `perf`.
+- Version mapping: `fix:` → patch; `feat:` → minor; `feat!:` /
+  `BREAKING CHANGE:` → major (while `<1.0.0`, breaking bumps the minor, per
+  `bump-minor-pre-major`). Renovate's `chore(deps):` commits map to patch.
+- Release flow: merges to `main` → release-please opens/updates a **release PR**
+  (version + `CHANGELOG.md`) → merge it **only after the required CI checks pass**
+  (branch protection; `ci` runs on every PR) → release-please tags `vX.Y.Z` and
+  creates the GitHub Release (workflow runs on `main` pushes only).
+- `VERSION`, the manifest, and `CHANGELOG.md` are owned by release-please; only
+  edit them manually to bootstrap. The first release is bootstrapped as
+  `v0.1.0` (`initial-version: "0.1.0"` + an empty `.release-please-manifest.json`);
+  once released, the manifest records `{".": "0.1.0"}`.
+
 ## Workflow
 
 1. Make changes.
@@ -131,9 +152,10 @@ whenever a new converged convention is decided.
 - **Connection selection (per-host probe)**: `pve.yml` starts with a localhost
   play that probes EVERY host in `groups['pve']` and picks a working credential
   per host, in order: `root` password (`vault_host_root_pass`), `root` key via
-  the SSH agent, `ansible` password (`host_ansible_pass`), then `ansible` key via
-  the SSH agent. All key probes use `BatchMode`; root/ansible KEY auth always
-  goes through the agent, so there is no key-path variable. `make ssh-agent-load`
+  the Keychain ssh-agent, `ansible` password (`host_ansible_pass`), then
+  `ansible` key via the Keychain ssh-agent. All key probes use `BatchMode`;
+  root/ansible KEY auth always goes through the agent, so there is no key-path
+  variable. `make ssh-agent-load`
   loads the keys by deriving each private key from the per-host vault's recorded
   public-key path (`vault_host_{ansible,terraform,admin}_ssh_pubkey_file` minus
   `.pub`), so the agent's key set is precise without storing a private-key path.
@@ -146,12 +168,18 @@ whenever a new converged convention is decided.
   re-runnable. `hosts.yml` is local-only (gitignored, like `host_vars/`); the
   committed template is `inventory/hosts.yml.example`.
   `sshpass` is a control-node prerequisite (`make check-deps` / `ans-deps`,
-  auto-installed). The Terraform flows require a running **SSH agent** with the
-  `terraform` user's private key loaded. `tf-apply`/`tf-destroy` auto-run
-  `make ssh-agent-load` (loads the ansible/terraform/admin keys from the vault
-  pubkey paths) before `check-ssh-agent`; the bpg provider uses `agent = true`,
-  and the precheck `ssh` also uses the agent. The key is the one matching
-  `vault_host_terraform_ssh_pubkey_file`.
+  auto-installed). The ssh-agent is provided by **Keychain 3** — the ONLY agent
+  solution (auto-installed to `~/.local/bin/keychain`; version + SHA256 pinned
+  in `keychain.pin`, tracked by Renovate). `tf-apply`/`tf-destroy` start/reuse
+  the Keychain agent themselves and auto-run `make ssh-agent-load` (loads the
+  ansible/terraform/admin keys from the vault pubkey paths) before
+  `check-ssh-agent`; the bpg provider uses `agent = true`, and the precheck
+  `ssh` also uses the agent. The key is the one matching
+  `vault_host_terraform_ssh_pubkey_file`. Key loading stays in the Ansible
+  playbook (NOT in Keychain) because Keychain cannot bypass OpenSSH's permission
+  check for the `0700/0755` keys on the WSL `/mnt/c` mount; the playbook falls
+  back to `ssh-add - < key`. Keychain is installed from the upstream release
+  (pin + SHA256; not vendored; GPLv3).
   The NixOS template flow additionally requires
   `nix` + `nixos-generators` on the control node (Make target `check-nix-deps`).
   The project does
@@ -244,12 +272,14 @@ whenever a new converged convention is decided.
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
   decoupled: `host-bootstrap` (Ansible: base + upgrade + NUT + PBS + templates)
   runs before `vm-fleet` (Terraform: create VMs + backup jobs). Makefile
-  prechecks gate the flows: `check-deps` (install `sshpass` if missing) on the
-  Ansible paths; on `tf-apply`/`tf-destroy` (and thus `vm-fleet`)
-  `ssh-agent-load` first auto-loads the PVE keys derived from the vault pubkey
-  paths, then `check-ssh-agent` verifies the agent holds identities (the bpg
-  provider uses `agent = true`); an agent must already be started
-  (`eval "$(ssh-agent -s)"`). `check-nix-deps` gates `ans-nixos-templates`.
+  prechecks gate the flows: `check-deps` (install `sshpass` if missing) and
+  `check-keychain` (auto-install the pinned Keychain agent) on the Ansible paths;
+  on `tf-apply`/`tf-destroy` (and thus `vm-fleet`) `ssh-agent-load` first
+  auto-loads the PVE keys derived from the vault pubkey paths, then
+  `check-ssh-agent` verifies the Keychain agent holds identities (the bpg
+  provider uses `agent = true`); the agent is started/reused by the Make targets
+  themselves (`keychain agent start --eval`), so no manual `eval` is needed.
+  `check-nix-deps` gates `ans-nixos-templates`.
 - **PVE RBAC (Ansible-owned)**: the pve role's `rbac` slice owns ALL PVE-side
   RBAC on day-0: (a) the **`terraform@pve` bootstrap API token**, granted a
   least-privilege **custom role** (`TerraformProvisioner`: all VM.* + Datastore.*
@@ -345,7 +375,7 @@ whenever a new converged convention is decided.
     `docs/design-secrets-state.md`.
   - **Provider locks are per tool** (`.terraform.lock.hcl.terraform` /
     `.opentofu`); the active `.terraform.lock.hcl` is gitignored and restored by
-    `make tf-lock` (`make tf-lock-save` records after `init`).
+    `make tf-lock-restore` (`make tf-lock-save` records after `init`).
 - **Package mirror (pve role `mirror` slice)**: one `mirror_*` setting covers
   both the PVE host's **Debian archive** sources (deb.debian.org /
   security.debian.org, one-line and deb822, TUNA by default via
@@ -364,13 +394,20 @@ whenever a new converged convention is decided.
   (pve role pbs slice). PBS runs **only** when a datastore is configured.
   Default datastore path is `/mnt/pbs_datastore`; `pbs_datastore_fs` (default
   `ext4`, allowed `ext4`/`xfs`/`zfs` — asserted) selects the backing model:
-  `ext4`/`xfs` are block-device filesystems enabled by `pbs_datastore_device_uuid`
-  and mounted by UUID via fstab (`defaults,noatime,nofail`); `zfs` instead
+  `ext4`/`xfs` are block-device filesystems enabled by `pbs_datastore_device_id`
+  (the stable `/dev/disk/by-id` name — never the filesystem UUID, which changes
+  on `mkfs`) and mounted by that by-id path via fstab
+  (`defaults,noatime,nofail`); `zfs` instead
   requires a **pre-mounted ZFS dataset** at `pbs_datastore_path` (create the
-  zpool/dataset yourself, `pbs_datastore_device_uuid` stays empty, no fstab
+  zpool/dataset yourself, `pbs_datastore_device_id` stays empty, no fstab
   mount — the role asserts the path is a mounted ZFS dataset). Repositories
   should live on a dedicated internal disk or external PSSD — never on the
-  system disk by default.
+  system disk by default. The role never formats by default; the idempotent
+  opt-in `pbs_datastore_format` runs `mkfs` via `community.general.filesystem`
+  when the device is unformatted or holds a different filesystem, and
+  `pbs_datastore_format_force` extends it to wipe an already-correct device.
+  It refuses to format a mounted device and is meant as a one-shot `-e` flag
+  rather than a persisted host var.
   - The dedicated **`backup@pbs`** user (`pbs_user`, `DatastoreBackup`
     ACL = `pbs_role` on the datastore) is created by the pve role; its
     password is auto-generated into `group_vars/pve/vault.yml`
@@ -471,7 +508,7 @@ whenever a new converged convention is decided.
   after the NetBox two-pass Terraform flow works.
 - **ZFS-backed PBS datastore (supported via `pbs_datastore_fs: zfs`)**: the
   datastore path must be an operator-created, **pre-mounted ZFS dataset** (no
-  fstab mount, `pbs_datastore_device_uuid` stays empty, asserted by the role).
+  fstab mount, `pbs_datastore_device_id` stays empty, asserted by the role).
   This is the only supported PVE-host ZFS usage — it is opt-in and does not
   change the default "PVE host runs no ZFS/ZED" setup.
 - **PVE HA (future, design doc only)**: goal = real failure self-healing across

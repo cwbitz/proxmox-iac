@@ -46,12 +46,31 @@ VARS_FILE := $(ANS_DIR)/inventory/group_vars/pve/vars.yml
 VAULT_PASS := $(HOME)/.config/projects/proxmox-iac/vault_pass
 VAULT_FILE ?= $(ANS_DIR)/inventory/group_vars/pve/vault.yml
 
+# ------------------------------------------------ SSH agent (Keychain 3) ----
+# The control node's long-running ssh-agent is provided by Keychain 3 (single
+# pinned zipapp); no system ssh-agent management. Version + SHA256 live in
+# keychain.pin and are kept in sync by Renovate (github-release-attachments).
+# The agent runs on the CONTROL NODE only; PVE host keys are loaded into it by
+# the ssh-agent-load playbook (which keeps the /mnt/c ssh-add stdin fallback).
+KEYCHAIN_PIN     := $(CURDIR)/keychain.pin
+KEYCHAIN_VERSION := $(shell awk '!/^#/ && NF {print $$1; exit}' $(KEYCHAIN_PIN))
+KEYCHAIN_SHA256  := $(shell awk '!/^#/ && NF {print $$2; exit}' $(KEYCHAIN_PIN) | sed 's/^sha256://')
+KEYCHAIN_URL     ?= https://github.com/danielrobbins/keychain/releases/download/$(KEYCHAIN_VERSION)/keychain-$(KEYCHAIN_VERSION).pyz
+KEYCHAIN_BIN     ?= $(HOME)/.local/bin/keychain
+KEYCHAIN_CACHE   ?= $(HOME)/.cache/proxmox-iac
+KEYCHAIN_ASSET   := $(KEYCHAIN_CACHE)/keychain-$(KEYCHAIN_VERSION).pyz
+KEYCHAIN_PYZ     ?=
+# Start (or reuse) the Keychain agent in the CURRENT shell; --eval prints the
+# SSH_AUTH_SOCK / SSH_AGENT_PID exports on stdout (banner goes to stderr).
+KEYCHAIN_AGENT   := eval "$$($(KEYCHAIN_BIN) agent start --eval --quiet 2>/dev/null)"
+
 export ANSIBLE_HOST_KEY_CHECKING = False
 export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
 
-.PHONY: help tf-backend encryption tf-lock tf-lock-save state-key tf-init tf-fmt tf-plan tf-apply tf-destroy \
-        check-deps check-ssh-agent check-nix-deps ans-deps ans-lint host-bootstrap ans-pve ans-upgrade \
+.PHONY: help tf-backend encryption tf-lock-restore tf-lock-save state-key tf-init tf-fmt tf-plan tf-apply tf-destroy \
+        check-deps check-ssh-agent check-keychain keychain-fetch verify-keychain-pin agent-setup check-nix-deps \
+        ans-deps ans-lint host-bootstrap ans-pve ans-upgrade \
         ans-templates ans-nixos-templates ssh-agent-load ans-vault-init ans-vault-edit ans-vault-view \
         deploy-all clean
 
@@ -79,7 +98,7 @@ encryption: ## Generate terraform/encryption.auto.tofu from ENCRYPTION=<key prov
 	cp $(TF_DIR)/encryption.$(ENCRYPTION).tofu.tpl $(TF_DIR)/encryption.auto.tofu; \
 	echo "encryption: $(ENCRYPTION) (terraform/encryption.auto.tofu)"
 
-tf-lock: ## Restore the per-tool provider lock (.terraform.lock.hcl.terraform|opentofu)
+tf-lock-restore: ## Restore the per-tool provider lock (.terraform.lock.hcl.terraform|opentofu)
 	@if [ -f "$(TF_LOCK_SAVED)" ]; then cp "$(TF_LOCK_SAVED)" "$(TF_LOCK)"; echo "lock: restored $(TF_LOCK_SAVED)"; else echo "lock: no saved lock for '$(TF_TOOL)' (init will create one)"; fi
 
 tf-lock-save: ## Save the active provider lock for the current tool
@@ -95,7 +114,7 @@ state-key: ## Generate the OpenTofu state encryption passphrase (outside the rep
 		echo "state encryption passphrase exists: $(STATE_KEY_FILE)"; \
 	fi
 
-tf-init: tf-backend tf-lock encryption ## Init environment; ENCRYPTION=<see `make help encryption`>, TF=terraform|tofu, TF_BACKEND=local|s3
+tf-init: tf-backend tf-lock-restore encryption ## Init environment; ENCRYPTION=<see `make help encryption`>, TF=terraform|tofu, TF_BACKEND=local|s3
 	@$(STATE_KEY_GUARD)
 	$(TF) -chdir=$(TF_DIR) init $(TF_BACKEND_CONFIG)
 
@@ -106,9 +125,11 @@ tf-plan: tf-init ## Plan changes (does not touch anything)
 	$(TF) -chdir=$(TF_DIR) plan $(TFVARS)
 
 tf-apply: ssh-agent-load check-ssh-agent tf-init ## Apply; creates VMs + backup jobs + RBAC (no inventory render)
+	@$(KEYCHAIN_AGENT); \
 	$(TF) -chdir=$(TF_DIR) apply $(TFVARS) -auto-approve
 
 tf-destroy: ssh-agent-load check-ssh-agent tf-init ## Destroy all resources of the environment
+	@$(KEYCHAIN_AGENT); \
 	$(TF) -chdir=$(TF_DIR) destroy $(TFVARS)
 
 # ------------------------------------------------------------ Automation paths ----
@@ -117,18 +138,66 @@ tf-destroy: ssh-agent-load check-ssh-agent tf-init ## Destroy all resources of t
 #   B. vm-fleet    create VMs + backup jobs (Terraform)
 #   C. Operational ans-upgrade / ans-templates / ans-pve
 
-host-bootstrap: check-deps ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local, templates)
+host-bootstrap: check-deps check-keychain ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local, templates)
 	@echo ""
 	@echo "!! Connection user is SELECTED PER HOST (localhost probe), trying:"
 	@echo "!!   root password -> root agent key -> ansible password -> ansible agent key"
 	@echo "!! Root PASSWORD (fresh host, filled once): vault_host_root_pass in"
 	@echo "!!   group_vars/pve/vault.yml (make ans-vault-edit)."
-	@echo "!! KEY auth (root + ansible) uses the SSH agent: load keys with ssh-add."
+	@echo "!! KEY auth uses the Keychain ssh-agent: run 'make ssh-agent-load' to load keys."
 	@echo ""
+	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml
 
 vm-fleet: tf-apply ## Path B: create VMs (Terraform; cloud-init injects users/groups/keys/hardening)
 	@echo "vm-fleet done: VMs created; backup jobs + RBAC managed by Terraform"
+
+# ------------------------------------------------------ Keychain (SSH agent) ----
+
+keychain-fetch: ## (internal) download the pinned Keychain asset into the cache
+	@set -e; \
+	mkdir -p "$(KEYCHAIN_CACHE)"; \
+	if [ -n "$(KEYCHAIN_PYZ)" ] || [ -f "$(KEYCHAIN_ASSET)" ]; then exit 0; fi; \
+	echo "downloading keychain $(KEYCHAIN_VERSION)..."; \
+	curl -fsSL -o "$(KEYCHAIN_ASSET).tmp" "$(KEYCHAIN_URL)"; \
+	mv "$(KEYCHAIN_ASSET).tmp" "$(KEYCHAIN_ASSET)"
+
+verify-keychain-pin: keychain-fetch ## Verify the pinned Keychain asset SHA256 (no install)
+	@set -e; \
+	src="$(if $(KEYCHAIN_PYZ),$(KEYCHAIN_PYZ),$(KEYCHAIN_ASSET))"; \
+	printf '%s  %s\n' "$(KEYCHAIN_SHA256)" "$$src" | sha256sum -c -; \
+	echo "keychain pin OK: v$(KEYCHAIN_VERSION)"
+
+check-keychain: keychain-fetch ## Ensure Keychain 3 (pinned) is installed (auto-download + SHA256)
+	@set -e; \
+	if [ -f "$(KEYCHAIN_BIN)" ] \
+	   && printf '%s  %s\n' "$(KEYCHAIN_SHA256)" "$(KEYCHAIN_BIN)" | sha256sum -c - >/dev/null 2>&1; then \
+		echo "keychain: v$(KEYCHAIN_VERSION) ($(KEYCHAIN_BIN))"; exit 0; \
+	fi; \
+	src="$(if $(KEYCHAIN_PYZ),$(KEYCHAIN_PYZ),$(KEYCHAIN_ASSET))"; \
+	printf '%s  %s\n' "$(KEYCHAIN_SHA256)" "$$src" | sha256sum -c -; \
+	mkdir -p "$$(dirname "$(KEYCHAIN_BIN)")"; \
+	install -m 0755 "$$src" "$(KEYCHAIN_BIN)"; \
+	echo "keychain installed: $(KEYCHAIN_BIN) (v$(KEYCHAIN_VERSION))"
+
+agent-setup: check-keychain ## Append Keychain agent startup to ~/.bashrc (idempotent)
+	@set -e; \
+	rc="$$HOME/.bashrc"; \
+	begin="# >>> proxmox-iac keychain >>>"; \
+	end="# <<< proxmox-iac keychain <<<"; \
+	touch "$$rc"; \
+	if grep -qF "$$begin" "$$rc"; then \
+		echo "agent-setup: block already present in $$rc"; exit 0; \
+	fi; \
+	{ \
+		echo ""; \
+		echo "$$begin"; \
+		echo 'if command -v keychain >/dev/null 2>&1; then'; \
+		echo '  eval "$$(keychain agent start --eval --quiet 2>/dev/null)"'; \
+		echo 'fi'; \
+		echo "$$end"; \
+	} >> "$$rc"; \
+	echo "agent-setup: appended Keychain block to $$rc (run: source $$rc)"
 
 # -------------------------------------------------------------- Ansible ----
 
@@ -137,22 +206,19 @@ check-deps: ## Ensure control-node prerequisites (installs sshpass if missing)
 		echo "sshpass not found — installing (requires sudo)..."; \
 		sudo apt-get install -y sshpass; }
 
-check-ssh-agent: ## Ensure an SSH agent with a loaded key (Terraform provider uses agent=true)
-	@if [ -z "$${SSH_AUTH_SOCK:-}" ] || [ ! -S "$${SSH_AUTH_SOCK:-/nonexistent}" ]; then \
-		echo "ERROR: no SSH agent (SSH_AUTH_SOCK unset or not a socket)."; \
-		echo "The bpg/proxmox provider uses 'agent = true' (ssh block in providers.tf)."; \
-		echo "Start one, then load the PVE keys (derived from the vault pubkey paths):"; \
-		echo "  eval \"\$$(ssh-agent -s)\""; \
+check-ssh-agent: check-keychain ## Ensure the Keychain ssh-agent is running with identities loaded
+	@$(KEYCHAIN_AGENT); \
+	if ssh-add -l >/dev/null 2>&1; then \
+		echo "ssh-agent: Keychain agent running with identities loaded"; \
+	else \
+		echo "ERROR: the Keychain ssh-agent has no identities loaded."; \
+		echo "Load the PVE users' keys (derived from the vault public-key paths):"; \
 		echo "  make ssh-agent-load"; \
 		exit 1; \
 	fi
-	@ssh-add -l >/dev/null 2>&1 || { \
-		echo "ERROR: the SSH agent has no identities loaded."; \
-		echo "Load the PVE users' keys (derived from the vault public-key paths):"; \
-		echo "  make ssh-agent-load"; \
-		exit 1; }
 
-ssh-agent-load: ## Load the PVE OS-user private keys (from the vault pubkey paths) into the running SSH agent
+ssh-agent-load: check-keychain ## Load the PVE OS-user private keys into the Keychain ssh-agent
+	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/ssh-agent-load.yml
 
 check-nix-deps: ## Ensure the NixOS template builder prerequisites (nix + nixos-generators)
@@ -189,22 +255,26 @@ ans-lint: ans-deps ## Syntax check + ansible-lint
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
 
-ans-pve: check-deps ## PVE host (users, base, upgrade, NUT, PBS-local + storage)
+ans-pve: check-deps check-keychain ## PVE host (users, base, upgrade, NUT, PBS-local + storage)
+	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml
 
-ans-upgrade: check-deps ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
+ans-upgrade: check-deps check-keychain ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
 	@echo ""
 	@echo "!! WARNING: 'make ans-upgrade' FORCES dist-upgrade on the target nodes."
 	@echo "!!          Nodes with running VMs will be REBOOTED and those VMs interrupted."
 	@echo "!!          Recommended: run on a fresh install BEFORE creating VMs."
 	@echo "!!          For production, target one node at a time: --limit <host>"
 	@echo ""
+	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml -e require_fresh_install=false
 
-ans-templates: check-deps ## Build cloud-init VM templates (pve role templates slice)
+ans-templates: check-deps check-keychain ## Build cloud-init VM templates (pve role templates slice)
+	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml --tags templates
 
-ans-nixos-templates: check-nix-deps ## Build NixOS cloud-init templates (control-node Nix builder)
+ans-nixos-templates: check-nix-deps check-keychain ## Build NixOS cloud-init templates (control-node Nix builder)
+	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos-templates.yml
 
 # ------------------------------------------------------------- Vault ----

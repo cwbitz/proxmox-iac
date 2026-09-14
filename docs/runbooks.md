@@ -20,15 +20,21 @@ cp ansible/inventory/host_vars/example/vault.yml.example \
 # 2) Control-node prerequisites + vault password (once)
 make ans-deps         # installs collections AND sshpass (for root-password login)
 make ans-vault-init
-#    BOTH Ansible and Terraform use KEY auth through the SSH agent (there is no
-#    private-key path variable). Start an agent and load the PVE users' keys:
-#      eval "$(ssh-agent -s)"
-#      make ssh-agent-load     # ansible + terraform (+ admin) keys from the vault
-#    `make tf-apply`/`tf-destroy` auto-run `ssh-agent-load` + `check-ssh-agent`
-#    (so an agent must already be started).
-#    NOTE (WSL /mnt/c keys): ssh/ssh-add reject a key readable by others; /mnt/c
-#    is mode 755 by default. `make ssh-agent-load` already falls back to
-#    `ssh-add - < key`, so no copy/chmod is needed.
+#    The control node's long-running ssh-agent is provided by Keychain 3
+#    (auto-installed to ~/.local/bin/keychain; version+sha256 pinned in
+#    keychain.pin). It is the ONLY ssh-agent solution this project uses.
+#    Configure it once for your shell, then load the PVE users' keys:
+#      make agent-setup        # idempotently adds the Keychain startup to ~/.bashrc
+#      exec bash               # or: source ~/.bashrc
+#      make ssh-agent-load     # loads the PVE keys (vault pubkey paths) into the agent
+#    `make tf-apply`/`tf-destroy` start/reuse the Keychain agent themselves and
+#    run `ssh-agent-load` + `check-ssh-agent` first, so no manual `eval` is
+#    needed. To install only (no profile change):
+#      make check-keychain     # download + SHA256 verify + install
+#    NOTE (WSL /mnt/c keys): ssh-add rejects a private key readable by others;
+#    /mnt/c is mode 755 by default and Keychain cannot bypass this. The
+#    ssh-agent-load playbook loads such keys via stdin (`ssh-add - < key`), so
+#    no copy/chmod is needed. Check the pinned asset with `make verify-keychain-pin`.
 #    NixOS templates (make ans-nixos-templates) need nix + nixos-generators:
 #    `make check-nix-deps`. Set `nix_install_enabled: true` in vars.yml to let
 #    the playbook run the official Nix installer instead (opt-in, system-level).
@@ -37,10 +43,9 @@ make ans-vault-init
 #    The playbook probes every host and picks root (password then agent key) if
 #    reachable, otherwise the 'ansible' user (password then agent key). After
 #    hardening, root PASSWORD login stops working — subsequent runs use the
-#    'ansible' user (or a root key loaded in the SSH agent).
+#    'ansible' user (or a root key loaded in the Keychain ssh-agent).
 make ans-vault-edit                  # add vault_host_root_pass to group_vars/pve/vault.yml
-#    KEY auth uses the SSH agent: load keys with `ssh-add` before running
-#    (no key-path variable).
+#    Keychain provides the agent; `make ssh-agent-load` loads the PVE keys.
 make host-bootstrap
 
 # 4) The run creates the terraform@pve API token and persists it to
@@ -127,10 +132,11 @@ make host-bootstrap    # ans-pve: base/users, guarded upgrade, NUT, PBS-local
                  # + PBS storage registration + cloud-init VM templates
 ```
 - Connection user is selected PER HOST by a localhost probe, trying root first
-  (`vault_host_root_pass`, then the root key via the SSH agent) and then the
-  `ansible` user (password then agent key). A host with no working credential
-  fails loudly. `vault_host_root_pass` lives in `group_vars/pve/vault.yml`;
-  KEY auth (root and ansible) uses the SSH agent (`ssh-add`).
+  (`vault_host_root_pass`, then the root key via the Keychain ssh-agent) and
+  then the `ansible` user (password then agent key). A host with no working
+  credential fails loudly. `vault_host_root_pass` lives in
+  `group_vars/pve/vault.yml`; KEY auth (root and ansible) uses the Keychain
+  ssh-agent (keys loaded by `make ssh-agent-load`).
   `-e ansible_user=root ...` remains an override.
 - Prints the `terraform@pve` API token secret once and persists it to
   `terraform/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
@@ -154,6 +160,40 @@ make ans-templates # rebuild cloud-init VM templates
 ```bash
 make deploy-all    # host-bootstrap (PVE host) + vm-fleet (Terraform VMs)
 ```
+
+## SSH agent (Keychain 3)
+
+The control node's long-running `ssh-agent` is provided by **Keychain 3** — the
+only agent solution this project uses. PVE host and Terraform KEY auth read
+`SSH_AUTH_SOCK` from it; the agent runs on the **control node**, never on the
+PVE host or VMs.
+
+- **Install (automatic):** `make check-keychain` downloads the pinned zipapp,
+  verifies its SHA256 and installs it to `~/.local/bin/keychain`.
+- **Pin:** version + SHA256 live in `keychain.pin` (single line), kept in sync by
+  Renovate via the `github-release-attachments` datasource. Verify the pin
+  without installing: `make verify-keychain-pin` (also a required CI check).
+  Offline install: `make check-keychain KEYCHAIN_PYZ=/path/keychain-3.0.4.pyz`.
+- **Per-shell startup:** `make agent-setup` idempotently appends a marked block
+  to `~/.bashrc` that runs `eval "$(keychain agent start --eval --quiet)"`, so
+  every new shell reconnects to the one long-running agent. Without the block,
+  the relevant Make targets still start/reuse the agent themselves.
+- **Load the PVE keys:** `make ssh-agent-load` loads the per-host keys derived
+  from the vault pubkey paths into the Keychain agent. Keys are decrypted only
+  into agent memory; they are never written in the clear.
+- **Reboot / wipe:** the agent's keys are memory-only. After a reboot (or
+  `keychain wipe`) run `make ssh-agent-load` again; the agent itself is restarted
+  automatically on the next shell.
+- **WSL `/mnt/c` keys:** Keychain calls `ssh-add <path>` and cannot bypass
+  OpenSSH's permission check, so it cannot load a `0700/0755` key on `/mnt/c`.
+  That is why key loading stays in the `ssh-agent-load` playbook, which falls
+  back to `ssh-add - < key` (stdin). No key copy/chmod is required.
+- **Troubleshoot:** `keychain list` (loaded identities), `keychain inspect`
+  (state snapshot), `keychain agent stop --all` (stop), `keychain wipe` (evict
+  identities).
+- **Interop:** `make tf-apply` / `tf-destroy` / `ans-pve` / `host-bootstrap` /
+  `ans-templates` start/reuse the agent in their own subshell, so they work even
+  if your shell has not yet run the `.bashrc` block.
 
 ## Cloud-Init VM user-data (users / groups / keys / hardening)
 
@@ -227,6 +267,12 @@ vm_templates:
 - Checksums are verified when published.
 - **No users / password / sshd hardening here** — that happens at VM creation
   via the Terraform cloud-init user-data snippet.
+- **`libguestfs-tools` / `virt-customize` run on the PVE HOST**, not the
+  control node. The templates slice detects whether `virt-customize` is present
+  and installs `libguestfs-tools` via apt on the host when missing, so
+  `make ans-templates` does not fail on a host that lacks it. There is no
+  control-node prerequisite for it (the control node only orchestrates the
+  playbook; it does not run `virt-customize`).
 
 ### NixOS templates (opt-in, separate path)
 
@@ -434,7 +480,7 @@ the `.tfbackend`. Migrate with `init -migrate-state`. Set `TF_BACKEND=local` to
 go back. `gcs` / `azurerm` are future additions.
 
 **Provider lock files are per tool.** The active `terraform/.terraform.lock.hcl`
-is gitignored; `make tf-lock` restores the correct one for `TF`
+is gitignored; `make tf-lock-restore` restores the correct one for `TF`
 (`.terraform.lock.hcl.terraform` / `.terraform.lock.hcl.opentofu`) and
 `make tf-lock-save` records the active one after `init`.
 
@@ -574,10 +620,10 @@ Datastore path defaults to `/mnt/pbs_datastore`; the filesystem
 `pbs_datastore_fs` (default `ext4`, allowed: `ext4` / `xfs` / `zfs`) selects the
 backing model:
 
-- **`ext4` / `xfs`** — block-device filesystem. Set `pbs_datastore_device_uuid`
-  (the enable switch); the role mounts the device by UUID via fstab with
-  `defaults,noatime,nofail`.
-- **`zfs`** — pre-mounted dataset. Leave `pbs_datastore_device_uuid` empty and
+- **`ext4` / `xfs`** — block-device filesystem. Set `pbs_datastore_device_id`
+  (the enable switch) to the disk's stable `/dev/disk/by-id` name; the role
+  resolves it and mounts that path via fstab with `defaults,noatime,nofail`.
+- **`zfs`** — pre-mounted dataset. Leave `pbs_datastore_device_id` empty and
   point `pbs_datastore_path` at an already-mounted ZFS dataset (create the
   zpool/dataset yourself); the role skips the fstab mount and asserts the path
   is really a mounted ZFS dataset.
@@ -585,13 +631,88 @@ backing model:
 - **Recommended repository**: a dedicated internal disk or an external PSSD,
   **never the system disk** (system-disk failure would destroy the backups).
   Manual one-time prep: attach disk → `lsblk -f` → `mkfs.ext4` (or `mkfs.xfs`
-  matching `pbs_datastore_fs`) → `blkid` for
-  the UUID → set `pbs_datastore_device_uuid` in `host_vars/<host>/main.yml`.
+  matching `pbs_datastore_fs`) → `ls -l /dev/disk/by-id/` → set
+  `pbs_datastore_device_id` in `host_vars/<host>/main.yml` to that disk's stable
+  by-id name (prefer the `wwn-*` link; `ata-*` / `nvme-*` / `usb-*` are the
+  fallback; for a partition use the `-partN` link). The filesystem UUID is NOT
+  used — it changes on every `mkfs`, so the by-id name is the durable locator.
   For `zfs`: create the pool/dataset first and make sure it is mounted at
   `pbs_datastore_path` instead.
+- **Formatting is opt-in and destructive; by default the role never writes to
+  the disk.** On every run the pbs slice **detects** the current state and
+  reacts:
+  - the by-id device is missing → fails with `ls -l /dev/disk/by-id/` guidance;
+  - the device exists but its filesystem differs from `pbs_datastore_fs` → by
+    default fails with the detected vs configured type (no silent reformat);
+  - the device exists and the filesystem matches → skips and mounts it
+    idempotently by the by-id path.
+
+  To let the role format the device instead of doing it by hand, pass the
+  opt-in knobs — **prefer a one-shot `-e`, not a value persisted in
+  `host_vars`**:
+
+  | Knob | Default | Effect |
+  |------|---------|--------|
+  | `pbs_datastore_format` | `false` | Allow the role to create the filesystem (`mkfs.<pbs_datastore_fs>`) when the device is unformatted or holds a different one; an already-correct filesystem is skipped (idempotent). |
+  | `pbs_datastore_format_force` | `false` | Also **re**format a device that already holds `pbs_datastore_fs` (unconditional wipe). Requires `pbs_datastore_format` too. |
+
+  Examples (both destroy data on the datastore device):
+
+  ```bash
+  make ans-pve -e pbs_datastore_format=true                            # format if not already correct
+  make ans-pve -e pbs_datastore_format=true -e pbs_datastore_format_force=true  # force rebuild
+  ```
+
+  The slice always **refuses to format a mounted device** and prints a warning
+  before writing. There is deliberately **no interactive "format this disk?"
+  prompt**: a question mid-run breaks idempotency (and `--check`, CI,
+  `deploy-all`) and cannot protect a non-interactive operator from
+  fat-fingering the wrong disk; the explicit opt-in variable is the safe
+  automation path.
 - The dedicated **`backup@pbs`** user (`pbs_user`) gets a `DatastoreBackup`
   ACL (`pbs_role`) on the datastore; its password is auto-generated into
   `group_vars/pve/vault.yml` (`vault_pbs_backup_pass`) and printed at run end.
+
+### Finding `pbs_datastore_device_id` (hardware names are error-prone)
+
+`pbs_datastore_device_id` is the **name under `/dev/disk/by-id/`** — never
+`/dev/sdX` (its letters are assigned in kernel probe order and change), never
+`/dev/dm-N` (device-mapper/LVM node numbered at creation), and never a
+filesystem UUID (changes on every `mkfs`). Derive it on the PVE host, starting
+from the disk you just formatted:
+
+```bash
+# 1) Confirm the datastore filesystem on the device you created it on:
+blkid -o value -s TYPE /dev/sdX1     # expect ext4 or xfs
+blkid -o value -s UUID /dev/sdX1     # the filesystem UUID you intend to use
+
+# 2) List every by-id name that points at that exact device node:
+find /dev/disk/by-id/ -samefile /dev/sdX1
+
+# 3) Choose the most stable name, in this preference order:
+#    wwn-*  >  nvme-eui.*
+#      >  ata-<MODEL>_<SERIAL> / nvme-<MODEL>_<SERIAL> / usb-<VENDOR>_<MODEL>_<SERIAL>-0:0
+#      >  /dev/disk/by-path/*   (last resort: bound to a PCI/USB port)
+```
+
+Cross-check model/serial/transport without decoding the long name:
+
+```bash
+lsblk -o NAME,MODEL,SERIAL,TRAN,SIZE,MOUNTPOINTS
+udevadm info --query=property --name /dev/sdX1 | grep -E 'ID_(SERIAL|WWN|MODEL|PATH)'
+```
+
+**Edge cases**
+
+| Situation | Guidance |
+|---|---|
+| USB enclosure with no (or a duplicate) serial | `usb-…-0:0` can change across ports or be non-unique. Prefer a `wwn-*`/`ata-*` if present; otherwise pin the physical port with `/dev/disk/by-path/…`. |
+| External PSSD (e.g. Samsung T7) | Named `usb-<VENDOR>_<MODEL>_<SERIAL>-0:0`; it has **no** `wwn-*`. |
+| Several identical disks (same model) | Differentiate by the serial embedded in the `ata-*`/`wwn-*` name — never by `/dev/sdX` letters. |
+| NVMe | Two aliases exist: `nvme-eui.<hex>` (most hardware-stable) and `nvme-<MODEL>_<SERIAL>` (with an `_1` variant); any works. |
+| Partition vs whole disk | If the filesystem is on `sdX1`, use the `-part1` link; use the whole-disk link only when the FS was created on the raw disk. A wrong pick fails the role's block-device / filesystem assertion (no data is touched). |
+| LVM / device-mapper | `/dev/dm-N`, `/dev/mapper/*` and `/dev/sdX` are unstable identifiers; do not use them for the datastore locator. Use the physical disk's by-id. |
+| Disk replaced | Update `pbs_datastore_device_id` to the new disk's by-id. Re-formatting changes the UUID anyway, so the by-id name is the durable locator. |
 
 After the PBS side is ready:
 

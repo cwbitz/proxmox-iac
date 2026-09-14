@@ -9,15 +9,16 @@
   ansible.builtin.set_fact:
     pbs_configured: >-
       {{
-        (pbs_datastore_device_uuid | default('') != '')
+        (pbs_datastore_device_id | default('') != '')
         or (pbs_datastore_fs == 'zfs')
       }}
 
 - name: Skip PBS (no datastore configured)
   ansible.builtin.debug:
     msg: >-
-      PBS skipped: set pbs_datastore_device_uuid (e.g. the blkid UUID) to
-      enable, or set pbs_datastore_fs: zfs with a pre-mounted ZFS dataset at
+      PBS skipped: set pbs_datastore_device_id (the stable /dev/disk/by-id name
+      of the dedicated disk, e.g. wwn-0x... or ata-<MODEL>_<SERIAL>) to enable,
+      or set pbs_datastore_fs: zfs with a pre-mounted ZFS dataset at
       pbs_datastore_path. Prefer a dedicated internal disk or external PSSD
       over the system disk.
   when: not pbs_configured
@@ -27,22 +28,106 @@
     - pbs_configured
     - pbs_datastore_fs != 'zfs'
   block:
-    - name: Resolve the PBS datastore device by UUID
-      ansible.builtin.command: blkid -U {{ pbs_datastore_device_uuid }}
-      changed_when: false
-      failed_when: false
-      register: pbs_device_lookup
+    - name: Normalize the device locator (bare by-id name or absolute path)
+      ansible.builtin.set_fact:
+        pbs_datastore_device_path: >-
+          {{ pbs_datastore_device_id
+             if (pbs_datastore_device_id is match('^/'))
+             else ('/dev/disk/by-id/' ~ pbs_datastore_device_id) }}
 
-    - name: Fail when the PBS datastore UUID is not present on this host
+    - name: Check the datastore device resolves to a block device
+      ansible.builtin.stat:
+        path: "{{ pbs_datastore_device_path }}"
+        follow: true
+      register: pbs_device_stat
+
+    - name: Fail when the PBS datastore device is missing on this host
       ansible.builtin.assert:
         that:
-          - pbs_device_lookup.rc == 0
-          - pbs_device_lookup.stdout | default('') | length > 0
+          - pbs_device_stat.stat.exists
+          - pbs_device_stat.stat.isblk | default(false)
         fail_msg: >-
-          pbs_datastore_device_uuid '{{ pbs_datastore_device_uuid }}' is not a
-          device present on this host (`blkid -U`). Check the disk is attached
-          and the UUID in host_vars/<host>/main.yml is correct
-          (`lsblk -f` / `blkid`).
+          pbs_datastore_device_id '{{ pbs_datastore_device_id }}' (resolved to
+          {{ pbs_datastore_device_path }}) is not a present block device. List
+          the stable candidates on this host and prefer the 'wwn-*' link:
+            ls -l /dev/disk/by-id/
+          Format the dedicated disk once, manually, then record its by-id name
+          (see docs/runbooks.md), or opt in to let this role format it with
+          `-e pbs_datastore_format=true`.
+
+    - name: Detect the current filesystem on the datastore device
+      ansible.builtin.command: blkid -o value -s TYPE {{ pbs_datastore_device_path }}
+      changed_when: false
+      failed_when: false
+      register: pbs_device_fstype
+
+    - name: Format the datastore device (opt-in; DESTRUCTIVE)
+      become: true
+      when: >-
+        (pbs_datastore_format | default(false) | bool)
+        and (
+          (pbs_device_fstype.stdout | default('') | trim) != pbs_datastore_fs
+          or (pbs_datastore_format_force | default(false) | bool)
+        )
+      block:
+        - name: Read the mounts on the datastore device
+          ansible.builtin.command: lsblk -no MOUNTPOINTS {{ pbs_datastore_device_path }}
+          changed_when: false
+          failed_when: false
+          register: pbs_format_mounts
+
+        - name: Refuse to format a mounted device
+          ansible.builtin.assert:
+            that:
+              - pbs_format_mounts.rc == 0
+              - (pbs_format_mounts.stdout | default('') | trim) | length == 0
+            fail_msg: >-
+              Could not confirm that {{ pbs_datastore_device_path }} is
+              unmounted (lsblk rc={{ pbs_format_mounts.rc }}). Unmount any
+              filesystem on it and retry (refusing to format a mounted device).
+
+        - name: Warn before formatting (all data on the device is lost)
+          ansible.builtin.debug:
+            msg: >-
+              pbs_datastore_format: formatting {{ pbs_datastore_device_path }}
+              as {{ pbs_datastore_fs }}. THIS DESTROYS ALL DATA on the device.
+              Prefer a one-shot `-e pbs_datastore_format=true` over persisting
+              it in host_vars (pbs_datastore_format_force additionally wipes a
+              device that already holds the target filesystem).
+
+        - name: Install the mkfs tool package for the datastore filesystem
+          ansible.builtin.apt:
+            name: "{{ pbs_mkfs_tool_packages[pbs_datastore_fs] }}"
+            state: present
+            update_cache: true
+            cache_valid_time: 3600
+          when: pbs_datastore_fs in pbs_mkfs_tool_packages
+
+        - name: Create the datastore filesystem
+          community.general.filesystem:
+            fstype: "{{ pbs_datastore_fs }}"
+            dev: "{{ pbs_datastore_device_path }}"
+            force: true
+
+    - name: Re-detect the filesystem after any format
+      ansible.builtin.command: blkid -o value -s TYPE {{ pbs_datastore_device_path }}
+      changed_when: false
+      failed_when: false
+      register: pbs_device_fstype_recheck
+
+    - name: Assert the datastore is formatted with the configured filesystem
+      ansible.builtin.assert:
+        that:
+          - (pbs_device_fstype_recheck.stdout | default('') | trim) == pbs_datastore_fs
+        fail_msg: >-
+          Datastore device {{ pbs_datastore_device_path }} currently holds
+          filesystem '{{ pbs_device_fstype_recheck.stdout | default('') | trim }}'
+          but pbs_datastore_fs is '{{ pbs_datastore_fs }}'. Either set
+          pbs_datastore_fs to the existing filesystem, format the disk once,
+          manually:
+            mkfs.{{ pbs_datastore_fs }} {{ pbs_datastore_device_path }}
+          or opt in to let this role format it:
+            -e pbs_datastore_format=true
 
 - name: Assert valid PBS identifiers
   ansible.builtin.assert:
@@ -85,15 +170,15 @@
           failed_when: false
           register: pbs_zfs_check
 
-        - name: Assert ZFS path and device_uuid consistency
+        - name: Assert ZFS path and device_id consistency
           ansible.builtin.assert:
             that:
               - pbs_zfs_check.rc == 0
-              - pbs_datastore_device_uuid | default('') == ''
+              - pbs_datastore_device_id | default('') == ''
             fail_msg: >-
               pbs_datastore_fs is 'zfs': {{ pbs_datastore_path }} must be an
               already-mounted ZFS dataset (create the zpool/dataset first) and
-              pbs_datastore_device_uuid must stay empty.
+              pbs_datastore_device_id must stay empty.
 
     - name: Create datastore mount point
       when: pbs_datastore_fs != 'zfs'
@@ -108,7 +193,7 @@
       when: pbs_datastore_fs != 'zfs'
       ansible.posix.mount:
         path: "{{ pbs_datastore_path }}"
-        src: "UUID={{ pbs_datastore_device_uuid }}"
+        src: "{{ pbs_datastore_device_path }}"
         fstype: "{{ pbs_datastore_fs }}"
         opts: "{{ pbs_datastore_mount_opts | default('defaults,noatime,nofail') }}"
         state: mounted

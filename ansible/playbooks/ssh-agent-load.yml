@@ -7,13 +7,14 @@
 # (vault_host_{ansible,terraform,admin,root}_ssh_pubkey_file minus the trailing
 # '.pub'), so the operator does not have to remember the paths.
 #
-# Prerequisites: an agent must already be running in THIS shell
-#   eval "$(ssh-agent -s)"
-# Run via `make ssh-agent-load`.
+# Prerequisites: the Keychain-managed agent must be reachable in THIS shell.
+# Run via `make ssh-agent-load`, which starts/reuses it with
+# `keychain agent start --eval`; `make agent-setup` persists that in ~/.bashrc.
 #
 # Keys that ssh-add rejects due to file permissions (e.g. private keys on the
 # WSL /mnt/c mount, mode 755) are loaded via stdin (`ssh-add - < key`), which
-# skips the file-permission check.
+# skips the file-permission check. Keychain itself does not do this, which is
+# why key loading stays in this playbook rather than in Keychain.
 
 - name: "Load the PVE OS-user private keys into the running SSH agent"
   hosts: localhost
@@ -22,13 +23,14 @@
   vars:
     pve_hosts: "{{ groups['pve'] | default([]) }}"
   tasks:
-    - name: "Assert an SSH agent is reachable in this shell"
+    - name: "Assert the Keychain ssh-agent is reachable in this shell"
       ansible.builtin.assert:
         that:
           - lookup('env', 'SSH_AUTH_SOCK') | length > 0
         fail_msg: >-
-          SSH_AUTH_SOCK is not set. Start an agent in this shell first:
-          eval "$(ssh-agent -s)", then re-run `make ssh-agent-load`.
+          SSH_AUTH_SOCK is not set. The Keychain ssh-agent provides it: run
+          `make ssh-agent-load` (starts/reuses the agent and loads the PVE
+          keys), or `make agent-setup` to initialize it in every new shell.
 
     - name: "Collect the configured public-key file paths (per host)"
       ansible.builtin.set_fact:

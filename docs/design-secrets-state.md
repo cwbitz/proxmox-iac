@@ -235,7 +235,7 @@ land in state (data sources are persisted), so it only removes them from
 **Phase 2 — optional S3-compatible backend — DONE**
 - Makefile: `TF_BACKEND` (`local` | `s3`), `make tf-backend` generates
   `terraform/backend.auto.tf`; `backends/s3.tfbackend.example` (S3 + MinIO).
-- Per-tool lock files (`make tf-lock` / `make tf-lock-save`).
+- Per-tool lock files (`make tf-lock-restore` / `make tf-lock-save`).
 - Documented `init -migrate-state` and MinIO/S3 setup in `docs/runbooks.md`.
 
 **Phase 3a — `openbao` key provider (opt-in, NOT wired) — DONE**

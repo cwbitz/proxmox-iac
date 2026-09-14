@@ -88,11 +88,13 @@ cp terraform/terraform.tfvars.example \
 
 make ans-deps        # install collections + sshpass (control-node prereq)
 make ans-vault-init  # one-time: vault password (back it up)
+make agent-setup     # ssh-agent = Keychain 3 (auto-installed); wire it into ~/.bashrc
 
 # 3) PVE day-0 (auto-connects as root on a fresh host, 'ansible' otherwise):
 #    fill root credentials ONCE:
 make ans-vault-edit                  # add vault_host_root_pass to group_vars/pve/vault.yml
-#    KEY auth uses the SSH agent: load keys with `ssh-add` before running
+#    Keychain provides the ssh-agent; load the PVE keys into it:
+make ssh-agent-load
 make host-bootstrap
 #    creates the terraform@pve API token and persists it to
 #    terraform/ansible.auto.tfvars (gitignored, auto-loaded by Terraform)
@@ -102,10 +104,10 @@ make vm-fleet
 ```
 
 > A localhost probe picks the connection user **per host**, trying `root` first
-> (password, then the root key via the SSH agent) and then the `ansible`
+> (password, then the root key via the Keychain ssh-agent) and then the `ansible`
 > automation user (password then agent key); a host with no working credential
 > fails loudly. `vault_host_root_pass` lives in `group_vars/pve/vault.yml`; KEY
-> auth (root and ansible) uses the SSH agent. It
+> auth (root and ansible) uses the Keychain ssh-agent. It
 > creates the standard users — `ansible` (key-only, NOPASSWD sudo), `terraform`
 > (key-only, NOPASSWD sudo, for the provider), and an optional `admin` user
 > (`host_admin_user`) — and hardens sshd only when the effective value differs.

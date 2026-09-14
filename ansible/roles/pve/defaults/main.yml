@@ -162,7 +162,7 @@ nut_listen_ips: >-
 nut_config_group: nut
 
 # --- PBS local ----------------------------------------------------------------
-# Datastore selection (pbs_datastore_device_uuid / pbs_datastore_path /
+# Datastore selection (pbs_datastore_device_id / pbs_datastore_path /
 # pbs_datastore_fs) is a host-specific operator setting in
 # host_vars/<host>/main.yml; the pbs tasks default pbs_datastore_fs to 'ext4'.
 # Internal values below.
@@ -170,6 +170,12 @@ pbs_datastore_name: local
 pbs_datastore_mount_opts: defaults,noatime,nofail
 # Internal: allowed pbs_datastore_fs values (PBS-supported filesystems).
 pbs_supported_fs: [ext4, xfs, zfs]
+# Internal: mkfs userspace tool package per datastore filesystem, used only by
+# the opt-in pbs_datastore_format / pbs_datastore_format_force path (zfs is
+# excluded: pre-mounted dataset).
+pbs_mkfs_tool_packages:
+  ext4: e2fsprogs
+  xfs: xfsprogs
 # PVE storage id under which the local PBS datastore is auto-registered
 # (referenced by VM backup jobs' backup.storage in terraform.tfvars).
 pbs_local_storage_id: pbs-local

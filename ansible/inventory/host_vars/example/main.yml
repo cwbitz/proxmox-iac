@@ -58,14 +58,28 @@ host_sshd_hardening_enabled: true
 vm_storage_id: local-lvm
 
 # --- PBS backup ---------------------------------------------------------------
-# PBS is installed/enabled ONLY when pbs_datastore_device_uuid is set. Prefer a
-# dedicated disk or external PSSD over the system disk. Host-specific: the disk
-# UUID/BDF differ per node, so keep these in host_vars, not group_vars.
-# DESENSITIZED: replace the placeholder with this host's real `blkid` UUID;
-# leave it empty to skip PBS.
-pbs_datastore_device_uuid: "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX" # [OPTIONAL] empty => PBS skipped
+# PBS is installed/enabled ONLY when pbs_datastore_device_id is set. Prefer a
+# dedicated disk or external PSSD over the system disk. Host-specific: the
+# by-id names differ per node, so keep these in host_vars, not group_vars.
+# The locator is the STABLE /dev/disk/by-id name, NOT the filesystem UUID
+# (a UUID changes on every mkfs; the by-id name survives it).
+# DESENSITIZED: replace the placeholder with this host's real by-id name
+# (prefer the wwn-* link; list them with `ls -l /dev/disk/by-id/`). For the
+# full discovery procedure and edge cases (USB without serial, partitions,
+# identical disks, NVMe aliases) see docs/runbooks.md -> PBS -> "Finding
+# pbs_datastore_device_id". Leave empty to skip PBS.
+pbs_datastore_device_id: "wwn-0xXXXXXXXXXXXXXXXX" # [OPTIONAL] empty => PBS skipped
 pbs_datastore_path: /mnt/pbs_datastore # [OPTIONAL]
-pbs_datastore_fs: ext4 # [OPTIONAL] ext4/xfs (block-device fs, mounted by UUID) or zfs (pre-mounted dataset path)
+pbs_datastore_fs: ext4 # [OPTIONAL] ext4/xfs (block-device fs, mounted by by-id path) or zfs (pre-mounted dataset path)
+# [OPTIONAL] DESTRUCTIVE opt-in: let the role format the datastore device.
+# Prefer a one-shot `-e pbs_datastore_format=true` over persisting it here.
+# pbs_datastore_format creates the filesystem when the device is unformatted or
+# holds a different one (idempotent: an already-correct FS is skipped);
+# pbs_datastore_format_force additionally wipes a device that already holds
+# pbs_datastore_fs. The role refuses to format a mounted device.
+# See docs/runbooks.md -> PBS.
+pbs_datastore_format: false # [OPTIONAL]
+pbs_datastore_format_force: false # [OPTIONAL]
 
 # --- PCIe/GPU passthrough -----------------------------------------------------
 # If the BIOS prerequisites (VT-x/AMD-V + IOMMU) are missing it warns and skips,

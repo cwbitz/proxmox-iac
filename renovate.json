@@ -1,17 +1,57 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "enabledManagers": ["terraform", "ansible"],
+  "enabledManagers": ["terraform", "ansible", "github-actions", "regex"],
   "labels": ["dependencies"],
   "rangeStrategy": "auto",
   "minimumReleaseAge": "3 days",
   "prConcurrentLimit": 1,
   "prHourlyLimit": 2,
   "schedule": ["before 7am on monday"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Keychain 3 pin (version + sha256) via GitHub release attachments",
+      "managerFilePatterns": ["/^keychain\\.pin$/"],
+      "matchStrings": [
+        "^(?<currentValue>\\S+)\\s+sha256:(?<currentDigest>[0-9a-fA-F]{64})\\s*$"
+      ],
+      "datasourceTemplate": "github-release-attachments",
+      "packageNameTemplate": "danielrobbins/keychain",
+      "versioningTemplate": "semver"
+    }
+  ],
   "packageRules": [
     {
-      "matchUpdateTypes": ["minor", "patch"],
-      "matchManagers": ["terraform", "ansible"],
+      "description": "Pin GitHub Actions to immutable commit SHAs",
+      "matchManagers": ["github-actions"],
+      "pinDigests": true,
+      "groupName": "github actions"
+    },
+    {
+      "description": "Auto-merge low-risk updates after CI: minor/patch bumps and action SHA digest updates",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "Never auto-merge major updates",
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    },
+    {
+      "description": "Keychain (credential tool): minor/major require manual review",
+      "matchDatasources": ["github-release-attachments"],
+      "matchPackageNames": ["danielrobbins/keychain"],
+      "matchUpdateTypes": ["minor", "major"],
+      "automerge": false
+    },
+    {
+      "description": "Keychain: auto-merge patch after the pin-verification CI passes",
+      "matchDatasources": ["github-release-attachments"],
+      "matchPackageNames": ["danielrobbins/keychain"],
+      "matchUpdateTypes": ["patch", "digest", "pinDigest"],
       "automerge": true,
       "automergeType": "pr",
       "platformAutomerge": true

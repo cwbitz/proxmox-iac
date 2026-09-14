@@ -62,14 +62,29 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  lockfile-refresh:
-    name: Refresh Terraform lockfile (Renovate PRs)
+  keychain-pin:
+    name: Verify keychain pin (sha256)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Verify pinned keychain asset
+        run: make verify-keychain-pin
+
+  # Refresh the COMMITTED per-tool provider locks on Renovate PRs. The working
+  # `.terraform.lock.hcl` is gitignored; the tracked artifacts are
+  # `.terraform.lock.hcl.terraform` / `.opentofu` (written by `make tf-lock-save`).
+  # Locks are generated for this project's supported control-node platforms
+  # (Linux: native Debian / WSL Ubuntu) so `init` is reproducible on them:
+  #   linux_amd64, linux_arm64.
+  lockfile-terraform:
+    name: Refresh Terraform provider lock (Renovate PRs)
     runs-on: ubuntu-latest
     if: github.actor == 'renovate[bot]' && github.event_name == 'pull_request'
     permissions:
       contents: write
     steps:
-      - name: Checkout
+      - name: Checkout PR branch
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }}
@@ -77,10 +92,42 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_wrapper: false
-      - name: Upgrade providers (updates .terraform.lock.hcl)
-        run: terraform -chdir=terraform init -upgrade -backend=false -input=false
-      - name: Commit lockfile changes
+      - name: Upgrade providers and lock the supported platforms
+        run: |
+          terraform -chdir=terraform init -upgrade -backend=false -input=false
+          terraform -chdir=terraform providers lock -platform=linux_amd64 -platform=linux_arm64
+      - name: Save the per-tool lock
+        run: make tf-lock-save TF=terraform
+      - name: Commit the lockfile
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "chore(terraform): refresh lockfile for provider bump"
-          file_pattern: "terraform/.terraform.lock.hcl"
+          commit_message: "chore(terraform): refresh provider lock for Renovate bump"
+          file_pattern: "terraform/.terraform.lock.hcl.terraform"
+
+  lockfile-opentofu:
+    name: Refresh OpenTofu provider lock (Renovate PRs)
+    runs-on: ubuntu-latest
+    needs: lockfile-terraform
+    if: github.actor == 'renovate[bot]' && github.event_name == 'pull_request'
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_wrapper: false
+      - name: Upgrade providers and lock the supported platforms
+        run: |
+          tofu -chdir=terraform init -upgrade -backend=false -input=false
+          tofu -chdir=terraform providers lock -platform=linux_amd64 -platform=linux_arm64
+      - name: Save the per-tool lock
+        run: make tf-lock-save TF=tofu
+      - name: Commit the lockfile
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "chore(opentofu): refresh provider lock for Renovate bump"
+          file_pattern: "terraform/.terraform.lock.hcl.opentofu"
