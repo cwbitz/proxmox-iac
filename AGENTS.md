@@ -212,12 +212,15 @@ whenever a new converged convention is decided.
   `vms.<name>.disk_storage_id` > `nodes.<node_name>.storage_id` (both empty =
   error). Shared cloud-init user defaults are the top-level `admin_user` /
   `admin_pass` / `root_pass` (all `sensitive`; empty = no admin user / no root
-  password) and the `vm_defaults` object (`admin_groups` / `ssh_pubkey_file` /
+  password) and the `vm_defaults` object (`admin_groups` / `shell` /
+  `ssh_pubkey_file` /
   `root_ssh_pubkey_file` / `sshd_hardening_enabled` / `dns`); `root_ssh_pubkey_file`
   defaults to the admin `ssh_pubkey_file` (root and admin share the key by
   convention). Each VM may override any of them per-VM (`admin_user` /
-  `admin_pass` / `root_pass` / `admin_groups` / `ssh_pubkey_file` /
-  `root_ssh_pubkey_file` / `sshd_hardening_enabled` / `dns`). cloud-init creates
+  `admin_pass` / `root_pass` / `admin_groups` / `shell` / `ssh_pubkey_file` /
+  `root_ssh_pubkey_file` / `sshd_hardening_enabled` / `dns`). `shell` defaults
+  to `/bin/bash`; FreeBSD VMs must set `/bin/sh` (bash is absent there and
+  sshd refuses users whose shell does not exist). cloud-init creates
   root + admin with password + pubkey, sets `disable_root: false`, and applies
   the same key-only hardening. Per-VM
   backup jobs are declared with
@@ -468,10 +471,12 @@ whenever a new converged convention is decided.
   ed before `qm template` (with `TMPDIR` on the image cache — the default
   tmpfs can be too small). Distro-specific extras: openSUSE's Minimal image
   root filesystem is expanded with `virt-resize` before customization, and the
-  Kali tarball's `disk.raw` is converted to qcow2. **FreeBSD is currently NOT
-  buildable**: its UFS root cannot be mounted by libguestfs, so a `freebsd`
-  `vm_templates[]` entry fails — keep it out of the template/VM sets until a
-  UFS-capable path exists. **No sshd hardening / users / password here** —
+  Kali tarball's `disk.raw` is converted to qcow2. **FreeBSD** uses
+  `skip_customize` (the preset flag): its UFS2 root cannot be mounted by the
+  libguestfs appliance (the Linux ufs driver needs `ufstype=ufs2`, and write
+  support is unreliable), so the stock cloud-init image is imported directly
+  and Terraform injects user-data at clone time (set the VM `shell` to
+  `/bin/sh`). **No sshd hardening / users / password here** —
   those belong to the Terraform cloud-init user-data at VM creation.
 
 ## Roadmap / Future Work (decided, not yet implemented)
