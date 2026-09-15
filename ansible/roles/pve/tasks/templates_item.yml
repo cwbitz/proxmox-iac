@@ -65,6 +65,10 @@
       ansible.builtin.set_fact:
         template_preset: "{{ vm_template_presets[tpl.os] }}"
 
+    - name: Resolve the template console settings (group defaults + per-template override)
+      ansible.builtin.set_fact:
+        template_console: "{{ (vm_console_defaults | default({})) | combine(tpl.console | default({})) }}"
+
     - name: Compose the base image URL
       ansible.builtin.set_fact:
         template_base_url: "{{ template_preset.url }}"
@@ -216,6 +220,7 @@
       when: not (template_preset.skip_customize | default(false))
       vars:
         template_os: "{{ tpl.os }}"
+        template_spice: "{{ template_console.spice | default(false) | bool }}"
         template_extra_commands: >-
           {{ (tpl.customize | default({})).extra_commands | default([])
              + (vm_template_defaults.extra_commands | default([])) }}
@@ -261,8 +266,9 @@
         --cores {{ vm_template_defaults.cores }}
         --net0 virtio,bridge={{ vm_template_defaults.bridge }}
         --scsihw virtio-scsi-single
-        --serial0 socket
-        --vga std
+        {{ '--serial0 socket' if (template_console.xtermjs | default(true) | bool) else '' }}
+        --vga {{ 'qxl' if (template_console.spice | default(false) | bool) else 'std' }}
+        {{ '--audio0 device=ich9-intel-hda,driver=spice' if (template_console.spice | default(false) | bool) else '' }}
         --agent enabled=1
         --ostype {{ template_preset.ostype | default('l26') }}
         --machine q35

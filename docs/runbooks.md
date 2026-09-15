@@ -100,6 +100,53 @@ users are provisioned with the right keys.
    overrides and a `backup` block)
 3. `make tf-apply` (runs the template precheck, then creates the VM)
 
+## VM Console (noVNC / xterm.js / SPICE)
+
+Three ways to reach a VM console; they differ in what they need and are NOT all
+compatible with each other:
+
+| Viewer | Transport | Needs | Guest side |
+|---|---|---|---|
+| **noVNC** | VGA framebuffer over VNC -> browser | a VGA display (`vga: std`) | tty1 getty for a text login |
+| **xterm.js** | serial (ttyS0) byte stream -> browser | `serial0: socket` | `console=ttyS0` + `serial-getty@ttyS0` |
+| **SPICE** | QXL display over the SPICE protocol -> native client | `vga: qxl` (+ SPICE audio) | `spice-vdagent` |
+
+- **xterm.js is independent**: it uses the serial line, so it coexists with
+  either noVNC or SPICE.
+- **noVNC and SPICE are mutually exclusive**: both use THE display device, and
+  PVE has only one (`vga`); `qxl` selects SPICE.
+- PVE opens xterm.js by default when a VM has a serial device; pick noVNC/SPICE
+  from the `Console` dropdown. noVNC's left-hand clipboard panel only does
+  anything when the guest runs `spice-vdagent` with a graphical clipboard, so for
+  text VMs use xterm.js (native browser copy/paste) instead.
+
+Two booleans, configurable per template (Ansible) and per VM (Terraform):
+
+```yaml
+# ansible/inventory/group_vars/pve/vars.yml
+# (per-template override: vm_templates[].console = { spice: true, ... })
+vm_console_defaults:
+  xtermjs: true    # serial0 -> xterm.js (independent of the display)
+  spice: false     # true => vga qxl + SPICE audio; false => vga std (noVNC)
+```
+
+```hcl
+# terraform/terraform.tfvars
+vm_defaults = { console = { xtermjs = true, spice = false } }  # fleet default
+vms = {
+  desktop = { ..., console = { spice = true } }  # per-VM override (SPICE)
+}
+```
+
+Notes:
+- `spice: true` is the only way to get the QXL/SPICE display; build the template
+  with `console.spice = true` so the guest image gets `spice-vdagent` (clipboard /
+  dynamic resolution).
+- The NixOS template keeps `console=ttyS0` plus `getty@tty1`/`serial-getty@ttyS0`
+  (both `Restart=always`), so xterm.js and noVNC both work.
+- The serial port is **single-client**: close other serial sessions (including a
+  leftover `qm terminal`, exit with Ctrl+O) before opening xterm.js.
+
 ## Resize an Existing VM (vertical scaling)
 
 Edit `cores` / `memory_mb` / `disk_size_gb`, then preview with `make tf-plan`:

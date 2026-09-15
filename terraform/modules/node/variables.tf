@@ -49,7 +49,11 @@ variable "vms" {
     on_boot         = optional(bool, false)
     startup_order   = optional(number, 0)
     agent_enabled   = optional(bool, true)
-    bios            = optional(string, "seabios")
+    console = optional(object({
+      xtermjs = optional(bool)
+      spice   = optional(bool)
+    }))
+    bios = optional(string, "seabios")
     hostpci = optional(list(object({
       device  = string
       mapping = optional(string, "")
@@ -131,6 +135,10 @@ variable "vm_defaults" {
       domain  = optional(string)
       servers = optional(list(string))
     }))
+    console = optional(object({
+      xtermjs = optional(bool, true)
+      spice   = optional(bool, false)
+    }), {})
   })
   validation {
     condition = contains(

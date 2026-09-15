@@ -118,6 +118,13 @@ variable "vm_defaults" {
       domain  = optional(string)
       servers = optional(list(string))
     }))
+    # Console/display defaults (per-VM override: vms.<name>.console). noVNC needs
+    # only a VGA display; xterm.js uses a serial device and coexists with either;
+    # SPICE replaces the display (qxl) so it is mutually exclusive with noVNC.
+    console = optional(object({
+      xtermjs = optional(bool, true)
+      spice   = optional(bool, false)
+    }), {})
   })
   default = {}
   validation {
@@ -155,6 +162,11 @@ variable "vms" {
     # the agent (IP reporting / graceful shutdown). Set false for guests without
     # an agent (e.g. FreeBSD) so plans/applies don't block on the agent timeout.
     agent_enabled = optional(bool, true)
+    # Per-VM console override (unset fields fall back to vm_defaults.console).
+    console = optional(object({
+      xtermjs = optional(bool)
+      spice   = optional(bool)
+    }))
     # Firmware: "seabios" (legacy BIOS, default) or "ovmf" (UEFI). "ovmf"
     # auto-creates the required EFI disk. GPU passthrough does NOT require
     # OVMF — enable it only for UEFI-only guests (e.g. Windows 11).

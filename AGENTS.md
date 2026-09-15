@@ -478,6 +478,19 @@ whenever a new converged convention is decided.
   and Terraform injects user-data at clone time (set the VM `shell` to
   `/bin/sh`). **No sshd hardening / users / password here** —
   those belong to the Terraform cloud-init user-data at VM creation.
+- **VM console (noVNC / xterm.js / SPICE)**: two booleans, set per template and
+  per VM (Ansible: `vm_console_defaults` + per-`vm_templates[]` `console`;
+  Terraform: `vm_defaults.console` + per-VM `vms.<name>.console`). `xtermjs`
+  (default **true**) adds the serial device (`serial0`) for **xterm.js**, which
+  is independent of the display; `spice` (default **false**) selects the display
+  — `qxl` (**SPICE**) vs `std` (**noVNC**) — so noVNC and SPICE are mutually
+  exclusive. noVNC is built into PVE and needs only the VGA display. A template
+  built with `spice: true` installs `spice-vdagent` in the guest (GUI clipboard /
+  dynamic resolution) and adds SPICE audio automatically. The
+  NixOS flake keeps `console=ttyS0` plus `getty@tty1`/`serial-getty@ttyS0` (both
+  `Restart=always`) so both consoles are usable. The serial line is
+  **single-client**: a leftover `qm terminal` (Ctrl+O to exit) or a second serial
+  viewer blocks xterm.js.
 
 ## Roadmap / Future Work (decided, not yet implemented)
 

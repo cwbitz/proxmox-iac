@@ -96,6 +96,18 @@ locals {
     for name, vm in var.vms : name => var.node.templates[vm.template]
   }
 
+  # Effective console per VM: per-VM override > vm_defaults.console > built-in.
+  # `spice` selects the display device (qxl => SPICE, else `vga` => VNC/noVNC);
+  # `xtermjs` is the independent serial device and coexists with either.
+  vm_console = {
+    for name, vm in var.vms : name => {
+      xtermjs = try(vm.console.xtermjs, null) != null ? vm.console.xtermjs : var.vm_defaults.console.xtermjs
+      spice   = try(vm.console.spice, null) != null ? vm.console.spice : var.vm_defaults.console.spice
+    }
+  }
+  # Display: qxl => SPICE; otherwise VGA, whose VNC clipboard is always on.
+  vm_vga = { for name, c in local.vm_console : name => c.spice ? "qxl" : "std" }
+
   # (vm_id) values to precheck on this node.
   node_template_ids = distinct([for name, vm in var.vms : var.node.templates[vm.template].vm_id])
 
@@ -281,6 +293,26 @@ resource "proxmox_virtual_environment_vm" "this" {
       servers = local.vm_dns[each.key].servers
     }
     user_data_file_id = proxmox_virtual_environment_file.user_data[each.key].id
+  }
+
+  vga {
+    type = local.vm_vga[each.key]
+  }
+
+  dynamic "serial_device" {
+    for_each = local.vm_console[each.key].xtermjs ? [1] : []
+    content {
+      device = "socket"
+    }
+  }
+
+  dynamic "audio_device" {
+    for_each = local.vm_console[each.key].spice ? [1] : []
+    content {
+      device  = "ich9-intel-hda"
+      driver  = "spice"
+      enabled = true
+    }
   }
 
   agent {

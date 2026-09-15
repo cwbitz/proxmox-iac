@@ -46,6 +46,10 @@ run-command env ASSUME_ALWAYS_YES=yes pkg bootstrap -f
 run-command dnf -y install epel-release || true
 {% endif %}
 install {{ vm_template_base_packages | join(',') }}
+{% if template_spice | default(false) and template_os != 'freebsd' %}
+# SPICE guest agent (clipboard / dynamic resolution) — only when SPICE is enabled
+install spice-vdagent
+{% endif %}
 {% if template_os == 'arch' %}
 run-command mv -f /etc/pacman.conf.orig /etc/pacman.conf
 {% endif %}

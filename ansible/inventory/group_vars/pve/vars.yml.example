@@ -103,6 +103,17 @@ vm_template_defaults:  # [OPTIONAL]
   #     - "mkdir /opt/scripts"
   #     - "write /etc/motd:managed-by-iac"
   extra_commands: []
+
+# --- VM console (template hardware + guest support) ---------------------------
+# noVNC is built into PVE: it just needs a VGA display (--vga std). xterm.js uses
+# a serial device (--serial0 socket) and is independent of the display, so it
+# coexists with either noVNC or SPICE. SPICE REPLACES the display (--vga qxl), so
+# noVNC and SPICE are mutually exclusive. Per-template override: add a `console:`
+# mapping to a vm_templates[] entry with any of the same keys.
+vm_console_defaults:  # [OPTIONAL]
+  xtermjs: true       # add --serial0 socket (xterm.js); independent of the display
+  spice: false        # true => --vga qxl + SPICE audio; false => --vga std (noVNC)
+
 vm_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tfvars `templates` keys
 # Example:
 # vm_templates:
@@ -116,6 +127,8 @@ vm_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tfv
 #     os_version: trixie
 #     flavor: generic
 #     vm_id: 91001
+#     console:
+#       spice: true
 #     customize:
 #       extra_commands:
 #         - "run-command systemctl enable --now docker"

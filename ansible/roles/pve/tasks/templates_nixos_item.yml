@@ -16,6 +16,10 @@
         dest: "{{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2"
         mode: "0644"
 
+    - name: Resolve the template console settings (group defaults + per-template override)
+      ansible.builtin.set_fact:
+        template_console: "{{ (vm_console_defaults | default({})) | combine(tpl.console | default({})) }}"
+
     - name: Create the template VM (no media, no disk)
       ansible.builtin.command: >-
         qm create {{ tpl.vm_id }}
@@ -24,8 +28,9 @@
         --cores {{ vm_template_defaults.cores }}
         --net0 virtio,bridge={{ vm_template_defaults.bridge }}
         --scsihw virtio-scsi-single
-        --serial0 socket
-        --vga std
+        {{ '--serial0 socket' if (template_console.xtermjs | default(true) | bool) else '' }}
+        --vga {{ 'qxl' if (template_console.spice | default(false) | bool) else 'std' }}
+        {{ '--audio0 device=ich9-intel-hda,driver=spice' if (template_console.spice | default(false) | bool) else '' }}
         --agent enabled=1
         --ostype l26
         --machine q35
