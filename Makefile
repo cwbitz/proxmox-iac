@@ -73,7 +73,7 @@ export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
 
 .PHONY: help tf-backend encryption tf-lock-restore tf-lock-save state-key tf-init tf-fmt tf-plan tf-apply tf-destroy \
-        check-deps check-ansible-collections install-sshpass-local check-ssh-agent check-keychain \
+        check-deps check-ansible-collections install-sshpass-local install-passlib-local check-ssh-agent check-keychain \
         keychain-fetch verify-keychain-pin agent-setup check-nix-deps \
         ans-deps ans-lint host-bootstrap ans-pve ans-upgrade \
         ans-templates ans-nixos-templates ssh-agent-load ans-vault-init ans-vault-edit ans-vault-view \
@@ -206,12 +206,14 @@ agent-setup: check-keychain ## Append Keychain agent startup to ~/.bashrc (idemp
 
 # -------------------------------------------------------------- Ansible ----
 
-# sshpass is a control-node prerequisite. When passwordless sudo is unavailable
-# (fully automated runs), fall back to a rootless install into ~/.local/bin
-# (already on PATH): `apt-get download` + `dpkg-deb -x`, no sudo required.
-SSHPASS_BIN ?= $(HOME)/.local/bin/sshpass
+# sshpass and passlib are control-node prerequisites. When passwordless sudo is
+# unavailable (fully automated runs), fall back to a rootless install:
+# sshpass into ~/.local/bin (on PATH) and passlib into the user site-packages
+# (apt-get download + dpkg-deb -x), no sudo required.
+SSHPASS_BIN  ?= $(HOME)/.local/bin/sshpass
+PASSLIB_DEST ?= $(shell python3 -c "import site; print(site.getusersitepackages())" 2>/dev/null)
 
-check-deps: ## Ensure control-node prerequisites (installs sshpass; rootless fallback when no sudo)
+check-deps: ## Ensure control-node prerequisites (sshpass + passlib; rootless fallback when no sudo)
 	@if command -v sshpass >/dev/null 2>&1; then \
 		echo "sshpass: $$(command -v sshpass)"; \
 	elif [ -x "$(SSHPASS_BIN)" ]; then \
@@ -223,6 +225,9 @@ check-deps: ## Ensure control-node prerequisites (installs sshpass; rootless fal
 		echo "sshpass not found and no passwordless sudo — installing rootless to ~/.local..."; \
 		$(MAKE) install-sshpass-local; \
 	fi
+	@python3 -c 'import passlib' >/dev/null 2>&1 && echo "passlib: present" || { \
+		echo "passlib: missing — installing rootless to $(PASSLIB_DEST)"; \
+		$(MAKE) install-passlib-local; }
 
 install-sshpass-local: ## (internal) install sshpass into ~/.local without root
 	@set -e; \
@@ -234,6 +239,17 @@ install-sshpass-local: ## (internal) install sshpass into ~/.local without root
 	mkdir -p "$(dir $(SSHPASS_BIN))"; \
 	install -m 0755 root/usr/bin/sshpass "$(SSHPASS_BIN)"; \
 	echo "sshpass installed: $(SSHPASS_BIN)"
+
+install-passlib-local: ## (internal) install python3-passlib into user site-packages without root
+	@set -e; \
+	tmp=$$(mktemp -d); \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	cd "$$tmp"; \
+	apt-get download python3-passlib >/dev/null 2>&1; \
+	dpkg-deb -x python3-passlib_*.deb root; \
+	mkdir -p "$(PASSLIB_DEST)"; \
+	cp -a root/usr/lib/python3/dist-packages/passlib "$(PASSLIB_DEST)/"; \
+	echo "passlib installed: $(PASSLIB_DEST)/passlib"
 
 # Install collections only when missing, so fully automated paths
 # (host-bootstrap / ans-*) do not require a separate `make ans-deps`.
