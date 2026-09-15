@@ -33,6 +33,7 @@ ansible/inventory/hosts.yml
 ansible/inventory/group_vars/**/vars.yml
 ansible/collections/
 ansible/.cache/
+ansible/.ansible/
 *.retry
 *.log
 
