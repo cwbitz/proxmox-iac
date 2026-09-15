@@ -303,3 +303,7 @@ vm_template_presets:
     flavor_default: BASIC-CLOUDINIT-ufs
     ostype: other
     archive: xz
+    # FreeBSD's root is UFS2, which the libguestfs appliance cannot mount (the
+    # Linux ufs driver needs `ufstype=ufs2`, and write support is unreliable).
+    # Import the stock cloud-init image without customization.
+    skip_customize: true

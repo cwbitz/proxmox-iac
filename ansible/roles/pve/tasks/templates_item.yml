@@ -88,19 +88,36 @@
         path: "{{ vm_template_cache_dir }}/{{ template_base_filename }}"
       register: template_base_stat
 
+    - name: Resolve the unpacked image path (the cache-dedup target)
+      ansible.builtin.set_fact:
+        template_image: >-
+          {{ (vm_template_cache_dir + '/'
+              + (template_base_filename | replace('.tar.xz', '.qcow2') | replace('.qcow2.xz', '.qcow2') | replace('.raw.xz', '.raw')))
+             if template_preset.archive is defined
+             else (vm_template_cache_dir + '/' + template_base_filename) }}
+
+    - name: Check whether the unpacked image already exists (idempotent re-runs)
+      ansible.builtin.stat:
+        path: "{{ template_image }}"
+      register: template_image_stat
+
     - name: Download the base image (once per os/version/flavor)
       ansible.builtin.get_url:
         url: "{{ template_base_url }}"
         dest: "{{ vm_template_cache_dir }}/{{ template_base_filename }}"
         mode: "0644"
-      when: not template_base_stat.stat.exists
+      when:
+        - not template_base_stat.stat.exists
+        - not template_image_stat.stat.exists
 
     - name: Fetch the checksum file
       ansible.builtin.get_url:
         url: "{{ template_checksum_url }}"
         dest: "{{ vm_template_cache_dir }}/{{ template_base_filename }}.sum"
         mode: "0644"
-      when: template_preset.checksum_algorithm is defined
+      when:
+        - template_preset.checksum_algorithm is defined
+        - not template_image_stat.stat.exists
 
     - name: Validate the base image checksum
       ansible.builtin.shell: >-
@@ -118,7 +135,9 @@
       args:
         executable: /bin/bash
       changed_when: false
-      when: template_preset.checksum_algorithm is defined
+      when:
+        - template_preset.checksum_algorithm is defined
+        - not template_image_stat.stat.exists
 
     - name: Skip checksum verification (no published sums)
       ansible.builtin.debug:
@@ -130,7 +149,10 @@
         src: "{{ vm_template_cache_dir }}/{{ template_base_filename }}"
         dest: "{{ vm_template_cache_dir }}"
         remote_src: true
-      when: template_preset.archive is defined and template_preset.archive == 'tar.xz'
+      when:
+        - template_preset.archive is defined
+        - template_preset.archive == 'tar.xz'
+        - not template_image_stat.stat.exists
 
     - name: Convert an extracted Kali raw disk to qcow2 (tarball ships disk.raw)
       ansible.builtin.command:
@@ -142,17 +164,11 @@
       when: template_preset.archive is defined and template_preset.archive == 'tar.xz'
 
     - name: Decompress xz images (FreeBSD qcow2.xz / raw.xz)
-      ansible.builtin.command: xz -df {{ vm_template_cache_dir }}/{{ template_base_filename }}
+      ansible.builtin.command:
+        cmd: xz -df {{ vm_template_cache_dir }}/{{ template_base_filename }}
+        creates: "{{ vm_template_cache_dir }}/{{ template_base_filename | regex_replace('\\.xz$', '') }}"
       changed_when: true
       when: template_preset.archive is defined and template_preset.archive == 'xz'
-
-    - name: Resolve the unpacked image path
-      ansible.builtin.set_fact:
-        template_image: >-
-          {{ (vm_template_cache_dir + '/'
-              + (template_base_filename | replace('.tar.xz', '.qcow2') | replace('.qcow2.xz', '.qcow2') | replace('.raw.xz', '.raw')))
-             if template_preset.archive is defined
-             else (vm_template_cache_dir + '/' + template_base_filename) }}
 
     - name: Check for an existing working copy
       ansible.builtin.stat:
@@ -197,6 +213,7 @@
         src: virt-customize-commands.j2
         dest: "{{ vm_template_cache_dir }}/{{ tpl.name }}-customize.txt"
         mode: "0600"
+      when: not (template_preset.skip_customize | default(false))
       vars:
         template_os: "{{ tpl.os }}"
         template_extra_commands: >-
@@ -209,7 +226,9 @@
         --commands-from-file {{ vm_template_cache_dir }}/{{ tpl.name }}-customize.txt
       register: template_customize
       changed_when: true
-      when: not template_work_stat.stat.exists
+      when:
+        - not template_work_stat.stat.exists
+        - not (template_preset.skip_customize | default(false))
 
     - name: Sparsify and compress the customized image
       ansible.builtin.command: >-
@@ -221,14 +240,18 @@
         # /tmp may be a small tmpfs, so use the (large) image cache filesystem.
         TMPDIR: "{{ vm_template_cache_dir }}"
       changed_when: true
-      when: not template_work_stat.stat.exists
+      when:
+        - not template_work_stat.stat.exists
+        - not (template_preset.skip_customize | default(false))
 
     - name: Replace the working image with the compressed one
       ansible.builtin.command: >-
         mv -f {{ vm_template_cache_dir }}/{{ tpl.name }}-zc.qcow2
         {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
       changed_when: true
-      when: not template_work_stat.stat.exists
+      when:
+        - not template_work_stat.stat.exists
+        - not (template_preset.skip_customize | default(false))
 
     - name: Create the template VM (no media, no disk)
       ansible.builtin.command: >-
