@@ -13,35 +13,46 @@ timezone {{ vm_template_defaults.timezone }}
 # --- package mirror rewrite (official + historical hosts, before install) ---
 {% if template_os == 'debian' %}
 run-command sed -i 's|https\?://deb\.debian\.org|{{ package_mirror_root }}|g; s|https\?://security\.debian\.org|{{ package_mirror_root }}|g; s|https\?://ftp\.debian\.org|{{ package_mirror_root }}|g; s|https\?://httpredir\.debian\.org|{{ package_mirror_root }}|g; s|https\?://http\.debian\.net|{{ package_mirror_root }}|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+run-command sed -i 's|https\?://deb\.debian\.org|{{ package_mirror_root }}|g; s|https\?://security\.debian\.org|{{ package_mirror_root }}|g' /etc/apt/mirrors/*.list 2>/dev/null || true
 {% elif template_os == 'ubuntu' %}
 run-command sed -i 's|https\?://\([a-z0-9.-]*\.\)*archive\.ubuntu\.com|{{ package_mirror_root }}|g; s|https\?://old-releases\.ubuntu\.com|{{ package_mirror_root }}|g; s|https\?://security\.ubuntu\.com|{{ package_mirror_root }}|g; s|https\?://ports\.ubuntu\.com|{{ package_mirror_root }}|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
 {% elif template_os == 'kali' %}
 run-command sed -i 's|https\?://http\.kali\.org|{{ package_mirror_root }}|g; s|https\?://archive\.kali\.org|{{ package_mirror_root }}|g; s|https\?://kali\.download|{{ package_mirror_root }}|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true
-{% elif template_os == 'almalinux' %}
-run-command sed -i 's|^mirrorlist=|#mirrorlist=|g; s|^#baseurl=|baseurl=|g' /etc/yum.repos.d/almalinux.repo 2>/dev/null || true
-run-command sed -i 's|https\?://repo\.almalinux\.org|{{ package_mirror_root }}|g' /etc/yum.repos.d/almalinux.repo 2>/dev/null || true
-{% elif template_os == 'rocky' %}
-run-command sed -i 's|^mirrorlist=|#mirrorlist=|g; s|^#baseurl=|baseurl=|g' /etc/yum.repos.d/Rocky*.repo 2>/dev/null || true
-run-command sed -i 's|https\?://dl\.rockylinux\.org|{{ package_mirror_root }}{{ package_mirror_os_path['rocky'] }}|g' /etc/yum.repos.d/Rocky*.repo 2>/dev/null || true
-{% elif template_os == 'fedora' %}
-run-command sed -i 's|^metalink=|#metalink=|g; s|^#baseurl=|baseurl=|g' /etc/yum.repos.d/fedora*.repo 2>/dev/null || true
-run-command sed -i 's|https\?://\(download\|dl\)\.fedoraproject\.org/pub/fedora|{{ package_mirror_root }}{{ package_mirror_os_path['fedora'] }}|g' /etc/yum.repos.d/fedora*.repo 2>/dev/null || true
-{% elif template_os == 'opensuse' %}
-run-command sed -i 's|https\?://download\.opensuse\.org|{{ package_mirror_root }}{{ package_mirror_os_path['opensuse'] }}|g; s|https\?://download-repositories\.opensuse\.org|{{ package_mirror_root }}{{ package_mirror_os_path['opensuse'] }}|g; s|https\?://ftp\.opensuse\.org|{{ package_mirror_root }}{{ package_mirror_os_path['opensuse'] }}|g; s|https\?://mirrorcache\.opensuse\.org|{{ package_mirror_root }}{{ package_mirror_os_path['opensuse'] }}|g' /etc/zypp/repos.d/*.repo 2>/dev/null || true
-{% elif template_os == 'archlinux' %}
+{% elif template_os == 'arch' %}
+# Use the configured mirror (Arch's default mirrorlist can be out of sync).
 run-command sed -i 's|^Server\s*=.*|# Server = (mirror rewritten)|g' /etc/pacman.d/mirrorlist 2>/dev/null || true
 run-command sed -i '1i Server = {{ package_mirror_root }}{{ package_mirror_os_path['archlinux'] }}/$repo/os/$arch' /etc/pacman.d/mirrorlist 2>/dev/null || true
-{% elif template_os == 'freebsd' %}
-run-command mkdir -p /usr/local/etc/pkg/repos
-run-command printf 'FreeBSD: {\n  url: "{{ package_mirror_root }}{{ package_mirror_os_path['freebsd'] }}/${ABI}/latest",\n  mirror_type: "http",\n  signature_type: "none",\n  enabled: yes\n}\n' > /usr/local/etc/pkg/repos/mirror.conf
+# pacman 7 sandboxes downloads with Landlock, which the libguestfs appliance
+# kernel does not support; disable the sandbox for the build.
+run-command sed -i 's/^#DisableSandbox/DisableSandbox/' /etc/pacman.conf 2>/dev/null || true
+run-command sh -c 'grep -q "^DisableSandbox" /etc/pacman.conf || sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf'
+# The libguestfs chroot has no usable keyring/gpg-agent (pacman-key leaves a
+# gpg-agent holding /dev); disable signature checks for the build and restore
+# the original config right after the install.
+run-command sh -c 'cp -f /etc/pacman.conf /etc/pacman.conf.orig; sed -i "s/^SigLevel.*/SigLevel = Never/" /etc/pacman.conf'
+# Refresh the package DB: the image ships a stale sync DB whose versions are
+# gone from the mirror (virt-customize --install does not run `pacman -Sy`).
+run-command pacman -Sy
+{% else %}
+# Non-apt families keep their OFFICIAL repositories: per-provider mirror paths
+# for RHEL/SUSE/FreeBSD vary and are not reliably mapped here.
+{% if template_os == 'freebsd' %}
 run-command env ASSUME_ALWAYS_YES=yes pkg bootstrap -f
 {% endif %}
 {% endif %}
+{% endif %}
+{% if template_os in ['rocky', 'almalinux'] %}
+# EPEL provides tools absent from the RHEL-family base repos (e.g. htop)
+run-command dnf -y install epel-release || true
+{% endif %}
 install {{ vm_template_base_packages | join(',') }}
+{% if template_os == 'arch' %}
+run-command mv -f /etc/pacman.conf.orig /etc/pacman.conf
+{% endif %}
 delete /var/log/*.log
 delete /var/lib/apt/lists/*
 {% if template_os != 'freebsd' %}
-truncate /etc/machine-id
+run-command sh -c ': > /etc/machine-id'
 {% endif %}
 {% if vm_template_defaults.ntp_servers | length > 0 %}
 append-line /etc/systemd/timesyncd.conf:NTP={{ vm_template_defaults.ntp_servers | join(' ') }}

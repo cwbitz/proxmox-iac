@@ -30,44 +30,48 @@
 - name: Build the template
   when: tpl.name not in template_qm_list.stdout
   block:
-    - name: Resolve the preset for this template
-      ansible.builtin.set_fact:
-        template_preset: "{{ vm_template_presets[tpl.os] }}"
-
     - name: Resolve flavor (explicit override or distro default)
       ansible.builtin.set_fact:
         template_flavor: >-
-          {{ tpl.flavor | default(template_preset.flavor_default) }}
+          {{ tpl.flavor | default(vm_template_presets[tpl.os].flavor_default) }}
 
     - name: Assert the host architecture is supported by this OS preset
       ansible.builtin.assert:
         that:
-          - template_host_arch in template_preset.arch_naming
+          - template_host_arch in vm_template_presets[tpl.os].arch_naming
         fail_msg: >-
           Architecture '{{ template_host_arch }}' is not supported for OS
-          '{{ tpl.os }}'. Supported: {{ template_preset.arch_naming.keys() | join(', ') }}.
+          '{{ tpl.os }}'. Supported: {{ vm_template_presets[tpl.os].arch_naming.keys() | join(', ') }}.
 
     - name: Resolve distro arch name
       ansible.builtin.set_fact:
-        template_distro_arch: "{{ template_preset.arch_naming[template_host_arch] }}"
+        template_distro_arch: "{{ vm_template_presets[tpl.os].arch_naming[template_host_arch] }}"
+
+    # The preset URL/checksum strings contain {{ os_version }} / {{ flavor }} /
+    # {{ arch }} / {{ build }} placeholders. Define those vars BEFORE resolving
+    # the preset dict so Ansible renders the URLs with the per-template values.
+    - name: Expose per-template values for preset URL templating
+      ansible.builtin.set_fact:
+        os_version: "{{ tpl.os_version }}"
+        os_version_number: >-
+          {{ tpl.os_version_number | default(
+               (vm_template_presets[tpl.os].version_map | default({}))[tpl.os_version]
+               | default(tpl.os_version)) }}
+        flavor: "{{ template_flavor }}"
+        arch: "{{ template_distro_arch }}"
+        build: "{{ tpl.build | default(vm_template_presets[tpl.os].build | default('1.1')) }}"
+
+    - name: Resolve the preset for this template (URLs templated with the vars above)
+      ansible.builtin.set_fact:
+        template_preset: "{{ vm_template_presets[tpl.os] }}"
 
     - name: Compose the base image URL
       ansible.builtin.set_fact:
-        template_base_url: >-
-          {{ template_preset.url
-             | replace('{{ os_version }}', tpl.os_version)
-             | replace('{{ flavor }}', template_flavor)
-             | replace('{{ arch }}', template_distro_arch)
-             | replace('{{ build }}', tpl.build | default(template_preset.build | default('1.1'))) }}
+        template_base_url: "{{ template_preset.url }}"
 
     - name: Compose the checksum URL
       ansible.builtin.set_fact:
-        template_checksum_url: >-
-          {{ template_preset.checksum_url
-             | replace('{{ os_version }}', tpl.os_version)
-             | replace('{{ flavor }}', template_flavor)
-             | replace('{{ arch }}', template_distro_arch)
-             | replace('{{ build }}', tpl.build | default(template_preset.build | default('1.1'))) }}
+        template_checksum_url: "{{ template_preset.checksum_url }}"
 
     - name: Ensure the template cache directory exists
       ansible.builtin.file:
@@ -108,7 +112,7 @@
         [ -n "$expected" ] && [ "$expected" = "$actual" ]
         {% else %}
         grep -q "{{ template_base_filename }}" "{{ template_base_filename }}.sum" &&
-        {{ template_preset.checksum_algorithm }}sum -c "{{ template_base_filename }}.sum"
+        {{ template_preset.checksum_algorithm }}sum -c --ignore-missing "{{ template_base_filename }}.sum"
         | grep -w "{{ template_base_filename }}" || exit 1
         {% endif %}
       args:
@@ -126,6 +130,15 @@
         src: "{{ vm_template_cache_dir }}/{{ template_base_filename }}"
         dest: "{{ vm_template_cache_dir }}"
         remote_src: true
+      when: template_preset.archive is defined and template_preset.archive == 'tar.xz'
+
+    - name: Convert an extracted Kali raw disk to qcow2 (tarball ships disk.raw)
+      ansible.builtin.command:
+        cmd: >-
+          qemu-img convert -f raw -O qcow2
+          {{ vm_template_cache_dir }}/disk.raw
+          {{ vm_template_cache_dir }}/{{ template_base_filename | replace('.tar.xz', '.qcow2') }}
+        creates: "{{ vm_template_cache_dir }}/{{ template_base_filename | replace('.tar.xz', '.qcow2') }}"
       when: template_preset.archive is defined and template_preset.archive == 'tar.xz'
 
     - name: Decompress xz images (FreeBSD qcow2.xz / raw.xz)
@@ -154,6 +167,31 @@
         mode: "0644"
       when: not template_work_stat.stat.exists
 
+    # Some base images (e.g. openSUSE Minimal) ship a root filesystem too small
+    # to install the base packages. When the preset requests it, expand the root
+    # partition/filesystem on the working copy before customization.
+    - name: Expand the working image to a larger disk (preset resize)
+      when:
+        - template_preset.resize_expand is defined
+        - not template_work_stat.stat.exists
+      block:
+        - name: Create a larger target image for virt-resize
+          ansible.builtin.command: >-
+            qemu-img create -f qcow2
+            {{ vm_template_cache_dir }}/{{ tpl.name }}-grown.qcow2
+            {{ template_preset.resize_target_gb | default(4) }}G
+
+        - name: Expand the root partition/filesystem with virt-resize
+          ansible.builtin.command: >-
+            virt-resize --expand {{ template_preset.resize_expand }}
+            {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
+            {{ vm_template_cache_dir }}/{{ tpl.name }}-grown.qcow2
+
+        - name: Replace the working image with the expanded one
+          ansible.builtin.command: >-
+            mv -f {{ vm_template_cache_dir }}/{{ tpl.name }}-grown.qcow2
+            {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
+
     - name: Render the virt-customize commands file (common + distro customization)
       ansible.builtin.template:
         src: virt-customize-commands.j2
@@ -178,6 +216,10 @@
         virt-sparsify --compress
         {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
         {{ vm_template_cache_dir }}/{{ tpl.name }}-zc.qcow2
+      environment:
+        # virt-sparsify can need as much temp space as the guest virtual disk;
+        # /tmp may be a small tmpfs, so use the (large) image cache filesystem.
+        TMPDIR: "{{ vm_template_cache_dir }}"
       changed_when: true
       when: not template_work_stat.stat.exists
 
