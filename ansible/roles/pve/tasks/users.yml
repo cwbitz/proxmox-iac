@@ -1,11 +1,19 @@
 ---
+# Fresh Proxmox VE installs ship WITHOUT sudo (root-only). The users slice
+# writes /etc/sudoers.d/* (validated with visudo) and grants passwordless sudo,
+# so ensure the package exists before any sudoers task runs.
+- name: Ensure sudo is installed (needed for sudoers validation and password sudo)
+  ansible.builtin.apt:
+    name: sudo
+    state: present
+
 - name: Ensure per-host user secrets (host_admin_pass / host_ansible_pass)
   ansible.builtin.include_tasks: ensure_secrets.yml
   vars:
     ensure_secrets_component: users
     ensure_secrets_per_host: true
     ensure_secrets_vault_file: >-
-      {{ playbook_dir }}/../inventory/host_vars/{{ inventory_hostname }}/vault.yml
+      {{ project_ansible_dir }}/inventory/host_vars/{{ inventory_hostname }}/vault.yml
     ensure_secrets_list:
       - var: host_admin_pass
         type: hex

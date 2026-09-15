@@ -60,7 +60,7 @@
 
 - name: List existing API tokens
   ansible.builtin.command: >-
-    pvesh get /access/users/{{ terraform_api_user }}/token
+    pvesh get /access/users/{{ terraform_api_user }}/token --output-format json
   changed_when: false
   failed_when: false
   register: rbac_tokens
@@ -68,24 +68,23 @@
 - name: Compute whether the bootstrap token already exists
   ansible.builtin.set_fact:
     rbac_token_exists: >-
-      {{ rbac_tokens.stdout | from_json
+      {{ ((rbac_tokens.stdout | default('', true) | trim) or '[]') | from_json
          | selectattr('tokenid', 'equalto', terraform_api_token)
          | list | length > 0 }}
 
 - name: Create the terraform API token
   ansible.builtin.command: >-
     pveum user token add {{ terraform_api_user }} {{ terraform_api_token }}
-    --privsep 0
+    --privsep 0 --output-format json
   changed_when: true
   register: rbac_token_create
   when: not rbac_token_exists
 
-- name: Extract the terraform API token secret (full-tokenid form)
+- name: Extract the terraform API token secret (full-tokenid=secret form)
   ansible.builtin.set_fact:
     rbac_token_value: >-
-      {{ rbac_token_create.stdout
-         | regex_search(terraform_api_user ~ '!' ~ terraform_api_token ~ '=[0-9a-fA-F-]+')
-         | default('') }}
+      {{ (rbac_token_create.stdout | from_json)['full-tokenid'] }}={{
+         (rbac_token_create.stdout | from_json).value }}
   when: rbac_token_create.changed | default(false)
   no_log: true
   # noqa: no-handler (the token secret is only available inline after creation;

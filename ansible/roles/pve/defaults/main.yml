@@ -4,6 +4,13 @@
 # Slices are selected with tags: base (users/sshd/repo/nag/monitoring/rbac/
 # network) / upgrade / nut / pbs / templates / passthrough.
 
+# --- Internal path bases ------------------------------------------------------
+# Derived from playbook_dir (ansible/playbooks) via `dirname` so no path ever
+# contains '..' — `inventory_dir` is unavailable in ansible-core 2.19, and the
+# ensure_secrets path-safety guard rejects any '..' segment.
+project_ansible_dir: "{{ playbook_dir | dirname }}"
+project_root: "{{ playbook_dir | dirname | dirname }}"
+
 # --- Package mirror (host + VM templates) ------------------------------------
 # Internal presets. The mirror you actually configure is
 # package_mirror_provider / package_mirror_base_url in group_vars/pve/vars.yml.
@@ -34,7 +41,11 @@ package_mirror_os_path:
   nixos: /nix-channels/store
 
 # --- base -------------------------------------------------------------
-package_repo_scheme: https
+# Proxmox serves the no-subscription repo over http: the download.proxmox.com
+# CDN presents an enterprise.proxmox.com certificate that does NOT cover that
+# hostname, so https apt fetches fail. Packages are GPG-signed via the Proxmox
+# archive keyring, and the official PVE no-subscription line uses http.
+package_repo_scheme: http
 
 # Internal: version-proof nag removal (locates the nag JS by content fingerprint).
 nag_scan_dir: "/usr/share/"
@@ -120,34 +131,37 @@ host_terraform_uid: 1002
 # identity. Terraform only consumes the token to manage VMs/snippets/backups,
 # so its custom role needs no Permissions.Modify — just VM.* + Datastore.* +
 # Sys.Audit (least privilege). Built-in PVEVMAdmin lacks Datastore.AllocateTemplate
-# (snippets) and Sys.Audit.
+# (snippets) and Sys.Audit. PVE 9 also requires SDN.Use to attach a VM to a
+# bridge and Sys.Modify to set VM tags (the provider tags every VM `vm_base`).
 terraform_api_token: terraform
 terraform_api_user: terraform@pve
 terraform_api_role: TerraformProvisioner
 terraform_api_privs: >-
   VM.Allocate VM.Audit VM.Backup VM.Clone VM.Config.CDROM VM.Config.CPU
   VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType VM.Config.Memory
-  VM.Config.Network VM.Config.Options VM.Console VM.Migrate VM.Monitor
+  VM.Config.Network VM.Config.Options VM.Console VM.Migrate
   VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback
   Datastore.Allocate Datastore.AllocateSpace Datastore.AllocateTemplate
   Datastore.Audit
-  Sys.Audit
+  Mapping.Audit Mapping.Use
+  SDN.Audit SDN.Use
+  Sys.Audit Sys.Modify
 # Internal: path of the generated tfvars that Terraform auto-loads
 # (terraform/ansible.auto.tfvars, gitignored) with the bootstrap token.
-terraform_auto_tfvars_file: "{{ playbook_dir }}/../../terraform/ansible.auto.tfvars"
+terraform_auto_tfvars_file: "{{ project_root }}/terraform/ansible.auto.tfvars"
 # Internal: generated, gitignored bridge with values Ansible owns (PVE node
 # name, default datastore, template lookup table) so Terraform does not restate
 # them. Auto-loaded by Terraform (*.auto.tfvars).
-terraform_inventory_auto_tfvars_file: "{{ playbook_dir }}/../../terraform/inventory.auto.tfvars"
+terraform_inventory_auto_tfvars_file: "{{ project_root }}/terraform/inventory.auto.tfvars"
 # Internal: generated, gitignored per-node Terraform topology (provider aliases
 # + one module per PVE host + merged outputs). Auto-loaded by Terraform (*.tf).
-terraform_nodes_auto_tf_file: "{{ playbook_dir }}/../../terraform/nodes.auto.tf"
+terraform_nodes_auto_tf_file: "{{ project_root }}/terraform/nodes.auto.tf"
 
 # --- Secrets (reusable provisioning) ------------------------------------------
 # Internal: the group vault (group_vars/pve/vault.yml) on the controller, used
 # by the reusable ensure_secrets.yml task for project-wide secrets (NUT / PBS).
 # Per-host secrets (users slice) live in host_vars/<host>/vault.yml instead.
-group_vault_file: "{{ playbook_dir }}/../inventory/group_vars/pve/vault.yml"
+group_vault_file: "{{ project_ansible_dir }}/inventory/group_vars/pve/vault.yml"
 
 # --- NUT master -------------------------------------------------------------
 # UPS identity (nut_ups_user / nut_driver / nut_battery_charge_low)
@@ -179,6 +193,13 @@ pbs_mkfs_tool_packages:
 # PVE storage id under which the local PBS datastore is auto-registered
 # (referenced by VM backup jobs' backup.storage in terraform.tfvars).
 pbs_local_storage_id: pbs-local
+# Internal: PBS systemd units to enable/start. PBS 4.x dropped the separate
+# gc/verify services (the proxy schedules them) and exposes daily updates via a
+# timer, not a static service.
+pbs_services:
+  - proxmox-backup
+  - proxmox-backup-proxy
+  - proxmox-backup-daily-update.timer
 
 # Internal: least-privilege PBS user for storage registration
 # (DatastoreBackup = backup/restore only).
@@ -192,9 +213,16 @@ pbs_role: DatastoreBackup
 # NixOS is not included (no official cloud-init image).
 vm_template_presets:
   debian:
-    url: "https://cloud.debian.org/images/cloud/{{ os_version }}/latest/debian-{{ os_version }}-{{ flavor }}-{{ arch }}.qcow2"
+    url: "https://cloud.debian.org/images/cloud/{{ os_version }}/latest/debian-{{ os_version_number }}-{{ flavor }}-{{ arch }}.qcow2"
     checksum_url: "https://cloud.debian.org/images/cloud/{{ os_version }}/latest/SHA512SUMS"
     checksum_algorithm: sha512
+    # Debian's cloud path uses the codename while the image filename uses the
+    # numeric release; os_version_number is derived from this map.
+    version_map:
+      trixie: "13"
+      bookworm: "12"
+      bullseye: "11"
+      buster: "10"
     arch_naming:
       x86_64: amd64
       aarch64: arm64
@@ -242,6 +270,10 @@ vm_template_presets:
       x86_64: x86_64
       aarch64: aarch64
     flavor_default: ""
+    # The Leap Minimal VM root filesystem is too small to install extra
+    # packages; expand it to resize_target_gb before customization.
+    resize_expand: /dev/sda3
+    resize_target_gb: 4
   arch:
     url: "https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-{{ arch }}-cloudimg.qcow2"
     checksum_url: "https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-{{ arch }}-cloudimg.qcow2.SHA256"

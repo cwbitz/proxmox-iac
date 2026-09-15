@@ -140,12 +140,24 @@
       must be a valid PBS identity (user@realm), and pbs_datastore_fs
       must be one of: {{ pbs_supported_fs | join(', ') }}.
 
+- name: Configure the Proxmox Backup Server no-subscription repository
+  when:
+    - pbs_configured
+    - no_subscription_repo_enabled
+  ansible.builtin.apt_repository:
+    repo: >-
+      deb {{ package_repo_scheme }}://{{ package_repo_profiles[ansible_facts.distribution_release | lower].download }}/debian/pbs
+      {{ ansible_facts.distribution_release | lower }} pbs-no-subscription
+    filename: pbs-no-subscription
+    state: present
+
 - name: Install proxmox-backup-server
+  when: pbs_configured
   ansible.builtin.apt:
     name: proxmox-backup-server
     state: present
     update_cache: true
-    cache_valid_time: 3600
+    cache_valid_time: 0
 
 - name: Configure PBS datastore and services
   when: pbs_configured
@@ -199,9 +211,9 @@
         state: mounted
 
     - name: Check if datastore is already registered
-      ansible.builtin.shell: >-
-        grep -q '^\s*\[{{ pbs_datastore_name }}\]'
-        /etc/proxmox-backup/datastore.cfg 2>/dev/null
+      ansible.builtin.command: >-
+        grep -qE '^datastore:[[:space:]]+{{ pbs_datastore_name }}$'
+        /etc/proxmox-backup/datastore.cfg
       changed_when: false
       failed_when: false
       register: pbs_datastore_registered
@@ -216,12 +228,7 @@
         name: "{{ item }}"
         state: started
         enabled: true
-      loop:
-        - proxmox-backup
-        - proxmox-backup-proxy
-        - proxmox-backup-verify
-        - proxmox-backup-gc
-        - proxmox-backup-daily-update
+      loop: "{{ pbs_services }}"
 
     - name: List PBS users
       ansible.builtin.command: proxmox-backup-manager user list --output-format json
@@ -241,7 +248,7 @@
     - name: Grant datastore ACL to the backup user
       ansible.builtin.command: >-
         proxmox-backup-manager acl update /datastore/{{ pbs_datastore_name }}
-        --auth-id {{ pbs_user }} --role {{ pbs_role }} --enable
+        {{ pbs_role }} --auth-id {{ pbs_user }}
       changed_when: false
 
     - name: List registered datastores
@@ -255,7 +262,7 @@
 
 - name: Read the local PBS certificate fingerprint
   ansible.builtin.command: >-
-    openssl x509 -in /etc/proxmox-backup/proxy-ssl.pem
+    openssl x509 -in /etc/proxmox-backup/proxy.pem
     -noout -fingerprint -sha256
   changed_when: false
   register: pbs_local_fingerprint_raw

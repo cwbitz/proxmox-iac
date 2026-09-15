@@ -46,9 +46,10 @@
 - name: Perform online upgrade
   when: run_upgrade
   block:
-    - name: Capture running kernel before upgrade
-      ansible.builtin.set_fact:
-        running_kernel: "{{ ansible_facts.kernel }}"
+    - name: Capture running kernel before upgrade (live; cached facts go stale across reboots)
+      ansible.builtin.command: uname -r
+      changed_when: false
+      register: kernel_before
 
     - name: Run apt dist-upgrade
       ansible.builtin.apt:
@@ -79,11 +80,16 @@
       when:
         - reboot_on_kernel_upgrade
         - newest_kernel.stdout | length > 0
-        - newest_kernel.stdout != running_kernel
+        - newest_kernel.stdout != kernel_before.stdout
+
+    - name: Capture running kernel after the upgrade (live)
+      ansible.builtin.command: uname -r
+      changed_when: false
+      register: kernel_after
 
     - name: List installed Proxmox kernel packages
       ansible.builtin.command: >-
-        dpkg-query -W -f='${Package}\n' 'pve-kernel-*' 'proxmox-kernel-*'
+        dpkg-query -W -f='${Package}\n' 'pve-kernel-*-pve*' 'proxmox-kernel-*-pve*'
       changed_when: false
       failed_when: false
       register: kernel_packages
@@ -93,7 +99,7 @@
       ansible.builtin.set_fact:
         stale_kernels: >-
           {{ kernel_packages.stdout_lines
-             | reject('search', running_kernel)
+             | reject('search', kernel_after.stdout)
              | reject('search', newest_kernel.stdout)
              | list }}
       when: remove_old_kernels
@@ -108,7 +114,7 @@
         - stale_kernels is defined
         - stale_kernels | length > 0
         - newest_kernel.stdout | length > 0
-        - newest_kernel.stdout == ansible_facts.kernel
+        - newest_kernel.stdout == kernel_after.stdout
 
     - name: Show PVE version summary
       ansible.builtin.command: pveversion -v

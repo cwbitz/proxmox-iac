@@ -53,7 +53,7 @@
     - name: Rewrite the one-line security sources.list (separate security host)
       ansible.builtin.replace:
         path: /etc/apt/sources.list
-        regexp: '^(deb(?:-src)?\s+)https?://(?:deb\.debian\.org/debian-security|security\.debian\.org/debian-security)(?=\s|$)'
+        regexp: '^(deb(?:-src)?\s+)https?://(?:deb\.debian\.org/debian-security|security\.debian\.org/debian-security)(?=/?\s|$)'
         replace: '\1{{ mirror_debian_security }}'
         backup: true
       register: mirror_oneline_sec
@@ -74,7 +74,7 @@
     - name: Rewrite the deb822 security URIs (separate security host)
       ansible.builtin.replace:
         path: /etc/apt/sources.list.d/debian.sources
-        regexp: '^(URIs:)\s*https?://(?:deb\.debian\.org/debian-security|security\.debian\.org/debian-security)(?=\s*$)'
+        regexp: '^(URIs:)\s*https?://(?:deb\.debian\.org/debian-security|security\.debian\.org/debian-security)(?=/?\s*$)'
         replace: '\1 {{ mirror_debian_security }}'
         backup: true
       register: mirror_deb822_sec
