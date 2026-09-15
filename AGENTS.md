@@ -167,8 +167,10 @@ whenever a new converged convention is decided.
   Password auth is non-interactive via `sshpass`; `deploy-all` is idempotent and
   re-runnable. `hosts.yml` is local-only (gitignored, like `host_vars/`); the
   committed template is `inventory/hosts.yml.example`.
-  `sshpass` is a control-node prerequisite (`make check-deps` / `ans-deps`,
-  auto-installed). The ssh-agent is provided by **Keychain 3** — the ONLY agent
+  `sshpass` and `passlib` are control-node prerequisites (`make check-deps` /
+  `ans-deps`, rootless auto-installed: sshpass into `~/.local/bin`, passlib
+  into the user site-packages; passlib is required by ansible-core 2.19's
+  `password_hash`). The ssh-agent is provided by **Keychain 3** — the ONLY agent
   solution (auto-installed to `~/.local/bin/keychain`; version + SHA256 pinned
   in `keychain.pin`, tracked by Renovate). `tf-apply`/`tf-destroy` start/reuse
   the Keychain agent themselves and auto-run `make ssh-agent-load` (loads the
@@ -241,7 +243,10 @@ whenever a new converged convention is decided.
   host); cluster mode emits a single `cluster_endpoint` (`api_endpoint_scheme` /
   `api_endpoint_port` pick the scheme/port). A domain is NOT required — TLS
   verification can be skipped (`tls_insecure`) for the self-signed PVE cert. The
-  SSH precheck host comes from `nodes.<node>.host` (`ansible_host`). Prefix note:
+  SSH precheck host comes from `nodes.<node>.host` (`ansible_host`), and the
+  generated provider alias also emits `ssh { node { name, address } }` so the
+  bpg provider can SSH to the node for snippet uploads (without it the provider
+  cannot determine the node IP). Prefix note:
   the Terraform connection settings are `tls_insecure` / `api_token` /
   `ssh_user`; we avoid a generic `proxmox_*` prefix because the Proxmox product
   line also includes PBS/PMG; `*_storage_id` = the PVE storage holding VM disks,
@@ -282,9 +287,13 @@ whenever a new converged convention is decided.
   `check-nix-deps` gates `ans-nixos-templates`.
 - **PVE RBAC (Ansible-owned)**: the pve role's `rbac` slice owns ALL PVE-side
   RBAC on day-0: (a) the **`terraform@pve` bootstrap API token**, granted a
-  least-privilege **custom role** (`TerraformProvisioner`: all VM.* + Datastore.*
-  + `Sys.Audit`; the provider manages no RBAC, so no `Permissions.Modify` is
-  needed), whose secret is persisted to the gitignored
+  least-privilege **custom role** (`TerraformProvisioner`): all VM.* + Datastore.*
+  + `Sys.Audit`, plus the PVE 9 privileges the bpg provider needs to create
+  VMs: `SDN.Audit`/`SDN.Use` (attach a bridge), `Sys.Modify` (set VM `tags`,
+  the provider always adds `vm_base`), and `Mapping.Audit`/`Mapping.Use`
+  (PCI passthrough resource mappings). `VM.Monitor` was dropped (removed in
+  PVE 9). The provider manages no RBAC, so no `Permissions.Modify` is needed),
+  whose secret is persisted to the gitignored
   `terraform/ansible.auto.tfvars`; and (b) the operator
   **`<host_admin_user>@pam`** PVE identity -> Administrator (ACL at `/`). The OS
   users are created by the `users` slice; the `ansible` OS user deliberately
@@ -380,16 +389,23 @@ whenever a new converged convention is decided.
   both the PVE host's **Debian archive** sources (deb.debian.org /
   security.debian.org, one-line and deb822, TUNA by default via
   `package_mirror_provider: tuna` in `group_vars/pve/vars.yml`, selectable `ustc` or a
-  custom `package_mirror_base_url` ROOT) and every cloud-init VM template image during
-  Part B. Proxmox repositories (enterprise / no-subscription) are NEVER
-  redirected. Enabled when `package_mirror_provider` is a known preset OR
+  custom `package_mirror_base_url` ROOT) and the **apt-based** cloud-init VM
+  template images during Part B (Debian/Ubuntu/Kali; Debian 13's
+  `mirror+file:///etc/apt/mirrors/*.list` is rewritten too). Non-apt families
+  (RHEL/SUSE/Arch/FreeBSD) keep their official repositories: per-provider
+  mirror paths for those families are not reliably mapped. Proxmox repositories
+  (enterprise / no-subscription) are NEVER redirected. Enabled when
+  `package_mirror_provider` is a known preset OR
   `package_mirror_base_url` is set; both empty => official repositories are kept as-is
   (`package_mirror_base_url` takes precedence over `package_mirror_provider`).
-- **PVE apt sources**: repository configuration (enterprise removal +
-  no-subscription enable) is owned by the **`pve` role's base slice**,
-  which also provides `proxmox-backup-server` from the `pve-no-subscription`
-  repo — so the `pve` role's pbs slice installs PBS without adding a separate
-  PBS repository or key.
+- **PVE apt sources**: repository configuration (enterprise removal + all
+  Proxmox enterprise sources incl. ceph, then no-subscription enable) is owned
+  by the **`pve` role's base slice**. The no-subscription repo is served over
+  **http** (the `download.proxmox.com` CDN certificate does not cover that
+  hostname; packages are GPG-signed). `proxmox-backup-server` is NOT in
+  `pve-no-subscription` on PVE 9 — the pbs slice adds the dedicated
+  `pbs-no-subscription` repo (`download.proxmox.com/debian/pbs`) before
+  installing PBS.
 - **PBS (backup)**: Proxmox Backup Server runs **locally on the PVE host**
   (pve role pbs slice). PBS runs **only** when a datastore is configured.
   Default datastore path is `/mnt/pbs_datastore`; `pbs_datastore_fs` (default
@@ -444,12 +460,18 @@ whenever a new converged convention is decided.
   base images are downloaded ONCE per `(os, os_version, flavor)` into
   `vm_template_cache_dir` (dedup), then each template runs its own
   `virt-customize` pass (timezone / NTP / mirror / qemu-guest-agent /
-  packages / cleanup / `--truncate /etc/machine-id`; Debian-family also
+  packages / cleanup / machine-id reset; Debian-family also
   disables os-prober + runs `update-grub` + disables `deb-src` + freezes
   cloud-init mirrorlists). `flavor` defaults to `generic` for distros that
   ship multiple flavors (family-friendly: includes USB kernel modules).
   Checksums are verified when published. Images are `virt-sparsify --compress`
-  ed before `qm template`. **No sshd hardening / users / password here** —
+  ed before `qm template` (with `TMPDIR` on the image cache — the default
+  tmpfs can be too small). Distro-specific extras: openSUSE's Minimal image
+  root filesystem is expanded with `virt-resize` before customization, and the
+  Kali tarball's `disk.raw` is converted to qcow2. **FreeBSD is currently NOT
+  buildable**: its UFS root cannot be mounted by libguestfs, so a `freebsd`
+  `vm_templates[]` entry fails — keep it out of the template/VM sets until a
+  UFS-capable path exists. **No sshd hardening / users / password here** —
   those belong to the Terraform cloud-init user-data at VM creation.
 
 ## Roadmap / Future Work (decided, not yet implemented)
