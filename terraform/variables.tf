@@ -151,6 +151,10 @@ variable "vms" {
     tags            = optional(list(string), [])
     on_boot         = optional(bool, false)
     startup_order   = optional(number, 0)
+    # Whether the VM runs the QEMU guest agent. true => the provider waits for
+    # the agent (IP reporting / graceful shutdown). Set false for guests without
+    # an agent (e.g. FreeBSD) so plans/applies don't block on the agent timeout.
+    agent_enabled = optional(bool, true)
     # Firmware: "seabios" (legacy BIOS, default) or "ovmf" (UEFI). "ovmf"
     # auto-creates the required EFI disk. GPU passthrough does NOT require
     # OVMF — enable it only for UEFI-only guests (e.g. Windows 11).

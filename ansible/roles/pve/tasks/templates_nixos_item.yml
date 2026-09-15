@@ -16,14 +16,6 @@
         dest: "{{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2"
         mode: "0644"
 
-    - name: Import the customized disk
-      ansible.builtin.command: >-
-        qm importdisk {{ tpl.vm_id }}
-        {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
-        {{ vm_template_defaults.storage }}
-        --format qcow2
-      changed_when: true
-
     - name: Create the template VM (no media, no disk)
       ansible.builtin.command: >-
         qm create {{ tpl.vm_id }}
@@ -33,10 +25,18 @@
         --net0 virtio,bridge={{ vm_template_defaults.bridge }}
         --scsihw virtio-scsi-single
         --serial0 socket
-        --vga serial0
+        --vga std
         --agent enabled=1
         --ostype l26
         --machine q35
+      changed_when: true
+
+    - name: Import the customized disk
+      ansible.builtin.command: >-
+        qm importdisk {{ tpl.vm_id }}
+        {{ vm_template_cache_dir }}/{{ tpl.name }}.qcow2
+        {{ vm_template_defaults.storage }}
+        --format qcow2
       changed_when: true
 
     - name: Attach the imported disk and cloud-init drive

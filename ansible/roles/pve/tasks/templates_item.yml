@@ -262,7 +262,7 @@
         --net0 virtio,bridge={{ vm_template_defaults.bridge }}
         --scsihw virtio-scsi-single
         --serial0 socket
-        --vga serial0
+        --vga std
         --agent enabled=1
         --ostype {{ template_preset.ostype | default('l26') }}
         --machine q35

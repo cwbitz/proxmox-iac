@@ -68,16 +68,14 @@
         - name: Run the official multi-user Nix installer
           ansible.builtin.shell: >-
             set -o pipefail;
-            curl -fsSL https://nixos.org/nix/install | sh -s -- --daemon --no-confirm
+            curl -fsSL https://nixos.org/nix/install | sh -s -- --daemon --yes
           args:
             executable: /bin/bash
             creates: "{{ nix_default_bin }}/nix"
 
-    - name: Check for nixos-generators on the build machine
+    - name: Check for nixos-generate on the build machine
       ansible.builtin.shell: >-
-        command -v nixos-generators
-        || test -x {{ nix_profile_bin }}/nixos-generators
-        || test -x {{ nix_default_bin }}/nixos-generators
+        PATH="{{ nix_profile_bin }}:{{ nix_default_bin }}:$PATH"; command -v nixos-generate >/dev/null 2>&1
       # noqa: command-instead-of-shell (command -v is a shell builtin)
       changed_when: false
       failed_when: false
@@ -96,10 +94,7 @@
 
     - name: Re-check the Nix tooling after any install
       ansible.builtin.shell: >-
-        (command -v nix || test -x {{ nix_default_bin }}/nix)
-        && (command -v nixos-generators
-            || test -x {{ nix_profile_bin }}/nixos-generators
-            || test -x {{ nix_default_bin }}/nixos-generators)
+        PATH="{{ nix_profile_bin }}:{{ nix_default_bin }}:$PATH"; command -v nix >/dev/null 2>&1 && command -v nixos-generate >/dev/null 2>&1
       # noqa: command-instead-of-shell (command -v is a shell builtin)
       changed_when: false
       failed_when: false
@@ -119,11 +114,13 @@
 
     - name: Configure the Nix binary-cache substituter on the build machine
       ansible.builtin.blockinfile:
-        path: "{{ lookup('env', 'HOME') }}/.config/nix/nix.conf"
+        path: /etc/nix/nix.conf
         create: true
         mode: "0644"
         block: |
           substituters = {{ package_mirror_root }}/nix-channels/store https://cache.nixos.org/
+          trusted-substituters = {{ package_mirror_root }}/nix-channels/store https://cache.nixos.org/
+      become: true
       when: package_mirror_active
 
     - name: Assert at least one NixOS template is configured
@@ -152,16 +149,46 @@
         state: directory
         mode: "0755"
 
-    - name: Build each NixOS cloud-init image with nixos-generators
+    - name: Build each NixOS cloud-init image with nixos-generate
       ansible.builtin.command: >-
-        nixos-generators -f {{ item.format | default('openstack') }}
-        -c {{ item.flake_ref }}
-        -o {{ nixos_build_dir }}/{{ item.name }}.qcow2
+        nixos-generate -f {{ item.format | default('openstack') }}
+        --flake {{ item.flake_ref | regex_replace('#nixosConfigurations[.]', '#') }}
+        -o {{ nixos_build_dir }}/{{ item.name }}
       environment:
         PATH: "{{ nix_profile_bin }}:{{ nix_default_bin }}:{{ lookup('env', 'PATH') }}"
         NIX_CONFIG: "experimental-features = nix-command flakes"
       loop: "{{ nixos_templates }}"
       changed_when: true
+
+    # nixos-generate's -o out-link is a DIRECTORY holding the image (e.g.
+    # nixos-image-openstack-*.qcow2). Normalize it to <name>.qcow2 so the import
+    # playbook has a stable file path.
+    - name: Locate the built NixOS image inside the out-link
+      ansible.builtin.find:
+        paths: "{{ nixos_build_dir }}/{{ item.name }}"
+        patterns: "*.qcow2"
+      register: nixos_built
+      loop: "{{ nixos_templates }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Remove any stale normalized image (old out-link symlink)
+      ansible.builtin.file:
+        path: "{{ nixos_build_dir }}/{{ item.item.name }}.qcow2"
+        state: absent
+      loop: "{{ nixos_built.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
+    - name: Normalize the built NixOS image to <name>.qcow2
+      ansible.builtin.copy:
+        src: "{{ item.files[0].path }}"
+        dest: "{{ nixos_build_dir }}/{{ item.item.name }}.qcow2"
+        remote_src: true
+        mode: "0644"
+      loop: "{{ nixos_built.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
 
 - name: "NixOS templates: import on the PVE host"
   hosts: pve

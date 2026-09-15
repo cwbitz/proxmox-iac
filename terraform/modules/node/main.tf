@@ -284,7 +284,7 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   agent {
-    enabled = true
+    enabled = each.value.agent_enabled
   }
 
   startup {

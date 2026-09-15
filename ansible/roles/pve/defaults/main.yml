@@ -133,13 +133,17 @@ host_terraform_uid: 1002
 # Sys.Audit (least privilege). Built-in PVEVMAdmin lacks Datastore.AllocateTemplate
 # (snippets) and Sys.Audit. PVE 9 also requires SDN.Use to attach a VM to a
 # bridge and Sys.Modify to set VM tags (the provider tags every VM `vm_base`).
+# VM.GuestAgent.Audit / VM.GuestAgent.Unrestricted are required once the guest
+# agent is installed in the image: the provider reads the VM network interfaces
+# via the agent (for the `ip`/summary) and fails with HTTP 403 without them.
 terraform_api_token: terraform
 terraform_api_user: terraform@pve
 terraform_api_role: TerraformProvisioner
 terraform_api_privs: >-
   VM.Allocate VM.Audit VM.Backup VM.Clone VM.Config.CDROM VM.Config.CPU
   VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType VM.Config.Memory
-  VM.Config.Network VM.Config.Options VM.Console VM.Migrate
+  VM.Config.Network VM.Config.Options VM.Console
+  VM.GuestAgent.Audit VM.GuestAgent.Unrestricted VM.Migrate
   VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback
   Datastore.Allocate Datastore.AllocateSpace Datastore.AllocateTemplate
   Datastore.Audit

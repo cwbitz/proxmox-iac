@@ -26,8 +26,30 @@
     nixosConfigurations.template = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
-        ({ pkgs, ... }: {
+        ({ pkgs, lib, ... }: {
           system.stateVersion = "26.05";
+
+          boot.kernelParams = lib.mkForce [
+            "console=tty0"
+            "console=ttyS0,115200n8"
+            "panic=1"
+            "boot.panic_on_fail"
+            "nomodeset"
+          ];
+          systemd.services."serial-getty@ttyS0".enable = true;
+          systemd.services."serial-getty@ttyS0".serviceConfig.Restart = "always";
+          systemd.services."getty@tty1".enable = lib.mkForce true;
+          systemd.services."getty@tty1".serviceConfig.Restart = "always";
+
+          services.cloud-init.enable = true;
+          services.qemuGuest.enable = true;
+          systemd.services.openstack-init.enable = false;
+
+          boot.loader.grub.extraConfig = ''
+            serial --unit=0 --speed=115200 --word=8 --parity=no --stop=1
+            terminal_output console serial
+            terminal_input console serial
+          '';
         })
       ];
     };

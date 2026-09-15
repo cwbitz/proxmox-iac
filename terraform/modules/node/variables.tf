@@ -48,6 +48,7 @@ variable "vms" {
     tags            = optional(list(string), [])
     on_boot         = optional(bool, false)
     startup_order   = optional(number, 0)
+    agent_enabled   = optional(bool, true)
     bios            = optional(string, "seabios")
     hostpci = optional(list(object({
       device  = string
