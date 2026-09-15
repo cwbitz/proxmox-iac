@@ -192,7 +192,7 @@ resource "terraform_data" "template_precheck" {
         echo "ERROR: snippet_storage_id '${var.snippet_storage_id}' is not a PVE storage with 'Snippets' content on node ${var.node_hostname} ($${host})" >&2
         ok=0
       fi
-      [ "$$ok" -eq 1 ] || exit 1
+      [ "$${ok}" -eq 1 ] || exit 1
       echo "precheck OK for node ${var.node_hostname}"
     EOT
   }

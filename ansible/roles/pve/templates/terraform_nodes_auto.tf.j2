@@ -16,6 +16,10 @@ provider "proxmox" {
   ssh {
     agent    = true
     username = var.ssh_user
+    node {
+      name    = "{{ node }}"
+      address = "{{ prof.host }}"
+    }
   }
 }
 
