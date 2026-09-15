@@ -11,6 +11,7 @@ locals {
       admin_user      = vm.admin_user != null ? vm.admin_user : var.admin_user
       admin_pass      = vm.admin_pass != null ? vm.admin_pass : var.admin_pass
       admin_groups    = vm.admin_groups != null ? vm.admin_groups : var.vm_defaults.admin_groups
+      shell           = vm.shell != null ? vm.shell : var.vm_defaults.shell
       ssh_pubkey_file = vm.ssh_pubkey_file != null ? vm.ssh_pubkey_file : (var.vm_defaults.ssh_pubkey_file != null ? var.vm_defaults.ssh_pubkey_file : "")
     }
   }
@@ -117,7 +118,7 @@ locals {
           {
             name        = admin.admin_user
             groups      = admin.admin_groups
-            shell       = "/bin/bash"
+            shell       = admin.shell
             sudo        = "ALL=(ALL) ALL"
             lock_passwd = false
           },

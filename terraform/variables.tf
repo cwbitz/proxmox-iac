@@ -109,6 +109,7 @@ variable "vm_defaults" {
   description = "[OPTIONAL] Fleet-wide defaults merged into each VM when the per-VM field is unset."
   type = object({
     admin_groups           = optional(list(string), ["sudo"])
+    shell                  = optional(string, "/bin/bash")
     ssh_pubkey_file        = optional(string)
     root_ssh_pubkey_file   = optional(string)
     permit_root_login      = optional(string, "prohibit-password")
@@ -172,6 +173,7 @@ variable "vms" {
     admin_user             = optional(string)
     admin_pass             = optional(string)
     admin_groups           = optional(list(string))
+    shell                  = optional(string)
     ssh_pubkey_file        = optional(string)
     root_pass              = optional(string)
     root_ssh_pubkey_file   = optional(string)

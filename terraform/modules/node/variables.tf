@@ -61,6 +61,7 @@ variable "vms" {
     admin_user             = optional(string)
     admin_pass             = optional(string)
     admin_groups           = optional(list(string))
+    shell                  = optional(string)
     ssh_pubkey_file        = optional(string)
     root_pass              = optional(string)
     root_ssh_pubkey_file   = optional(string)
@@ -120,6 +121,7 @@ variable "root_pass" {
 variable "vm_defaults" {
   type = object({
     admin_groups           = optional(list(string), ["sudo"])
+    shell                  = optional(string, "/bin/bash")
     ssh_pubkey_file        = optional(string)
     root_ssh_pubkey_file   = optional(string)
     permit_root_login      = optional(string, "prohibit-password")
