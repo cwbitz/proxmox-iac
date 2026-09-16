@@ -39,6 +39,26 @@
 #   dns                    = { domain = "lan", servers = ["192.0.2.1"] }
 #   console                = { xtermjs = true, spice = false }
 # }
+#
+# --- Overriding an image (e.g. serve a Windows golden image from a URL) ------
+# The catalog lives in terraform/images.tf. Override an entry here to change
+# where the disk comes from. Two Windows patterns:
+#
+#   local file (default): place windows-11-golden.img in <image_storage_id>:iso/
+#                         (nothing to override in vm_images).
+#   URL + on-host convert: publish the VHDX/VMDK and let the node module convert:
+#
+# vm_images = {
+#   "windows-11" = {
+#     os           = "windows"
+#     method       = "iso"
+#     prepare      = "vhdx-qcow2"   # or "vmdk-qcow2"
+#     url          = "https://artifacts.example.lan/windows-11-golden.vhdx"
+#     archive_name = "windows-11-golden.vhdx.img"
+#     file_name    = "windows-11-golden.img"
+#     ostype       = "win11"
+#   }
+# }
 
 vms = {
   # ==========================================================================
@@ -235,6 +255,10 @@ vms = {
   # Windows 11 (family: windows | method: iso + prepare none | min disk 64 GB)
   # Requires a hand-built cloudbase-init golden image (see
   # docs/design-windows-golden-image.md and packer/): UEFI + TPM 2.0.
+  #
+  # LOCAL image: place windows-11-golden.img in <image_storage_id>:iso/
+  # (e.g. /var/lib/vz/template/iso/). The image_precheck step FAILS at apply
+  # with an actionable error if the file is missing.
   # ==========================================================================
   # windows-01 = {
   #   vm_id        = 1012
@@ -247,5 +271,54 @@ vms = {
   #   tpm          = true     # TPM 2.0 (required by Windows 11)
   #   tags         = ["windows"]
   #   on_boot      = false
+  # }
+
+  # Windows 11 from a URL: override vm_images (see the top of this file) so the
+  # node module downloads the VHDX/VMDK and converts it on the PVE host:
+  # windows-02 = {
+  #   vm_id        = 1013
+  #   node_name    = "pve-node-1"
+  #   image        = "windows-11"   # uses the overridden catalog entry
+  #   cores        = 4
+  #   memory_mb    = 8192
+  #   disk_size_gb = 64
+  #   bios         = "ovmf"
+  #   tpm          = true
+  #   tags         = ["windows"]
+  #   on_boot      = false
+  # }
+
+  # ==========================================================================
+  # Non-cloud-init images (family: none | method: iso + prepare none)
+  # os="none" imports the image verbatim: NO cloud-init drive, NO user-data.
+  # Configure the guest (network, storage, services) inside the guest itself.
+  # The image file must exist in <image_storage_id>:iso/ (precheck enforces it).
+  # ==========================================================================
+  # truenas-01 = {                     # TrueNAS SCALE (owns ZFS + HBA passthrough)
+  #   vm_id        = 1201
+  #   node_name    = "pve-node-1"
+  #   image        = "truenas-scale"
+  #   cores        = 4
+  #   memory_mb    = 16384
+  #   disk_size_gb = 32
+  #   bios         = "ovmf"            # TrueNAS SCALE expects UEFI
+  #   agent_enabled = false
+  #   tags         = ["truenas", "storage"]
+  #   hostpci = [
+  #     { device = "hostpci0", mapping = "hba", pcie = true },
+  #   ]
+  # }
+
+  # openwrt-01 = {                     # OpenWrt x86-64 combined EFI image
+  #   vm_id         = 1202
+  #   node_name     = "pve-node-1"
+  #   image         = "openwrt"
+  #   cores         = 2
+  #   memory_mb     = 1024
+  #   disk_size_gb  = 1
+  #   bios          = "ovmf"
+  #   agent_enabled = false
+  #   tags          = ["openwrt", "network"]
+  #   on_boot       = false
   # }
 }

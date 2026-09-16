@@ -343,6 +343,8 @@ Notes:
 | `freebsd-15.1-basic-cloudinit-ufs` | freebsd | iso / `xz` | yes |
 | `nixos-generic` | nixos | iso / none (built by `make ans-nixos-templates`) | needs builder |
 | `windows-11` | windows | iso / none (hand-built golden image, see design doc) | needs image |
+| `truenas-scale` | none | iso / none (prebuilt; NO cloud-init) | place image |
+| `openwrt` | none | iso / none (prebuilt; NO cloud-init) | place image |
 
 Notes:
 
@@ -365,6 +367,15 @@ Notes:
   `docs/design-windows-golden-image.md`. **macOS is NOT supported** (no
   cloud-init/cloudbase-init; OpenCore hackintosh boot is not a cloud-image
   workflow).
+- **Non-cloud-init images (`os = "none"`)**: TrueNAS, OpenWrt, … are imported
+  **verbatim** — no cloud-init drive and no user-data are injected; configure the
+  guest internally. They use `method = "iso"` + `prepare = "none"`.
+- **Prebuilt images must exist**: for `prepare = "none"` Terraform downloads
+  nothing. `terraform_data.image_precheck` SSHes to the node and fails with an
+  actionable error if `<image_storage_id>:iso/<file_name>` is missing (instead
+  of a cryptic `qm importdisk` failure). Either place the file on the image
+  storage or switch the catalog entry to a URL plus
+  `prepare = "vhdx-qcow2"` / `"vmdk-qcow2"` / `"xz"` / `"tar-qcow2"`.
 
 ### NixOS images (opt-in, separate path)
 

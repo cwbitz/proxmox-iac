@@ -140,9 +140,17 @@ Notes:
 - **Image catalog** (`terraform/images.tf`): `windows-11`
   (`os = "windows"`, `method = "iso"`, `ostype = "win11"`). `prepare = "none"`
   assumes the operator places `windows-11-golden.img` on the image storage; if
-  the golden image is published as a VHDX/VMDK at a URL, set
-  `prepare = "vhdx-qcow2"` / `"vmdk-qcow2"` and `archive_name` and let the
-  node module convert it on the host.
+  the golden image is published as a VHDX/VMDK at a URL, override the catalog
+  entry with `prepare = "vhdx-qcow2"` / `"vmdk-qcow2"` + `archive_name` + `url`
+  and the node module converts it on the host.
+- **Local-image gate**: because `prepare = "none"` downloads nothing,
+  `terraform_data.image_precheck` SSHes to the node and asserts the file exists
+  at `<image_storage_id>:iso/<file_name>`, failing with an actionable message
+  (how to place it / how to switch to a URL). Without this gate the failure would
+  only surface as a cryptic `qm importdisk` error mid-apply.
+- **No cloud-init** (`os = "none"`): TrueNAS/OpenWrt-style images are imported
+  verbatim with no cloud-init drive and no user-data; configure the guest
+  internally.
 - **Archive preparation** (`modules/node/main.tf`, `image_prepare`): new
   `prepare` values `vhdx-qcow2` and `vmdk-qcow2` run
   `qemu-img convert -f vhdx|vmdk -O qcow2` on the PVE host. This is the ONLY

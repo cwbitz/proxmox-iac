@@ -11,7 +11,10 @@
 #                      e.g. NixOS or a hand-built Windows golden image).
 #
 # The `os` value selects the cloud-init user-data family rendered by
-# modules/node (debian | rhel | suse | arch | kali | freebsd | nixos | windows).
+# modules/node (debian | rhel | suse | arch | kali | freebsd | nixos | windows),
+# or `none` for images that do NOT consume cloud-init at all (TrueNAS, OpenWrt,
+# ...): such VMs are created by importing the local image verbatim, with NO
+# cloud-init drive and NO user-data injected.
 # `windows` renders cloudbase-init user-data (configdrive2) instead of cloud-init
 # — see docs/design-windows-golden-image.md.
 #
@@ -122,6 +125,23 @@ variable "vm_images" {
       file_name = "windows-11-golden.img"
       ostype    = "win11"
     }
+    # Prebuilt images imported verbatim, with NO cloud-init (os = "none").
+    # Place the converted disk on the image storage (prepare "none"), or publish
+    # it at a URL and set prepare = "xz"/"tar-qcow2"/"vhdx-qcow2"/"vmdk-qcow2".
+    "truenas-scale" = {
+      os        = "none"
+      method    = "iso"
+      prepare   = "none"
+      file_name = "truenas-scale-golden.img"
+      ostype    = "l26"
+    }
+    "openwrt" = {
+      os        = "none"
+      method    = "iso"
+      prepare   = "none"
+      file_name = "openwrt-x86-64-generic-ext4-combined-efi.img"
+      ostype    = "l26"
+    }
   }
   validation {
     condition = alltrue([
@@ -137,9 +157,9 @@ variable "vm_images" {
   }
   validation {
     condition = alltrue([
-      for img in values(var.vm_images) : contains(["debian", "rhel", "suse", "arch", "kali", "freebsd", "nixos", "windows"], img.os)
+      for img in values(var.vm_images) : contains(["debian", "rhel", "suse", "arch", "kali", "freebsd", "nixos", "windows", "none"], img.os)
     ])
-    error_message = "vm_images.<name>.os must be one of: debian, rhel, suse, arch, kali, freebsd, nixos, windows."
+    error_message = "vm_images.<name>.os must be one of: debian, rhel, suse, arch, kali, freebsd, nixos, windows, none."
   }
   validation {
     condition = alltrue([

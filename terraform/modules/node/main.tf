@@ -70,6 +70,13 @@ locals {
       shell    = "cmd.exe"
       packages = []
     }
+    none = {
+      # No cloud-init at all (TrueNAS, OpenWrt, ...). The image is imported
+      # verbatim; no cloud-init drive and no user-data are injected.
+      groups   = []
+      shell    = ""
+      packages = []
+    }
   }
 
   vm_admin_groups = {
@@ -189,8 +196,16 @@ locals {
     for k, img in var.images : k => img
     if contains(local.used_images, k) && img.method == "iso" && img.prepare != "none"
   }
-  needs_import  = length(local.import_images) > 0
-  needs_prepare = length(local.prepare_images) > 0
+  # Prebuilt images: method=iso + prepare=none. They are NOT downloaded by
+  # Terraform, so they must already exist on the image storage; image_precheck
+  # verifies this and fails with an actionable message.
+  prebuilt_images = {
+    for k, img in var.images : k => img
+    if contains(local.used_images, k) && img.method == "iso" && img.prepare == "none"
+  }
+  needs_import   = length(local.import_images) > 0
+  needs_prepare  = length(local.prepare_images) > 0
+  needs_prebuilt = length(local.prebuilt_images) > 0
 
   vm_ostype = { for name, vm in var.vms : name => var.images[vm.image].ostype }
 
@@ -209,28 +224,30 @@ locals {
   # (timezone, mirror, packages, qemu-guest-agent, machine-id) plus the
   # users/keys/sshd-hardening that Terraform always injected.
   user_data = {
-    for name, admin in local.vm_admin : name => templatefile(
-      "${path.module}/user_data/${local.vm_os[name]}.yaml.tftpl",
-      {
-        hostname           = name
-        timezone           = var.timezone
-        ntp_servers        = var.ntp_servers
-        mirror_root        = trimsuffix(var.vm_mirror_root, "/")
-        packages           = local.vm_packages[name]
-        admin_user         = admin.admin_user
-        admin_pass         = admin.admin_pass
-        admin_pass_hash    = local.vm_admin_pass_hash[name]
-        admin_groups       = join(", ", admin.admin_groups)
-        admin_groups_json  = jsonencode(admin.admin_groups)
-        shell              = admin.shell
-        root_pass          = local.vm_root[name].root_pass
-        root_pass_hash     = local.vm_root_pass_hash[name]
-        admin_ssh_key      = local.vm_ssh_pubkey[name]
-        root_ssh_key       = local.vm_root_key[name]
-        root_login_allowed = local.vm_root_login_allowed[name]
-        permit_root_login  = local.vm_permit_root_login[name]
-        hardening          = local.vm_has_key[name] && local.vm_harden[name]
-      }
+    for name, admin in local.vm_admin : name => (
+      local.vm_os[name] == "none" ? "" : templatefile(
+        "${path.module}/user_data/${local.vm_os[name]}.yaml.tftpl",
+        {
+          hostname           = name
+          timezone           = var.timezone
+          ntp_servers        = var.ntp_servers
+          mirror_root        = trimsuffix(var.vm_mirror_root, "/")
+          packages           = local.vm_packages[name]
+          admin_user         = admin.admin_user
+          admin_pass         = admin.admin_pass
+          admin_pass_hash    = local.vm_admin_pass_hash[name]
+          admin_groups       = join(", ", admin.admin_groups)
+          admin_groups_json  = jsonencode(admin.admin_groups)
+          shell              = admin.shell
+          root_pass          = local.vm_root[name].root_pass
+          root_pass_hash     = local.vm_root_pass_hash[name]
+          admin_ssh_key      = local.vm_ssh_pubkey[name]
+          root_ssh_key       = local.vm_root_key[name]
+          root_login_allowed = local.vm_root_login_allowed[name]
+          permit_root_login  = local.vm_permit_root_login[name]
+          hardening          = local.vm_has_key[name] && local.vm_harden[name]
+        }
+      )
     )
   }
 }
@@ -260,13 +277,20 @@ data "external" "root_password" {
 }
 
 # --- On-host image preparation ------------------------------------------------
-# Precheck: the image storage must expose 'Import' (for method=import) and the
-# PVE host needs qemu-img + a directory storage path (for method=iso prepare).
+# Precheck: the image storage must expose 'Import' (for method=import), the PVE
+# host needs qemu-img + a directory storage path (for prepare != none), and any
+# prebuilt image (prepare = "none") must already exist on the image storage.
 
 resource "terraform_data" "image_precheck" {
   count = length(var.vms) > 0 ? 1 : 0
 
-  triggers_replace = [var.node_hostname, var.image_storage_id]
+  # Re-run whenever the node/storage OR the set of used images changes, so a
+  # newly referenced prebuilt image is actually checked.
+  triggers_replace = [
+    var.node_hostname,
+    var.image_storage_id,
+    join(",", sort(local.used_images)),
+  ]
 
   provisioner "local-exec" {
     interpreter = ["bash", "-c"]
@@ -284,6 +308,16 @@ resource "terraform_data" "image_precheck" {
         || { echo "ERROR: qemu-img missing on ${var.node.host} (needed to prepare images)." >&2; exit 1; }
       printf '%s' "$storage_json" | grep -q '"path"' \
         || { echo "ERROR: storage '${var.image_storage_id}' is not a directory storage (iso preparation needs a path)." >&2; exit 1; }
+      %{endif}
+      %{if local.needs_prebuilt}
+      printf '%s' "$storage_json" | grep -q '"path"' \
+        || { echo "ERROR: storage '${var.image_storage_id}' is not a directory storage (prebuilt images need a path)." >&2; exit 1; }
+      iso_root=$(printf '%s' "$storage_json" | python3 -c 'import sys,json;print(json.load(sys.stdin)["path"])')
+      %{for k, img in local.prebuilt_images}
+      ssh $ssh_opts ${var.ssh_user}@${var.node.host} "test -f \"$iso_root/template/iso/${img.file_name}\"" \
+        || { echo "ERROR: prebuilt image for '${k}' not found: <${var.image_storage_id}>:iso/${img.file_name} (expected at $iso_root/template/iso/${img.file_name} on ${var.node_hostname})." >&2; \
+             echo "       Place the image there, or switch vm_images[\"${k}\"] to a URL + prepare = \"vhdx-qcow2\" / \"vmdk-qcow2\" / \"xz\" / \"tar-qcow2\"." >&2; exit 1; }
+      %{endfor}
       %{endif}
       echo "image precheck OK on ${var.node_hostname}"
     EOT
@@ -350,7 +384,7 @@ resource "terraform_data" "image_prepare" {
 # --- Cloud-init snippets ------------------------------------------------------
 
 resource "proxmox_virtual_environment_file" "user_data" {
-  for_each = var.vms
+  for_each = { for name, vm in var.vms : name => vm if local.vm_os[name] != "none" }
 
   content_type = "snippets"
   datastore_id = var.snippet_storage_id
@@ -480,27 +514,31 @@ resource "proxmox_virtual_environment_vm" "this" {
     model   = "virtio"
   }
 
-  initialization {
-    # FreeBSD gets a v2 network-config; everyone else uses inline ip/dns.
-    dynamic "ip_config" {
-      for_each = local.vm_os[each.key] == "freebsd" ? [] : [1]
-      content {
-        ipv4 {
-          # Empty ip_cidr => DHCP (no static gateway).
-          address = each.value.ip_cidr != "" ? each.value.ip_cidr : "dhcp"
-          gateway = each.value.ip_cidr != "" ? each.value.gateway : null
+  # No cloud-init at all for os="none" (TrueNAS/OpenWrt): no drive, no user-data.
+  dynamic "initialization" {
+    for_each = local.vm_os[each.key] == "none" ? [] : [1]
+    content {
+      # FreeBSD gets a v2 network-config; everyone else uses inline ip/dns.
+      dynamic "ip_config" {
+        for_each = local.vm_os[each.key] == "freebsd" ? [] : [1]
+        content {
+          ipv4 {
+            # Empty ip_cidr => DHCP (no static gateway).
+            address = each.value.ip_cidr != "" ? each.value.ip_cidr : "dhcp"
+            gateway = each.value.ip_cidr != "" ? each.value.gateway : null
+          }
         }
       }
-    }
-    dynamic "dns" {
-      for_each = local.vm_os[each.key] == "freebsd" ? [] : [1]
-      content {
-        domain  = local.vm_dns[each.key].domain
-        servers = local.vm_dns[each.key].servers
+      dynamic "dns" {
+        for_each = local.vm_os[each.key] == "freebsd" ? [] : [1]
+        content {
+          domain  = local.vm_dns[each.key].domain
+          servers = local.vm_dns[each.key].servers
+        }
       }
+      user_data_file_id    = "${var.snippet_storage_id}:snippets/${each.key}-user-data.yaml"
+      network_data_file_id = local.vm_os[each.key] == "freebsd" ? "${var.snippet_storage_id}:snippets/${each.key}-network-config.yaml" : null
     }
-    user_data_file_id    = "${var.snippet_storage_id}:snippets/${each.key}-user-data.yaml"
-    network_data_file_id = local.vm_os[each.key] == "freebsd" ? "${var.snippet_storage_id}:snippets/${each.key}-network-config.yaml" : null
   }
 
   vga {

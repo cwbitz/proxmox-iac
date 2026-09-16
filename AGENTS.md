@@ -515,6 +515,13 @@ whenever a new converged convention is decided.
   doc `docs/design-windows-golden-image.md`. An end-to-end test still needs a
   hand-built image. macOS is out of scope (no cloud-init/cloudbase-init;
   OpenCore hackintosh boot is not a cloud-image model).
+- **Non-cloud-init images (`os = "none"`)**: TrueNAS / OpenWrt / ... are
+  imported verbatim by the same image catalog (`method = "iso"`,
+  `prepare = "none"`, no cloud-init drive and no user-data). For any
+  `prepare = "none"` image, `terraform_data.image_precheck` asserts the file
+  exists at `<image_storage_id>:iso/<file_name>` on the node and fails with an
+  actionable message (instead of a cryptic disk-import error); the alternative
+  is a URL plus `prepare = "vhdx-qcow2"`/`"vmdk-qcow2"`/`"xz"`/`"tar-qcow2"`.
 - **Container stacks on Docker host VMs — ownership split**: Terraform owns
   the **clean node** (VM lifecycle, static IP, cloud-init user-data, guest
   agent); the Docker container stack (networks, volumes, images, compose
