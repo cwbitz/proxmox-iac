@@ -5,7 +5,7 @@ output "vm_summary" {
       vm_id  = vm.vm_id
       node   = vm.node_name
       ip     = split("/", var.vms[name].ip_cidr)[0]
-      tags   = vm.tags
+      tags   = concat(["vm_base"], var.vms[name].tags)
       backup = var.vms[name].backup != null ? var.vms[name].backup.storage : null
     }
   }

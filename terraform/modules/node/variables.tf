@@ -20,16 +20,29 @@ variable "node_hostname" {
 }
 
 variable "node" {
-  description = "This node's topology: SSH host (precheck), VM-disk storage, and the templates built on it."
+  description = "This node's topology: SSH host (image preparation) and VM-disk storage."
   type = object({
     host       = string
     storage_id = string
-    templates = map(object({
-      vm_id      = number
-      storage_id = string
-      retries    = optional(number, 3)
-    }))
   })
+}
+
+variable "images" {
+  description = "The VM image catalog (root `vm_images`)."
+  type = map(object({
+    os           = string
+    method       = string
+    prepare      = optional(string, "none")
+    url          = optional(string)
+    file_name    = string
+    archive_name = optional(string)
+    ostype       = optional(string, "l26")
+  }))
+}
+
+variable "image_storage_id" {
+  description = "PVE storage for cached downloads and preprocessed/prebuilt disks (Import + Iso content)."
+  type        = string
 }
 
 variable "vms" {
@@ -62,7 +75,8 @@ variable "vms" {
       xvga    = optional(bool, false)
       rombar  = optional(bool, true)
     })), [])
-    template               = string
+    image                  = string
+    packages               = optional(list(string))
     admin_user             = optional(string)
     admin_pass             = optional(string)
     admin_groups           = optional(list(string))
@@ -94,7 +108,22 @@ variable "snippet_storage_id" {
 }
 
 variable "ssh_user" {
-  description = "SSH user for the template precheck (the dedicated 'terraform' user)."
+  description = "SSH user for on-host image preparation (the dedicated 'terraform' user)."
+  type        = string
+}
+
+variable "timezone" {
+  description = "Timezone set inside each VM at first boot."
+  type        = string
+}
+
+variable "ntp_servers" {
+  description = "NTP servers configured inside each VM (systemd-timesyncd)."
+  type        = list(string)
+}
+
+variable "vm_mirror_root" {
+  description = "Package mirror ROOT for apt/pacman guests. Empty => official repositories."
   type        = string
 }
 
@@ -125,8 +154,9 @@ variable "root_pass" {
 # Fleet-wide defaults merged into each VM when the per-VM field is unset.
 variable "vm_defaults" {
   type = object({
-    admin_groups           = optional(list(string), ["sudo"])
-    shell                  = optional(string, "/bin/bash")
+    # Unset => the per-OS family default is used (sudo/wheel, /bin/bash or /bin/sh).
+    admin_groups           = optional(list(string))
+    shell                  = optional(string)
     ssh_pubkey_file        = optional(string)
     root_ssh_pubkey_file   = optional(string)
     permit_root_login      = optional(string, "prohibit-password")

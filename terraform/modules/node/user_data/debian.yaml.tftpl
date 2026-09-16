@@ -1,0 +1,61 @@
+#cloud-config
+# Debian / Ubuntu family first-boot bootstrap (apt + systemd). Replaces the
+# previous virt-customize template bake: timezone, mirror, packages,
+# qemu-guest-agent, machine-id reset — plus users/keys/sshd hardening.
+hostname: ${hostname}
+timezone: ${timezone}
+disable_root: false
+
+users:
+  - name: ${admin_user}
+    groups: [${admin_groups}]
+    shell: ${shell}
+    sudo: "ALL=(ALL) ALL"
+    lock_passwd: false
+    plain_text_passwd: "${admin_pass}"
+%{ if admin_ssh_key != "" }
+    ssh_authorized_keys:
+      - ${admin_ssh_key}
+%{ endif }
+  - name: root
+    lock_passwd: false
+    plain_text_passwd: "${root_pass}"
+%{ if root_login_allowed && root_ssh_key != "" }
+    ssh_authorized_keys:
+      - ${root_ssh_key}
+%{ endif }
+
+%{ if hardening }
+write_files:
+  - path: /etc/ssh/sshd_config.d/99-security-hardening.conf
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin ${permit_root_login}
+%{ endif }
+
+bootcmd:
+  # init stage: before the growpart module (root fs must grow into the disk PVE
+  # resized at import time).
+  - [cloud-init-per, once, ensure-growpart, sh, -c, 'command -v growpart >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq cloud-guest-utils) >/dev/null 2>&1 || true']
+
+runcmd:
+%{ if mirror_root != "" }
+  # Debian 13 (and Kali) use a mirror+file:// indirection
+  # (/etc/apt/mirrors/*.list) in addition to the classic sources files.
+  - sed -i 's|https\?://deb\.debian\.org|${mirror_root}|g; s|https\?://security\.debian\.org|${mirror_root}|g; s|https\?://\([a-z0-9.-]*\.\)*archive\.ubuntu\.com|${mirror_root}|g; s|https\?://security\.ubuntu\.com|${mirror_root}|g; s|https\?://ports\.ubuntu\.com|${mirror_root}|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources /etc/apt/mirrors/*.list 2>/dev/null || true
+  # Drop deb-src so `apt-get update` does not fail on mirrors without sources.
+  - "sed -i 's|Types: deb deb-src|Types: deb|g' /etc/apt/sources.list.d/*.sources 2>/dev/null || true"
+%{ endif }
+  - apt-get update
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y ${join(" ", packages)}
+  - systemctl enable --now qemu-guest-agent
+  - hostnamectl set-hostname ${hostname}
+  - truncate -s 0 /etc/machine-id
+%{ if length(ntp_servers) > 0 }
+  - sed -i 's|^#\?NTP=.*|NTP=${join(" ", ntp_servers)}|' /etc/systemd/timesyncd.conf
+  - systemctl enable --now systemd-timesyncd
+%{ endif }
+%{ if hardening }
+  - systemctl restart sshd || systemctl restart ssh
+%{ endif }
+  - rm -f /var/log/*.log

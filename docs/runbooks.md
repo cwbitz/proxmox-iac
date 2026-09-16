@@ -96,9 +96,9 @@ users are provisioned with the right keys.
 
 1. Pick a free IP / VMID and record it in your own IPAM
 2. Add an entry to the `vms` map in `terraform/terraform.tfvars`
-   (with `template` = a key of `templates`, plus optional per-VM `admin_*`
-   overrides and a `backup` block)
-3. `make tf-apply` (runs the template precheck, then creates the VM)
+   (with `image` = a key of the `vm_images` catalog in `terraform/images.tf`,
+   plus optional per-VM `admin_*` overrides and a `backup` block)
+3. `make tf-apply` (runs the image precheck + on-host preparation, then creates the VM)
 
 ## VM Console (noVNC / xterm.js / SPICE)
 
@@ -120,15 +120,7 @@ compatible with each other:
   anything when the guest runs `spice-vdagent` with a graphical clipboard, so for
   text VMs use xterm.js (native browser copy/paste) instead.
 
-Two booleans, configurable per template (Ansible) and per VM (Terraform):
-
-```yaml
-# ansible/inventory/group_vars/pve/vars.yml
-# (per-template override: vm_templates[].console = { spice: true, ... })
-vm_console_defaults:
-  xtermjs: true    # serial0 -> xterm.js (independent of the display)
-  spice: false     # true => vga qxl + SPICE audio; false => vga std (noVNC)
-```
+Two booleans, configurable per VM (Terraform) with a fleet default:
 
 ```hcl
 # terraform/terraform.tfvars
@@ -139,10 +131,10 @@ vms = {
 ```
 
 Notes:
-- `spice: true` is the only way to get the QXL/SPICE display; build the template
-  with `console.spice = true` so the guest image gets `spice-vdagent` (clipboard /
-  dynamic resolution).
-- The NixOS template keeps `console=ttyS0` plus `getty@tty1`/`serial-getty@ttyS0`
+- `spice: true` is the only way to get the QXL/SPICE display. With the
+  image-import model the guest does not get `spice-vdagent` baked in; install it
+  in the VM if you need clipboard / dynamic resolution.
+- The NixOS image keeps `console=ttyS0` plus `getty@tty1`/`serial-getty@ttyS0`
   (both `Restart=always`), so xterm.js and noVNC both work.
 - The serial port is **single-client**: close other serial sessions (including a
   leftover `qm terminal`, exit with Ctrl+O) before opening xterm.js.
@@ -160,7 +152,6 @@ The single PVE playbook selects slices with tags (`--tags ...`):
 
 ```bash
 make ans-pve                 # full PVE host (all slices)
-make ans-templates           # only cloud-init VM template creation
 ansible-playbook -i ansible/inventory/hosts.yml \
   ansible/playbooks/pve.yml --tags nut   # just the NUT slice
 ansible-playbook -i ansible/inventory/hosts.yml \
@@ -176,7 +167,7 @@ decoupled: `host-bootstrap` (Ansible, the PVE host) runs before `vm-fleet`
 **Path A — PVE host bootstrap** (bare metal, BEFORE creating VMs)
 ```bash
 make host-bootstrap    # ans-pve: base/users, guarded upgrade, NUT, PBS-local
-                 # + PBS storage registration + cloud-init VM templates
+                 # + PBS storage registration
 ```
 - Connection user is selected PER HOST by a localhost probe, trying root first
   (`vault_host_root_pass`, then the root key via the Keychain ssh-agent) and
@@ -199,8 +190,8 @@ make vm-fleet    # tf-apply: create VMs + per-VM backup jobs
 
 **Path C — operational**
 ```bash
-make ans-upgrade   # PVE online dist-upgrade (guarded; forced variant warns)
-make ans-templates # rebuild cloud-init VM templates
+make ans-upgrade          # PVE online dist-upgrade (guarded; forced variant warns)
+make ans-nixos-templates  # NixOS images only (control-node Nix builder)
 ```
 
 **Path D — full converge**
@@ -239,19 +230,27 @@ PVE host or VMs.
   (state snapshot), `keychain agent stop --all` (stop), `keychain wipe` (evict
   identities).
 - **Interop:** `make tf-apply` / `tf-destroy` / `ans-pve` / `host-bootstrap` /
-  `ans-templates` start/reuse the agent in their own subshell, so they work even
+  `ans-nixos-templates` start/reuse the agent in their own subshell, so they work even
   if your shell has not yet run the `.bashrc` block.
 
-## Cloud-Init VM user-data (users / groups / keys / hardening)
+## Cloud-Init VM user-data (first-boot bootstrap)
 
-At VM creation, Terraform builds a `#cloud-config` snippet (a Terraform object
-serialized with `yamlencode` in `terraform/modules/node/main.tf`), uploaded as a
-PVE snippet and attached via `user_data_file_id`. It configures:
+At VM creation, Terraform builds a `#cloud-config` snippet per OS family
+(`terraform/modules/node/user_data/<os>.yaml.tftpl`), uploaded as a PVE snippet
+and attached via `user_data_file_id`. It now carries BOTH the first-boot
+customization that the old PVE templates used to bake in (timezone, NTP, package
+mirror, base packages, qemu-guest-agent, machine-id reset) AND the
+users/keys/sshd-hardening that Terraform always injected:
 
 - `hostname` = VM name (`vms` map key) — set explicitly because custom
   user-data overrides the PVE-injected local-hostname.
+- `timezone` (top-level tfvars var), NTP (`ntp_servers`) and the package mirror
+  (`vm_mirror_root`; apt + pacman families only — RHEL/SUSE/FreeBSD keep their
+  official repos).
+- base packages per OS family (override per VM with `packages = [...]`).
 - the admin user: username / password / groups / ssh pubkey / sudo (only when
-  `admin_user` is non-empty).
+  `admin_user` is non-empty). Group/shell defaults are per OS family
+  (sudo/wheel, `/bin/bash`, or `/bin/sh` for FreeBSD).
 - root: password + ssh pubkey, with `disable_root: false` (`root_pass` empty and
   no root key => no root entry). When the effective `permit_root_login` is `no`,
   root's pubkey is NOT written (root stays console/sudo only).
@@ -259,75 +258,102 @@ PVE snippet and attached via `user_data_file_id`. It configures:
   `<permit_root_login>`) when the VM has at least one authorized key AND the
   effective `sshd_hardening_enabled` is true.
 
+FreeBSD is special: FreeBSD 15.1 ships **nuageinit** (not cloud-init), which only
+understands cloud-init network-config **v2** and whose `write_files` cannot
+create parent directories. The node module therefore supplies a v2 network-config
+for FreeBSD VMs and writes the sshd hardening from `runcmd`.
+
 Shared defaults live in tfvars: top-level `admin_user` / `admin_pass` /
 `root_pass` (all `sensitive`; empty = no admin user / no root password) and the
-`vm_defaults` object (`admin_groups` / `ssh_pubkey_file` / `root_ssh_pubkey_file`
-/ `permit_root_login` / `sshd_hardening_enabled` / `dns`;
-`root_ssh_pubkey_file` defaults to the admin key, `permit_root_login` defaults to
-`prohibit-password`). Each VM may override any of them (`admin_user` /
-`admin_pass` / `root_pass` / `admin_groups` / `ssh_pubkey_file` /
+`vm_defaults` object (`admin_groups` / `shell` / `ssh_pubkey_file` /
+`root_ssh_pubkey_file` / `permit_root_login` / `sshd_hardening_enabled` / `dns` /
+`console`; `root_ssh_pubkey_file` defaults to the admin key, `permit_root_login`
+defaults to `prohibit-password`). Each VM may override any of them (`admin_user`
+/ `admin_pass` / `root_pass` / `admin_groups` / `shell` / `ssh_pubkey_file` /
 `root_ssh_pubkey_file` / `permit_root_login` / `sshd_hardening_enabled` / `dns`).
-`sensitive` is display
-redaction only — values stay plaintext in the state. Omit a pubkey → never harden
-(password-only login, security relies on the VM network boundary).
+`sensitive` is display redaction only — values stay plaintext in the state. Omit
+a pubkey → never harden (password-only login, security relies on the VM network
+boundary).
 
-## Cloud-Init VM Templates (pve role templates slice)
+## VM base images (Terraform image catalog)
 
-`make ans-templates` builds cloud-init templates from official images. Template
-definitions (`vm_templates`) live in `ansible/inventory/group_vars/pve/vars.yml`,
-while the VM-disk storage is per host (`vm_storage_id` in
-`host_vars/<host>/main.yml`, REQUIRED):
+There are **no Ansible-built PVE templates** anymore (except NixOS, see below).
+Terraform downloads the official cloud images and imports them directly as the
+VM disk — no `qm template`, no clone. The catalog is `vm_images` in
+`terraform/images.tf`; each VM picks one with `vms.<name>.image`.
 
-```yaml
-# host_vars/<host>/main.yml
-vm_storage_id: local-lvm   # VM disks + template builds on THIS node (required)
+```hcl
+# terraform/terraform.tfvars
+vms = {
+  web-01 = { vm_id = 401, node_name = "pve-a", image = "debian-13-generic", cores = 2, memory_mb = 2048 }
+  db-01  = { vm_id = 402, node_name = "pve-a", image = "debian-13-generic", cores = 4, memory_mb = 8192 }
+}
 ```
 
-```yaml
-# group_vars/pve/vars.yml
-vm_template_defaults:
-  storage: "{{ vm_storage_id }}"
-  bridge: vmbr0
-vm_templates:
-  - name: debian-13-generic   # base image debian/trixie/generic (downloaded once)
-    os: debian
-    os_version: trixie
-    vm_id: 91000
-  - name: debian-13-docker    # same base image, extra virt-customize pass
-    os: debian
-    os_version: trixie
-    vm_id: 91001
-    customize:
-      extra_commands:
-        - "run-command systemctl enable --now docker"
-```
+Each catalog entry declares how the image is obtained:
 
-- Base packages for every image are set in `vm_template_base_packages`
-  (group_vars/pve/vars.yml); `extra_commands` entries are raw virt-customize
-  command lines (no leading `--`) appended to each template build.
-- Base images are deduplicated per `(os, os_version, flavor)` in
-  `vm_template_cache_dir`; each template runs its own `virt-customize` pass
-  (timezone / NTP / mirror / qemu-guest-agent / packages / cleanup /
-  machine-id; Debian-family also disables os-prober + update-grub + deb-src).
-- `flavor` defaults to `generic` where a distro ships multiple flavors
-  (family-friendly: includes USB kernel modules for passthrough).
-- Checksums are verified when published.
-- **No users / password / sshd hardening here** — that happens at VM creation
-  via the Terraform cloud-init user-data snippet.
-- **`libguestfs-tools` / `virt-customize` run on the PVE HOST**, not the
-  control node. The templates slice detects whether `virt-customize` is present
-  and installs `libguestfs-tools` via apt on the host when missing, so
-  `make ans-templates` does not fail on a host that lacks it. There is no
-  control-node prerequisite for it (the control node only orchestrates the
-  playbook; it does not run `virt-customize`).
+- `method = "import"` — uncompressed qcow2/raw. Terraform downloads it as PVE
+  `import` content and the VM imports it via `disk.import_from`.
+- `method = "iso"` — the disk lives on an `iso`-content storage and is imported
+  via `disk.file_id`. Used for archives prepared on the host or prebuilt images:
+  - `prepare = "xz"` — download `.xz`, `xz -dc` on the host (FreeBSD).
+  - `prepare = "tar-qcow2"` — download `.tar.xz`, untar + `qemu-img convert`
+    (Kali).
+  - `prepare = "none"` — the file is already on the host (NixOS).
 
-### NixOS templates (opt-in, separate path)
+Notes:
+- The image storage (`image_storage_id`, default `local`) must expose both
+  `Import` and `Iso` content; the node module prechecks this. Enabling `Import`
+  is required (Datacenter > Storage > Content > Import).
+- Images are cached per node; the base image is downloaded once and shared by all
+  VMs on the node that use it.
+- The VM disk (`disk_size_gb`) must be ≥ the image's virtual disk size (PVE
+  cannot shrink).
+- First boot installs packages and enables `qemu-guest-agent` for every family
+  (the old templates baked this in). Set `agent_enabled = false` only for a
+  guest that cannot run an agent, so plans do not block on the agent timeout.
+- PVE's download-url rejects a `.qcow2`/`.xz` extension for iso content, so those
+  files use `.img`; the import auto-detects the format (no `file_format` needed).
 
-NixOS has no official prebuilt cloud-init image and is not virt-customize
-friendly, so it uses a **separate** builder: `make ans-nixos-templates`
-(`nixos-templates.yml`) compiles each image from a Nix flake on the **control
-node** (must have Nix + `nixos-generators`; WSL Ubuntu / native Debian, NOT
-macOS), then imports it on the PVE host.
+### Supported images (default catalog)
+
+| `vms.<name>.image` | OS family | method / prepare | smoke-tested |
+|---|---|---|---|
+| `debian-13-generic` | debian | import | yes |
+| `ubuntu-26.04-genericcloud` | debian | import | yes |
+| `rocky-10-genericcloud` | rhel | import | yes |
+| `almalinux-10-genericcloud` | rhel | import | yes |
+| `fedora-44-generic` | rhel | import | yes |
+| `centos-10-genericcloud` | rhel | import | yes |
+| `opensuse-16.0` | suse | import | yes |
+| `arch-latest` | arch | import | yes |
+| `kali-2026.2-genericcloud` | kali | iso / `tar-qcow2` | yes |
+| `freebsd-15.1-basic-cloudinit-ufs` | freebsd | iso / `xz` | yes |
+| `nixos-generic` | nixos | iso / none (built by `make ans-nixos-templates`) | needs builder |
+
+Notes:
+
+- **CentOS**: the catalog uses **CentOS Stream 10** (the actively maintained
+  upstream of RHEL). Classic CentOS Linux (the RHEL rebuild) is EOL and is NOT
+  supported. CentOS Stream uses the `rhel` family like Rocky/Alma/Fedora.
+- **FreeBSD** uses `nuageinit` (not cloud-init): the node module supplies a v2
+  network-config, writes the sshd hardening from `runcmd`, installs the base
+  packages with `pkg` and enables `qemu-guest-agent`, so it behaves like the
+  Linux families (`agent_enabled` can stay `true`).
+- **Kali** ships only a `.tar.xz` containing `disk.raw`, so it is prepared on
+  the host (`tar` + `qemu-img convert`); the provider's `zst` decompression
+  cannot turn a tarball into a disk.
+- The kernel/systemd customization for every family (timezone / NTP / mirror /
+  packages / guest agent / machine-id) is in `modules/node/user_data/<os>.yaml.tftpl`.
+
+### NixOS images (opt-in, separate path)
+
+NixOS has no official prebuilt cloud image, so it is the **only** image still
+built outside Terraform: `make ans-nixos-templates` (`nixos-templates.yml`)
+compiles it from a Nix flake on the **control node** (must have Nix +
+`nixos-generators`; WSL Ubuntu / native Debian, NOT macOS), then places the
+qcow2 on the PVE host's iso storage. Terraform imports it via `disk.file_id`
+(catalog entry `nixos-generic`).
 
 - **Nix bootstrap (opt-in, OFF by default)**: set
   `nix_install_enabled: true` in `group_vars/pve/vars.yml` and the playbook runs
@@ -338,7 +364,7 @@ macOS), then imports it on the PVE host.
   yourself. `make check-nix-deps` allows the run through when the switch is on,
   otherwise it fails early with install instructions.
 
-- Configure `nixos_templates` in `group_vars/pve/vars.yml` (`name` / `vm_id` /
+- Configure `nixos_templates` in `group_vars/pve/vars.yml` (`name` /
   `flake_ref`). `flake_ref` is a Nix flake reference
   (`<flake-dir-or-URL>#<attribute>`, e.g. `nixosConfigurations.template`); its
   base is a control-node path, so the value lives in the vault as
@@ -346,39 +372,33 @@ macOS), then imports it on the PVE host.
   `ansible/nix-flake` (nixpkgs pinned to `nixos-unstable`), so the default entry
   works out of the box.
 - `format` defaults to `openstack` — the image ships **cloud-init**, so the
-  Terraform cloud-init user-data injection (admin user / keys / sshd
-  hardening) works unchanged.
+  Terraform cloud-init user-data injection (admin user / keys / sshd hardening)
+  works unchanged.
 - The Nix **binary-cache substituter** on the build machine is set from the
   same `package_mirror_provider` / `package_mirror_base_url`
   (`substituters = <mirror>/nix-channels/store https://cache.nixos.org/`).
   This is build-machine config, NOT baked into the image.
-- Terraform references the built template exactly like any other
-  (`nodes.<node_name>.templates` + `vms.<name>.template`).
+- The built qcow2 is placed in `vm_image_iso_dir` (`/var/lib/vz/template/iso`)
+  and Terraform imports it via the `nixos-generic` catalog entry
+  (`vms.<name>.image = "nixos-generic"`).
 
-## Terraform: choosing a template per VM + precheck
+## Terraform: choosing an image per VM + precheck
 
-Terraform never builds templates — it clones templates built by `make
-ans-templates`. The per-node topology is NOT hand-written: the pve role's base
-slice generates the gitignored `terraform/inventory.auto.tfvars` (auto-loaded by
-Terraform) and `terraform/nodes.auto.tf` (provider aliases + one module per
-node) from the PVE inventory (`ansible_host`, `vm_storage_id`,
-`vm_templates` / `nixos_templates`).
+Terraform never builds templates — it imports cloud images directly. The per-node
+topology is NOT hand-written: the pve role's base slice generates the gitignored
+`terraform/inventory.auto.tfvars` (auto-loaded by Terraform) and
+`terraform/nodes.auto.tf` (provider aliases + one module per node) from the PVE
+inventory (`ansible_host`, `vm_storage_id`).
 
-- `nodes.<node>.templates`: each key is a **logical template** short name
-  (matches `vm_templates[].name`) mapped to that node's copy
-  `{ vm_id, storage_id, retries }`. `vm_id` must be **globally unique** across
-  nodes (Terraform validation + an Ansible assert enforce this before any VM is
-  created), because VMIDs are cluster-wide once hosts join.
-- Each VM declares `vms.<name>.template` (a key of
-  `nodes.<node_name>.templates`) and `vms.<name>.node_name` (the PVE node) —
-  both REQUIRED, no defaults.
+- Each VM declares `vms.<name>.image` (a key of `vm_images`) and
+  `vms.<name>.node_name` (the PVE node) — both REQUIRED, no defaults.
 - Disk storage resolves as `vms.<name>.disk_storage_id` >
   `nodes.<node_name>.storage_id`; both empty is an error.
-- On apply, `terraform_data.template_precheck` SSHes to each referenced node
-  (host from `nodes.<node>.host`; via the `terraform` user) and asserts the
-  node's referenced template `vm_id` exists; if a template was not built on that
-  node yet it fails with `run 'make ans-templates' first` instead of a confusing
-  clone error.
+- On apply, `terraform_data.image_precheck` SSHes to the node (host from
+  `nodes.<node>.host`; via the `terraform` user) and asserts the image storage
+  exposes `Import` (for `import` images) and that `qemu-img` + a directory path
+  exist (for prepared images). `terraform_data.image_prepare` then prepares
+  archives on the host before the VM imports them.
 
 The generated `terraform/inventory.auto.tfvars` (do not edit) looks like:
 
@@ -393,21 +413,12 @@ nodes = {
   "pve-a" = {
     host       = "192.0.2.10"
     storage_id = "local-lvm"
-    templates = {
-      "debian-13-generic" = { vm_id = 91000, storage_id = "local-lvm", retries = 3 }
-    }
   }
 }
 ```
 
-And `terraform.tfvars` only keeps the per-VM business data:
-
-```hcl
-vms = {
-  web-01 = { vm_id = 401, node_name = "pve-a", template = "debian-13-generic", cores = 2, memory_mb = 2048 }
-  db-01  = { vm_id = 402, node_name = "pve-a", template = "debian-13-generic", cores = 4, memory_mb = 8192 }
-}
-```
+And `terraform.tfvars` only keeps the per-VM business data (see "VM base images"
+above for the full example).
 
 ## Secrets & State (Terraform / OpenTofu)
 

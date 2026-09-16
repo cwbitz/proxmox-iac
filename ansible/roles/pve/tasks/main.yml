@@ -3,9 +3,13 @@
 #   --tags base            : users, sshd, repo, nag, monitoring, rbac, network,
 #                            terraform_bridge
 #   --tags <slice>         : one of users|sshd|repo|nag|monitoring|rbac|network|
-#                            terraform_bridge|upgrade|nut|pbs|templates|passthrough
+#                            terraform_bridge|upgrade|nut|pbs|passthrough
 # Without --tags the whole role runs. Reserved (not implemented): cluster /
 # ceph / ha / watchdog.
+#
+# VM base images are NOT built here anymore: Terraform imports cloud images
+# directly (terraform/images.tf). NixOS is the only exception (control-node Nix
+# builder -> `make ans-nixos-templates`).
 
 - name: Include fresh-run preflight (root credential check)
   ansible.builtin.import_tasks: preflight.yml
@@ -54,10 +58,6 @@
 - name: Include PVE PBS tasks (local backup server + storage registration)
   ansible.builtin.import_tasks: pbs.yml
   tags: [pbs]
-
-- name: Include cloud-init VM template creation tasks
-  ansible.builtin.import_tasks: templates.yml
-  tags: [templates]
 
 - name: Configure PCIe/GPU passthrough (BIOS-prerequisite gated)
   ansible.builtin.import_tasks: passthrough.yml

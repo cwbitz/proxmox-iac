@@ -10,8 +10,8 @@ are out of scope and live in their own projects.
 
 | Layer | Tool | Responsibility |
 |-------|------|----------------|
-| PVE host (bare metal) | **Ansible** (role `pve`) | users, base, upgrade, NUT, PBS-local + storage, cloud-init VM templates |
-| VMs | **Terraform** (bpg/proxmox) | VM lifecycle + cloud-init user-data + per-VM backup jobs |
+| PVE host (bare metal) | **Ansible** (role `pve`) | users, base, upgrade, NUT, PBS-local + storage |
+| VMs | **Terraform** (bpg/proxmox) | VM lifecycle (image import) + cloud-init user-data + per-VM backup jobs |
 | App stack | External `ansible-docker-stack-deployer` | Docker runtime & apps; this repo only delivers clean nodes |
 
 ## Architecture Overview
@@ -19,7 +19,7 @@ are out of scope and live in their own projects.
 ```
 make deploy-all
   ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
-  │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs + templates
+  │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs
   │           └── PVE RBAC: terraform@pve token + <host_admin_user>@pam (Administrator)
   └── vm-fleet    terraform/                        (bpg/proxmox)
         ├── VM resource + user-data snippet   (for_each over the vms map)
@@ -38,9 +38,12 @@ Core design decisions:
   `terraform/modules/node`; top-level `admin_user` / `admin_pass` / `root_pass`
   shared defaults + the `vm_defaults` object + per-VM overrides in the
   `vms` map (root is key-only; the root key defaults to the admin key).
-- **cloud-init VM templates** are built by the `pve` role (`make ans-templates`)
-  from official images (Debian/Ubuntu/Rocky/Alma/Fedora/openSUSE/Arch/Kali)
-  with offline `virt-customize` customization.
+- **VM base images (Terraform image import)**: Terraform downloads the official
+  cloud images and imports them directly as VM disks (`vm_images` catalog in
+  `terraform/images.tf`) — no PVE template, no clone. The first-boot
+  customization (timezone / NTP / mirror / packages / qemu-guest-agent) is
+  injected by the per-OS-family cloud-init user-data. The only exception is
+  NixOS (control-node Nix builder).
 - **One playbook + one role for PVE**: `pve.yml` (hosts `pve`) + `roles/pve`;
   slices are selected with tags (`--tags base`, `--tags nut`, ...).
 - **Secret isolation**: terraform.tfvars is gitignored; the vault password and
@@ -123,10 +126,10 @@ make vm-fleet
 |---------|---------|
 | `make tf-plan/apply/destroy` | Terraform plan / apply / destroy (no inventory render) |
 | `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
-| `make host-bootstrap` | **Path A**: PVE host bootstrap — base, upgrade, NUT, PBS-local + storage, templates |
+| `make host-bootstrap` | **Path A**: PVE host bootstrap — base, upgrade, NUT, PBS-local + storage |
 | `make vm-fleet` | **Path B**: create VMs (Terraform) + per-VM backup jobs |
-| `make ans-templates` | Build cloud-init VM templates (pve role templates slice) |
 | `make ans-pve` | PVE host (users, base, upgrade, NUT, PBS-local + storage) |
+| `make ans-nixos-templates` | Build NixOS images for Terraform import (control-node Nix builder) |
 | `make ans-upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
 | `make deploy-all` | End-to-end: host-bootstrap + vm-fleet |
 

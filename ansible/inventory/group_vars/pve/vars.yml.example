@@ -67,74 +67,19 @@ nut_ups_user: ups  # [OPTIONAL]
 nut_driver: "" # [OPTIONAL] empty => auto-detected (e.g. usbhid-ups)
 nut_battery_charge_low: 30  # [OPTIONAL]
 
-# --- Cloud-init VM templates (configure BEFORE creating VMs, then `make ans-templates`) -
-# [REQUIRED] if you create VMs: fill vm_templates below. vm_id is REQUIRED.
-# The base image is downloaded once per (os, os_version, flavor) into
-# vm_template_cache_dir. Users/passwords/keys/hardening are injected by
-# Terraform at VM creation, NOT here.
-vm_template_cache_dir: /var/lib/vz/template/iso/cloud-init  # [OPTIONAL]
-
-# Base packages baked into EVERY template image (apt-installed during build).
-vm_template_base_packages:
-  - wget
-  - curl
-  - sudo
-  - vim
-  - htop
-  - rsync
-  - qemu-guest-agent
-  - ca-certificates
-
+# --- VM base images (Terraform-owned) -----------------------------------------
+# VM base images are NO LONGER built by Ansible. Terraform downloads the
+# official cloud images and imports them directly (no PVE template, no clone):
+# the catalog lives in terraform/images.tf (`vm_images`), each VM picks one via
+# `vms.<name>.image` in terraform.tfvars. Timezone / NTP / mirror / packages /
+# console defaults are Terraform variables too. Nothing to configure here.
 # The VM-disk storage is HOST-SPECIFIC and REQUIRED: set `vm_storage_id` in
-# ansible/inventory/host_vars/<host>/main.yml (no default). `storage` here just
-# points at it so every template build lands on the node's storage.
+# ansible/inventory/host_vars/<host>/main.yml (no default).
 
-vm_template_defaults:  # [OPTIONAL]
-  storage: "{{ vm_storage_id }}"
-  bridge: vmbr0
-  cores: 1
-  memory_mb: 1024
-  timezone: "{{ timezone }}"
-  ntp_servers: "{{ ntp_servers }}"
-  # Raw virt-customize command lines appended to EVERY template build (no
-  # leading '--'). Multiple commands = a YAML list, one full command per entry:
-  #   extra_commands:
-  #     - "run-command systemctl enable --now chrony"
-  #     - "mkdir /opt/scripts"
-  #     - "write /etc/motd:managed-by-iac"
-  extra_commands: []
-
-# --- VM console (template hardware + guest support) ---------------------------
-# noVNC is built into PVE: it just needs a VGA display (--vga std). xterm.js uses
-# a serial device (--serial0 socket) and is independent of the display, so it
-# coexists with either noVNC or SPICE. SPICE REPLACES the display (--vga qxl), so
-# noVNC and SPICE are mutually exclusive. Per-template override: add a `console:`
-# mapping to a vm_templates[] entry with any of the same keys.
-vm_console_defaults:  # [OPTIONAL]
-  xtermjs: true       # add --serial0 socket (xterm.js); independent of the display
-  spice: false        # true => --vga qxl + SPICE audio; false => --vga std (noVNC)
-
-vm_templates: []  # [REQUIRED] if you create VMs; names align with terraform.tfvars `templates` keys
-# Example:
-# vm_templates:
-#   - name: debian-13-generic
-#     os: debian
-#     os_version: trixie
-#     flavor: generic
-#     vm_id: 91000
-#   - name: debian-13-docker
-#     os: debian
-#     os_version: trixie
-#     flavor: generic
-#     vm_id: 91001
-#     console:
-#       spice: true
-#     customize:
-#       extra_commands:
-#         - "run-command systemctl enable --now docker"
-
-# NixOS cloud-init templates (opt-in, built by `make ans-nixos-templates` on a
-# Nix-enabled control node via nixos-generators — NOT the virt-customize path).
+# NixOS images (opt-in, the ONLY image still built by Ansible): compiled by
+# `make ans-nixos-templates` on a Nix-enabled control node via nixos-generators,
+# then placed on the PVE host's iso storage for Terraform to import via
+# disk.file_id (catalog entry `nixos-generic`).
 # `format` defaults to `openstack` (ships cloud-init, so Terraform user-data
 # injection works). The repo ships a minimal template flake at ansible/nix-flake
 # (nixpkgs = nixos-unstable). `flake_ref` is a Nix flake reference of the form
@@ -151,5 +96,4 @@ nixos_templates: []
 # Example:
 # nixos_templates:
 #   - name: nixos-generic
-#     vm_id: 91100
 #     flake_ref: "{{ vault_nixos_flake_ref }}"

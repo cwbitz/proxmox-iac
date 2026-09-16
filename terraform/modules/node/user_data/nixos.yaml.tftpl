@@ -1,0 +1,37 @@
+#cloud-config
+# NixOS first-boot bootstrap. Package management is declarative (the flake), so
+# only users / keys / sshd hardening are injected here. NixOS is systemd-based.
+hostname: ${hostname}
+disable_root: false
+
+users:
+  - name: ${admin_user}
+    groups: [${admin_groups}]
+    shell: ${shell}
+    sudo: "ALL=(ALL) ALL"
+    lock_passwd: false
+    plain_text_passwd: "${admin_pass}"
+%{ if admin_ssh_key != "" }
+    ssh_authorized_keys:
+      - ${admin_ssh_key}
+%{ endif }
+  - name: root
+    lock_passwd: false
+    plain_text_passwd: "${root_pass}"
+%{ if root_login_allowed && root_ssh_key != "" }
+    ssh_authorized_keys:
+      - ${root_ssh_key}
+%{ endif }
+
+%{ if hardening }
+write_files:
+  - path: /etc/ssh/sshd_config.d/99-security-hardening.conf
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin ${permit_root_login}
+%{ endif }
+
+runcmd:
+%{ if hardening }
+  - systemctl restart sshd
+%{ endif }

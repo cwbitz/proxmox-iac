@@ -9,7 +9,7 @@
 
 | 层 | 工具 | 职责 |
 |----|------|------|
-| PVE 宿主机（裸金属） | **Ansible**（role `pve`） | 用户、base、升级、NUT、PBS-local + 存储、cloud-init VM 模板 |
+| PVE 宿主机（裸金属） | **Ansible**（role `pve`） | 用户、base、升级、NUT、PBS-local + 存储 |
 | 虚拟机 | **Terraform**（bpg/proxmox） | VM 生命周期 + cloud-init user-data + 逐台备份任务 |
 | 应用栈 | 外部项目 `ansible-docker-stack-deployer` | Docker 运行时与应用；本仓库只交付干净节点 |
 
@@ -18,7 +18,7 @@
 ```
 make deploy-all
   ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
-  │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs + templates
+  │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs
   │           └── PVE RBAC：terraform@pve token + <host_admin_user>@pam（Administrator）
   └── vm-fleet    terraform/                        (bpg/proxmox)
         ├── VM 资源 + user-data 片段  （for_each 遍历 vms map）
@@ -34,8 +34,10 @@ make deploy-all
   位于 `terraform/modules/node`）注入（用户名/密码/组/公钥/sshd 加固）；
   支持顶层 `admin_user` / `admin_pass` / `root_pass` 共享默认值 + `vm_defaults`
   对象 + `vms` map 内逐台覆盖（root 为密钥-only，root 公钥默认取 admin 公钥）。
-- **cloud-init VM 模板** 由 `pve` 角色构建（`make ans-templates`）：从官方镜像
-  （Debian/Ubuntu/Rocky/Alma/Fedora/openSUSE/Arch/Kali）离线 `virt-customize` 定制。
+- **VM 基础镜像（Terraform 原生导入）**：由 Terraform 下载官方 cloud 镜像并直接
+  导入为 VM 磁盘（镜像目录 `terraform/images.tf` 的 `vm_images`）——无 PVE 模板、无
+  clone。首启定制（时区 / NTP / 镜像源 / 软件包 / qemu-guest-agent）由按 OS 家族
+  渲染的 cloud-init user-data 注入。唯一例外是 NixOS（控制节点 Nix 构建器）。
 - **PVE 单一 playbook + 单一 role**：`pve.yml`（hosts `pve`）+ `roles/pve`；
   用 tags 选择切片（`--tags base`、`--tags nut` ...）。
 - **敏感信息隔离**：terraform.tfvars 被 gitignore；vault 口令与 `terraform@pve`
@@ -113,10 +115,10 @@ make vm-fleet
 |------|------|
 | `make tf-plan/apply/destroy` | Terraform 规划 / 应用 / 销毁（不渲染清单） |
 | `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
-| `make host-bootstrap` | **路径 A**：PVE 宿主 bootstrap — base、升级、NUT、PBS-local + 存储、模板 |
+| `make host-bootstrap` | **路径 A**：PVE 宿主 bootstrap — base、升级、NUT、PBS-local + 存储 |
 | `make vm-fleet` | **路径 B**：创建 VM（Terraform）+ 逐台备份任务 |
-| `make ans-templates` | 构建 cloud-init VM 模板（pve role templates 切片） |
 | `make ans-pve` | PVE 宿主：用户、base、升级、NUT、PBS-local + 存储 |
+| `make ans-nixos-templates` | 构建 NixOS 镜像供 Terraform 导入（控制节点 Nix 构建器） |
 | `make ans-upgrade` | PVE 在线 dist-upgrade（强制；重启会中断运行中 VM） |
 | `make deploy-all` | 端到端：host-bootstrap + vm-fleet |
 

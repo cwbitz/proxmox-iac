@@ -1,7 +1,7 @@
 ---
-# Provision the PVE host (users, base, upgrade, NUT, PBS, cloud-init templates).
-# Run it via `make host-bootstrap` / `make ans-pve` / `make ans-templates`.
-# VMs are managed by Terraform, not here.
+# Provision the PVE host (users, base, upgrade, NUT, PBS).
+# Run it via `make host-bootstrap` / `make ans-pve`.
+# VMs (and their base images) are managed by Terraform, not here.
 #
 # No connection flag is needed: the first play probes EVERY PVE host and picks a
 # working credential per host, trying `root` first (password, then SSH-agent

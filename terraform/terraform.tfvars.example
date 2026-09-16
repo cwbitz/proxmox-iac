@@ -24,6 +24,13 @@
 tls_insecure       = true          # [OPTIONAL] skip TLS verification (self-signed PVE cert)
 ssh_user           = "terraform"   # [OPTIONAL] dedicated provider SSH user (never root)
 snippet_storage_id = "local"       # [OPTIONAL] PVE storage with 'Snippets' content
+image_storage_id   = "local"       # [OPTIONAL] PVE storage with 'Import' + 'Iso' content
+
+# --- VM guest-wide settings (cloud-init first boot) ---------------------------
+timezone       = "Asia/Shanghai"   # [OPTIONAL] timezone set inside each VM
+ntp_servers    = []                # [OPTIONAL] e.g. ["ntp.aliyun.com"]; empty => image default
+vm_mirror_root = "https://mirrors.tuna.tsinghua.edu.cn"  # [OPTIONAL] apt/pacman mirror ROOT; empty => official
+# RHEL/SUSE/FreeBSD keep their official repositories (mirror paths not mapped).
 
 # --- Shared VM admin identity (all VMs; per-VM overrides in the vms map) ------
 # Credentials of the user cloud-init creates INSIDE each VM. This is a
@@ -49,18 +56,19 @@ vm_defaults = {
 
 # [REQUIRED] VM fleet. ip_cidr/gateway are the static-IPAM source of truth;
 # omit them for DHCP. node_name is REQUIRED (the PVE node that runs the VM) and
-# must be a key of the generated `nodes` map. `template` is REQUIRED (a key of
-# nodes.<node_name>.templates). Disk storage resolution:
+# must be a key of the generated `nodes` map. `image` is REQUIRED (a key of the
+# `vm_images` catalog in images.tf). Disk storage resolution:
 #   vms.<name>.disk_storage_id  >  nodes.<node_name>.storage_id  (both empty = error)
-# Per-VM overrides (OPTIONAL): admin_user / admin_pass / admin_groups /
-# ssh_pubkey_file / sshd_hardening_enabled / dns / bios / hostpci / disk_storage_id.
+# Per-VM overrides (OPTIONAL): admin_user / admin_pass / admin_groups / shell /
+# ssh_pubkey_file / sshd_hardening_enabled / dns / bios / hostpci / disk_storage_id /
+# packages (bootstrap package list override).
 # Per-VM backup (OPTIONAL): backup = { storage, schedule?, keep_* } (storage is
 # a PVE storage id such as "pbs-local" — distinct from the PBS datastore).
 vms = {
   nas-01 = {
     vm_id        = 201
     node_name    = "pve-node-1"
-    template     = "debian-13-generic"
+    image        = "debian-13-generic"
     cores        = 2
     memory_mb    = 2048
     disk_size_gb = 20
@@ -74,7 +82,7 @@ vms = {
   docker-01 = {
     vm_id        = 301
     node_name    = "pve-node-1"
-    template     = "debian-13-generic"
+    image        = "debian-13-generic"
     cores        = 4
     memory_mb    = 8192
     disk_size_gb = 64
@@ -88,6 +96,11 @@ vms = {
     #   { device = "hostpci1", mapping = "gpu-audio", pcie = true },
     # ]
   }
+
+  # Compressed/archive images are prepared on the PVE host and imported via
+  # disk.file_id automatically (e.g. image = "kali-2026.2-genericcloud" or
+  # "freebsd-15.1-basic-cloudinit-ufs"). NixOS: run `make ans-nixos-templates`
+  # first, then image = "nixos-generic".
 }
 
 # --- PBS storage registration (PVE side) -------------------------------------

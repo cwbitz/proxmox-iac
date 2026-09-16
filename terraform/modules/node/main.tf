@@ -1,5 +1,11 @@
 # Resources for one PVE node. The provider is injected by the root module
 # (aliased per node in standalone mode; the default provider in cluster mode).
+#
+# VMs are created straight from the base image catalog (`var.images`): a
+# download/import for uncompressed qcow2 images, or an iso-storage `file_id`
+# import for archives that are prepared on the host (or prebuilt, e.g. NixOS).
+# There is NO PVE template and NO clone. All first-boot customization lives in
+# the cloud-init user-data rendered per OS family.
 
 locals {
   # Effective per-VM credentials: per-VM override > shared default. `null`
@@ -10,10 +16,76 @@ locals {
     for name, vm in var.vms : name => {
       admin_user      = vm.admin_user != null ? vm.admin_user : var.admin_user
       admin_pass      = vm.admin_pass != null ? vm.admin_pass : var.admin_pass
-      admin_groups    = vm.admin_groups != null ? vm.admin_groups : var.vm_defaults.admin_groups
-      shell           = vm.shell != null ? vm.shell : var.vm_defaults.shell
+      admin_groups    = local.vm_admin_groups[name]
+      shell           = local.vm_shell[name]
       ssh_pubkey_file = vm.ssh_pubkey_file != null ? vm.ssh_pubkey_file : (var.vm_defaults.ssh_pubkey_file != null ? var.vm_defaults.ssh_pubkey_file : "")
     }
+  }
+
+  # Image entry + OS family per VM.
+  vm_image = { for name, vm in var.vms : name => var.images[vm.image] }
+  vm_os    = { for name, vm in var.vms : name => var.images[vm.image].os }
+
+  # Per-family defaults (groups / shell / base packages). A per-VM `packages`
+  # override or a fleet-wide `vm_defaults.admin_groups` / `shell` win.
+  os_family = {
+    debian = {
+      groups   = ["sudo"]
+      shell    = "/bin/bash"
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates"]
+    }
+    rhel = {
+      groups   = ["wheel"]
+      shell    = "/bin/bash"
+      packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates"]
+    }
+    suse = {
+      groups   = ["wheel"]
+      shell    = "/bin/bash"
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates"]
+    }
+    arch = {
+      groups   = ["wheel"]
+      shell    = "/bin/bash"
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates"]
+    }
+    kali = {
+      groups   = ["sudo"]
+      shell    = "/bin/bash"
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates"]
+    }
+    freebsd = {
+      groups   = ["wheel"]
+      shell    = "/bin/sh"
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca_root_nss"]
+    }
+    nixos = {
+      groups   = ["wheel"]
+      shell    = "/bin/bash"
+      packages = []
+    }
+  }
+
+  vm_admin_groups = {
+    for name, vm in var.vms : name => (
+      vm.admin_groups != null
+      ? vm.admin_groups
+      : (var.vm_defaults.admin_groups != null ? var.vm_defaults.admin_groups : local.os_family[local.vm_os[name]].groups)
+    )
+  }
+  vm_shell = {
+    for name, vm in var.vms : name => (
+      vm.shell != null
+      ? vm.shell
+      : (var.vm_defaults.shell != null ? var.vm_defaults.shell : local.os_family[local.vm_os[name]].shell)
+    )
+  }
+  vm_packages = {
+    for name, vm in var.vms : name => (
+      vm.packages != null
+      ? vm.packages
+      : local.os_family[local.vm_os[name]].packages
+    )
   }
 
   # Resolve the public-key file to its contents (empty => no key on the VM).
@@ -68,8 +140,6 @@ locals {
   }
 
   # Effective DNS per VM: per-VM override > vm_defaults.dns > built-in default.
-  # This is the SINGLE place the "lan" / [] defaults are defined (the variable
-  # schemas deliberately leave the dns fields optional/nullable).
   vm_dns = {
     for name, vm in var.vms : name => {
       domain = coalesce(
@@ -91,11 +161,6 @@ locals {
     for name, vm in var.vms : name => vm.disk_storage_id != "" ? vm.disk_storage_id : var.node.storage_id
   }
 
-  # Template each VM clones from (looked up in this node's template table).
-  vm_template = {
-    for name, vm in var.vms : name => var.node.templates[vm.template]
-  }
-
   # Effective console per VM: per-VM override > vm_defaults.console > built-in.
   # `spice` selects the display device (qxl => SPICE, else `vga` => VNC/noVNC);
   # `xtermjs` is the independent serial device and coexists with either.
@@ -108,58 +173,135 @@ locals {
   # Display: qxl => SPICE; otherwise VGA, whose VNC clipboard is always on.
   vm_vga = { for name, c in local.vm_console : name => c.spice ? "qxl" : "std" }
 
-  # (vm_id) values to precheck on this node.
-  node_template_ids = distinct([for name, vm in var.vms : var.node.templates[vm.template].vm_id])
+  # Images referenced by this node's VMs.
+  used_images = distinct([for name, vm in var.vms : vm.image])
+  import_images = {
+    for k, img in var.images : k => img
+    if contains(local.used_images, k) && img.method == "import"
+  }
+  prepare_images = {
+    for k, img in var.images : k => img
+    if contains(local.used_images, k) && img.method == "iso" && img.prepare != "none"
+  }
+  needs_import  = length(local.import_images) > 0
+  needs_prepare = length(local.prepare_images) > 0
 
-  # cloud-init user-data is built as a Terraform object and serialized with
-  # yamlencode (guaranteed-valid YAML), prefixed with the required
-  # `#cloud-config` marker. No string fragments / templatefile directives.
-  # - the admin user entry exists only when admin_user is non-empty;
-  # - a root entry is added when root has a key or a password (key-only root:
-  #   the sshd hardening disables PasswordAuthentication);
-  # - root is NOT disabled by cloud-init (`disable_root: false`) so its
-  #   authorized_keys can take effect;
-  # - plain_text_passwd (cloud-init hashes it) since the passwords are plaintext;
-  # - sshd hardening only when the VM has at least one authorized key.
+  vm_ostype = { for name, vm in var.vms : name => var.images[vm.image].ostype }
+
+  # cloud-init user-data is rendered per OS family. It carries the full
+  # first-boot customization that used to be baked into the PVE template
+  # (timezone, mirror, packages, qemu-guest-agent, machine-id) plus the
+  # users/keys/sshd-hardening that Terraform always injected.
   user_data = {
-    for name, admin in local.vm_admin : name => "#cloud-config\n${yamlencode({
-      hostname     = name
-      disable_root = false
-      users = concat(
-        admin.admin_user == "" ? [] : [merge(
-          {
-            name        = admin.admin_user
-            groups      = admin.admin_groups
-            shell       = admin.shell
-            sudo        = "ALL=(ALL) ALL"
-            lock_passwd = false
-          },
-          admin.admin_pass != "" ? { plain_text_passwd = admin.admin_pass } : {},
-          local.vm_ssh_pubkey[name] != "" ? { ssh_authorized_keys = [local.vm_ssh_pubkey[name]] } : {},
-        )],
-        (local.vm_root_key[name] != "" || local.vm_root[name].root_pass != "") ? [merge(
-          {
-            name        = "root"
-            lock_passwd = false
-          },
-          local.vm_root[name].root_pass != "" ? { plain_text_passwd = local.vm_root[name].root_pass } : {},
-          local.vm_root_key[name] != "" ? { ssh_authorized_keys = [local.vm_root_key[name]] } : {},
-        )] : [],
-      )
-      # write_files/runcmd are always present (empty when hardening is off) so
-      # the object shape is constant and the conditional type-checks.
-      write_files = (local.vm_has_key[name] && local.vm_harden[name]) ? [{
-        path    = "/etc/ssh/sshd_config.d/99-security-hardening.conf"
-        content = "PasswordAuthentication no\nPermitRootLogin ${local.vm_permit_root_login[name]}\n"
-      }] : []
-      runcmd = (local.vm_has_key[name] && local.vm_harden[name]) ? ["systemctl restart ssh"] : []
-    })}"
+    for name, admin in local.vm_admin : name => templatefile(
+      "${path.module}/user_data/${local.vm_os[name]}.yaml.tftpl",
+      {
+        hostname           = name
+        timezone           = var.timezone
+        ntp_servers        = var.ntp_servers
+        mirror_root        = trimsuffix(var.vm_mirror_root, "/")
+        packages           = local.vm_packages[name]
+        admin_user         = admin.admin_user
+        admin_pass         = admin.admin_pass
+        admin_groups       = join(", ", admin.admin_groups)
+        shell              = admin.shell
+        root_pass          = local.vm_root[name].root_pass
+        admin_ssh_key      = local.vm_ssh_pubkey[name]
+        root_ssh_key       = local.vm_root_key[name]
+        root_login_allowed = local.vm_root_login_allowed[name]
+        permit_root_login  = local.vm_permit_root_login[name]
+        hardening          = local.vm_has_key[name] && local.vm_harden[name]
+      }
+    )
   }
 }
 
-# --- Per-VM cloud-init user-data snippet --------------------------------------
-# Built as a Terraform object (yamlencode), uploaded as a PVE snippet and
-# attached to the VM. IP config / DNS stay inline on the VM resource.
+# --- On-host image preparation ------------------------------------------------
+# Precheck: the image storage must expose 'Import' (for method=import) and the
+# PVE host needs qemu-img + a directory storage path (for method=iso prepare).
+
+resource "terraform_data" "image_precheck" {
+  count = length(var.vms) > 0 ? 1 : 0
+
+  triggers_replace = [var.node_hostname, var.image_storage_id]
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      ssh_opts="-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new"
+      storage_json=$(ssh $ssh_opts ${var.ssh_user}@${var.node.host} \
+        "sudo -n pvesh get /storage/${var.image_storage_id} --output-format json")
+      %{if local.needs_import}
+      printf '%s' "$storage_json" | grep -q 'import' \
+        || { echo "ERROR: storage '${var.image_storage_id}' has no 'import' content — enable it (Datacenter > Storage)." >&2; exit 1; }
+      %{endif}
+      %{if local.needs_prepare}
+      ssh $ssh_opts ${var.ssh_user}@${var.node.host} "command -v qemu-img >/dev/null" \
+        || { echo "ERROR: qemu-img missing on ${var.node.host} (needed to prepare images)." >&2; exit 1; }
+      printf '%s' "$storage_json" | grep -q '"path"' \
+        || { echo "ERROR: storage '${var.image_storage_id}' is not a directory storage (iso preparation needs a path)." >&2; exit 1; }
+      %{endif}
+      echo "image precheck OK on ${var.node_hostname}"
+    EOT
+  }
+}
+
+# --- Image downloads ----------------------------------------------------------
+
+resource "proxmox_virtual_environment_download_file" "image_import" {
+  for_each = local.import_images
+
+  content_type   = "import"
+  datastore_id   = var.image_storage_id
+  node_name      = var.node_hostname
+  url            = each.value.url
+  file_name      = each.value.file_name
+  upload_timeout = 1800
+
+  depends_on = [terraform_data.image_precheck]
+}
+
+resource "proxmox_virtual_environment_download_file" "image_iso" {
+  for_each = local.prepare_images
+
+  content_type   = "iso"
+  datastore_id   = var.image_storage_id
+  node_name      = var.node_hostname
+  url            = each.value.url
+  file_name      = each.value.archive_name
+  upload_timeout = 1800
+
+  depends_on = [terraform_data.image_precheck]
+}
+
+# Prepare archives on the PVE host (e.g. untar/convert Kali, xz-decompress
+# FreeBSD) into the final disk file consumed by the VM via file_id.
+resource "terraform_data" "image_prepare" {
+  for_each = local.prepare_images
+
+  depends_on       = [proxmox_virtual_environment_download_file.image_iso]
+  triggers_replace = [proxmox_virtual_environment_download_file.image_iso[each.key].id]
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      ssh_opts="-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new"
+      iso_root=$(ssh $ssh_opts ${var.ssh_user}@${var.node.host} \
+        "sudo -n pvesh get /storage/${var.image_storage_id} --output-format json" \
+        | python3 -c 'import sys,json;print(json.load(sys.stdin)["path"])')
+      iso_dir="$iso_root/template/iso"
+      ssh $ssh_opts ${var.ssh_user}@${var.node.host} \
+        "sudo -n bash -c 'set -e; cd \"$iso_dir\"; rm -f \"${each.value.file_name}\" disk.raw; \
+         %{if each.value.prepare == "xz"}xz -dc \"${each.value.archive_name}\" > \"${each.value.file_name}\";%{else}tar -xf \"${each.value.archive_name}\"; qemu-img convert -f raw -O qcow2 disk.raw \"${each.value.file_name}\"; rm -f disk.raw;%{endif} \
+         qemu-img info \"${each.value.file_name}\" >/dev/null'"
+      echo "prepared ${each.value.file_name} on ${var.node_hostname}"
+    EOT
+  }
+}
+
+# --- Cloud-init snippets ------------------------------------------------------
 
 resource "proxmox_virtual_environment_file" "user_data" {
   for_each = var.vms
@@ -174,40 +316,32 @@ resource "proxmox_virtual_environment_file" "user_data" {
   }
 }
 
-# --- Template precheck --------------------------------------------------------
-# Templates are built OUTSIDE Terraform (`make ans-templates`); fail with a
-# clear message if a referenced template vm_id does not exist on this node.
+# FreeBSD 15.1 uses nuageinit, which only understands cloud-init network-config
+# v2 (`ethernets`); PVE emits v1, which makes nuageinit crash and skip
+# timezone/write_files/runcmd. Supply a v2 config per FreeBSD VM.
+resource "proxmox_virtual_environment_file" "freebsd_network" {
+  for_each = { for name, vm in var.vms : name => vm if local.vm_os[name] == "freebsd" }
 
-resource "terraform_data" "template_precheck" {
-  count = length(var.vms) > 0 ? 1 : 0
+  content_type = "snippets"
+  datastore_id = var.snippet_storage_id
+  node_name    = var.node_hostname
 
-  input = {
-    vms       = var.vms
-    templates = var.node.templates
-  }
-
-  provisioner "local-exec" {
-    interpreter = ["bash", "-c"]
-    command     = <<-EOT
-      set -euo pipefail
-      user="${var.ssh_user}"
-      host="${var.node.host}"
-      ok=1
-      for id in ${join(" ", [for id in local.node_template_ids : tostring(id)])}; do
-        if ! ssh -o BatchMode=yes -o ConnectTimeout=5 $${user}@$${host} \
-            "sudo -n qm status $${id} >/dev/null 2>&1"; then
-          echo "ERROR: template vm_id $${id} missing on node ${var.node_hostname} ($${host}) — run 'make ans-templates' first" >&2
-          ok=0
-        fi
-      done
-      if ! ssh -o BatchMode=yes -o ConnectTimeout=5 $${user}@$${host} \
-          "sudo -n pvesh get /storage/${var.snippet_storage_id} --output-format json" 2>/dev/null | grep -q 'snippets'; then
-        echo "ERROR: snippet_storage_id '${var.snippet_storage_id}' is not a PVE storage with 'Snippets' content on node ${var.node_hostname} ($${host})" >&2
-        ok=0
-      fi
-      [ "$${ok}" -eq 1 ] || exit 1
-      echo "precheck OK for node ${var.node_hostname}"
-    EOT
+  source_raw {
+    file_name = "${each.key}-network-config.yaml"
+    data = yamlencode({
+      version = 2
+      ethernets = {
+        vtnet0 = {
+          dhcp4     = each.value.ip_cidr == ""
+          addresses = each.value.ip_cidr != "" ? [each.value.ip_cidr] : []
+          gateway4  = each.value.gateway
+          nameservers = {
+            addresses = local.vm_dns[each.key].servers
+            search    = [local.vm_dns[each.key].domain]
+          }
+        }
+      }
+    })
   }
 }
 
@@ -216,20 +350,22 @@ resource "terraform_data" "template_precheck" {
 resource "proxmox_virtual_environment_vm" "this" {
   for_each = var.vms
 
-  depends_on = [terraform_data.template_precheck]
+  depends_on = [
+    terraform_data.image_precheck,
+    terraform_data.image_prepare,
+  ]
 
-  name      = each.key
-  node_name = var.node_hostname
-  vm_id     = each.value.vm_id
-  tags      = concat(["vm_base"], each.value.tags)
-  on_boot   = each.value.on_boot
-  bios      = each.value.bios
+  name            = each.key
+  node_name       = var.node_hostname
+  vm_id           = each.value.vm_id
+  tags            = concat(["vm_base"], each.value.tags)
+  on_boot         = each.value.on_boot
+  bios            = each.value.bios
+  machine         = "q35"
+  stop_on_destroy = !each.value.agent_enabled
 
-  clone {
-    vm_id        = local.vm_template[each.key].vm_id
-    datastore_id = local.vm_template[each.key].storage_id
-    retries      = local.vm_template[each.key].retries
-    full         = true
+  operating_system {
+    type = local.vm_ostype[each.key]
   }
 
   cpu {
@@ -244,10 +380,14 @@ resource "proxmox_virtual_environment_vm" "this" {
 
   disk {
     datastore_id = local.vm_storage[each.key]
-    interface    = "scsi0"
-    size         = each.value.disk_size_gb
-    discard      = "on"
-    iothread     = false
+    # method "import": uncompressed image downloaded as import content.
+    import_from = local.vm_image[each.key].method == "import" ? proxmox_virtual_environment_download_file.image_import[each.value.image].id : null
+    # method "iso": prepared/prebuilt disk on an iso-content storage.
+    file_id   = local.vm_image[each.key].method == "iso" ? "${var.image_storage_id}:iso/${local.vm_image[each.key].file_name}" : null
+    interface = "scsi0"
+    size      = each.value.disk_size_gb
+    discard   = "on"
+    iothread  = false
   }
 
   # UEFI firmware ("ovmf") needs an EFI vars disk; created automatically.
@@ -281,18 +421,26 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   initialization {
-    ip_config {
-      ipv4 {
-        # Empty ip_cidr => DHCP (no static gateway).
-        address = each.value.ip_cidr != "" ? each.value.ip_cidr : "dhcp"
-        gateway = each.value.ip_cidr != "" ? each.value.gateway : null
+    # FreeBSD gets a v2 network-config; everyone else uses inline ip/dns.
+    dynamic "ip_config" {
+      for_each = local.vm_os[each.key] == "freebsd" ? [] : [1]
+      content {
+        ipv4 {
+          # Empty ip_cidr => DHCP (no static gateway).
+          address = each.value.ip_cidr != "" ? each.value.ip_cidr : "dhcp"
+          gateway = each.value.ip_cidr != "" ? each.value.gateway : null
+        }
       }
     }
-    dns {
-      domain  = local.vm_dns[each.key].domain
-      servers = local.vm_dns[each.key].servers
+    dynamic "dns" {
+      for_each = local.vm_os[each.key] == "freebsd" ? [] : [1]
+      content {
+        domain  = local.vm_dns[each.key].domain
+        servers = local.vm_dns[each.key].servers
+      }
     }
-    user_data_file_id = proxmox_virtual_environment_file.user_data[each.key].id
+    user_data_file_id    = proxmox_virtual_environment_file.user_data[each.key].id
+    network_data_file_id = local.vm_os[each.key] == "freebsd" ? proxmox_virtual_environment_file.freebsd_network[each.key].id : null
   }
 
   vga {

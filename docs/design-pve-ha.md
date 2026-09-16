@@ -52,14 +52,16 @@ These are independent axes and are deliberately phased (below).
   `host_vars/<host>/main.yml` + the per-host encrypted `vault.yml`
   (`ansible`/`terraform`/`admin` users, fixed UIDs, sshd hardening toggle).
 - **Terraform per-node placement**: the pve role generates `nodes` (per-node
-  `host` / `storage_id` / `templates = { name = { vm_id, storage_id, retries } }`)
-  into `terraform/inventory.auto.tfvars`; each VM picks its node via the
-  REQUIRED `node_name` and clones the matching entry. The generated
+  `host` / `storage_id`) into `terraform/inventory.auto.tfvars`; each VM picks
+  its node via the REQUIRED `node_name` and imports the image selected by
+  `image` (catalog in `terraform/images.tf`). The generated
   `terraform/nodes.auto.tf` wires one module per node (provider alias in
   standalone mode, shared default provider in cluster mode). `nodes.<node>.host`
-  drives the template precheck per node (`terraform/modules/node`).
-- **Templates per node**: `vm_templates[]` copies carry a **globally unique**
-  `vm_id` per node, built by `make ans-templates` on that node.
+  drives the image download/prepare + precheck per node
+  (`terraform/modules/node`).
+- **Images per node**: each node downloads/caches the base images it needs
+  itself (no shared PVE template), prepared on the host when the image is an
+  archive.
 - **Reserved slice wiring**: `pve/tasks/main.yml` documents the `cluster` /
   `ceph` / `ha` / `watchdog` tags and the add-one-import extension pattern.
 
@@ -90,11 +92,10 @@ no live migration, no self-heal.
 - Add the host under `pve:` in `ansible/inventory/hosts.yml`.
 - Copy `host_vars/example/` -> `host_vars/pve-node-2/` (`main.yml` + encrypted
   `vault.yml`), assign its UIDs/keys/IP.
-- Build templates on it (`make ans-templates` runs across the `pve` group;
-  each host builds its own `vm_templates[]` copies) — or target it with
-  `--limit`.
+- Images are downloaded/cached and imported by Terraform per node (no shared
+  PVE templates); archives are prepared on the target host.
 - Place VMs on either node via the REQUIRED `node_name` in
-  `terraform/terraform.tfvars`; the per-node `templates` / SSH precheck hosts are
+  `terraform/terraform.tfvars`; the per-node storage / SSH hosts are
   generated automatically by the pve role (`nodes`, `nodes.auto.tf`).
 - Run `make ans-pve` / `make deploy-all` as usual; the auto-connect probe picks
   the right user per host.

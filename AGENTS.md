@@ -71,7 +71,7 @@ whenever a new converged convention is decided.
   inheritance): umbrella `--tags base` runs the whole base;
   per-concern tags (`users` / `sshd` / `repo` / `nag` / `monitoring` /
   `rbac` / `network`) target one slice; other slices keep a single noun tag
-  (`upgrade` / `nut` / `pbs` / `templates` / `passthrough`). Adding a slice =
+  (`upgrade` / `nut` / `pbs` / `passthrough`). Adding a slice =
   add one task file + one `import_tasks` line in `main.yml` (reserved future
   slices: cluster / ceph / ha / watchdog are documented there, NOT implemented).
   `pve.yml` is the single execution entry (`make ans-pve`); there is NO
@@ -83,18 +83,18 @@ whenever a new converged convention is decided.
 - **Variable naming across the two tool domains**: Ansible (`inventory/`) and
   Terraform (`terraform.tfvars`) are separate namespaces that never share a
   file. Ansible variables are named naturally **without a blanket `pve_` prefix**
-  (the role only manages the PVE host and its VM-template builds, so there is no
+  (the role only manages the PVE host, so there is no
   in-domain collision); prefix only to avoid a real collision with a Terraform
   variable name. Terraform's VM-fleet shared defaults live in the `vm_defaults`
   object; its PVE connection settings keep the `pve_*` prefix.
 - **Role `defaults/` vs operator knobs (placement convention)**: `roles/pve/defaults/main.yml`
   holds ONLY (a) **static presets** / deployment-independent lookup tables
   (`package_mirror_presets`, `package_mirror_os_path`, `package_repo_profiles`,
-  `vm_template_presets`) and (b) **role-internal constants / derived values**
+  `vm_image_iso_dir`) and (b) **role-internal constants / derived values**
   (`group_vault_file`, `terraform_auto_tfvars_file`, fixed UIDs, RBAC/NUT/PBS
   internals, `pbs_supported_fs`, assertion constants). **Operator knobs** are
   split by scope: group-wide settings (timezone / mirror / NTP / repo / UPS /
-  template toggles) live in `group_vars/pve/vars.yml` (template
+  NixOS builder) live in `group_vars/pve/vars.yml` (template
   `vars.yml.example`); **host-specific** settings (PBS datastore disk, PCIe/GPU
   passthrough devices + blacklist, per-host user settings) live in
   `host_vars/<host>/main.yml` (template under `host_vars/example/`); the role
@@ -182,7 +182,7 @@ whenever a new converged convention is decided.
   check for the `0700/0755` keys on the WSL `/mnt/c` mount; the playbook falls
   back to `ssh-add - < key`. Keychain is installed from the upstream release
   (pin + SHA256; not vendored; GPLv3).
-  The NixOS template flow additionally requires
+  The NixOS image flow additionally requires
   `nix` + `nixos-generators` on the control node (Make target `check-nix-deps`).
   The project does
   NOT preset `PermitRootLogin`; sshd hardening (`PasswordAuthentication no` +
@@ -192,44 +192,46 @@ whenever a new converged convention is decided.
   differs, via `/etc/ssh/sshd_config.d/99-security-hardening.conf` (same
   filename as the cloud-init hardening in VMs). Root PASSWORD login stops
   working after hardening (one-shot); a root KEY survives it.
-- **Terraform-managed VMs**: add an entry to the `vms` map in
-  `terraform/terraform.tfvars` (keep your own IPAM; the `ip_cidr` values in this
-  file are the code-side source of truth — omit `ip_cidr`/`gateway` for DHCP).
-  Each VM MUST set `template` (a key of the node's generated
-  `nodes.<node_name>.templates`) and `node_name` (the PVE node it runs on) — no
-  defaults. The per-node topology is NOT hand-written at the Terraform layer:
-  the pve role's **base slice** generates the gitignored
+- **Terraform-managed VMs (image import, no PVE templates)**: add an entry to
+  the `vms` map in `terraform/terraform.tfvars` (keep your own IPAM; the
+  `ip_cidr` values in this file are the code-side source of truth — omit
+  `ip_cidr`/`gateway` for DHCP). Each VM MUST set `image` (a key of the
+  Terraform-native `vm_images` catalog in `terraform/images.tf`) and `node_name`
+  (the PVE node it runs on) — no defaults. There are NO Ansible-built PVE
+  templates (except NixOS) and NO clone: Terraform downloads the official cloud
+  image and imports it directly as the VM disk. The per-node topology is NOT
+  hand-written: the pve role's **base slice** generates the gitignored
   `terraform/inventory.auto.tfvars` (auto-loaded by Terraform) from the PVE
-  inventory (`ansible_host`, per-host `vm_storage_id`, `vm_templates` /
-  `nixos_templates`), so Ansible stays the single source and the operator never
-  restates it. On the Ansible side the VM-disk storage is the per-host
-  `vm_storage_id` (`host_vars/<host>/main.yml`, REQUIRED, no default);
-  `vm_template_defaults.storage` references it. `nodes.<node>.templates` maps
-  each logical name to `{ vm_id, storage_id, retries }`; template `vm_id` must
-  be **globally unique** (asserted by Ansible and by Terraform validation, even
-  before the hosts form a cluster), so each node carries its own copy built by
-  `make ans-templates` on that node. VM disk storage resolves as
-  `vms.<name>.disk_storage_id` > `nodes.<node_name>.storage_id` (both empty =
-  error). Shared cloud-init user defaults are the top-level `admin_user` /
-  `admin_pass` / `root_pass` (all `sensitive`; empty = no admin user / no root
-  password) and the `vm_defaults` object (`admin_groups` / `shell` /
-  `ssh_pubkey_file` /
-  `root_ssh_pubkey_file` / `sshd_hardening_enabled` / `dns`); `root_ssh_pubkey_file`
-  defaults to the admin `ssh_pubkey_file` (root and admin share the key by
-  convention). Each VM may override any of them per-VM (`admin_user` /
-  `admin_pass` / `root_pass` / `admin_groups` / `shell` / `ssh_pubkey_file` /
-  `root_ssh_pubkey_file` / `sshd_hardening_enabled` / `dns`). `shell` defaults
-  to `/bin/bash`; FreeBSD VMs must set `/bin/sh` (bash is absent there and
-  sshd refuses users whose shell does not exist). cloud-init creates
-  root + admin with password + pubkey, sets `disable_root: false`, and applies
-  the same key-only hardening. Per-VM
-  backup jobs are declared with
+  inventory (`ansible_host`, per-host `vm_storage_id`), so Ansible stays the
+  single source for host/storage and the operator never restates it. On the
+  Ansible side the VM-disk storage is the per-host `vm_storage_id`
+  (`host_vars/<host>/main.yml`, REQUIRED, no default). VM disk storage resolves
+  as `vms.<name>.disk_storage_id` > `nodes.<node_name>.storage_id` (both empty =
+  error). The image catalog declares how each image is obtained: `method =
+  "import"` (uncompressed qcow2 -> `disk.import_from`) or `method = "iso"`
+  (`disk.file_id`, with `prepare = "xz"` | `"tar-qcow2"` done on the host, or
+  `"none"` for a prebuilt NixOS image). Shared cloud-init user defaults are the
+  top-level `admin_user` / `admin_pass` / `root_pass` (all `sensitive`; empty =
+  no admin user / no root password) and the `vm_defaults` object (`admin_groups`
+  / `shell` / `ssh_pubkey_file` / `root_ssh_pubkey_file` / `permit_root_login` /
+  `sshd_hardening_enabled` / `dns` / `console`); `root_ssh_pubkey_file` defaults
+  to the admin `ssh_pubkey_file` (root and admin share the key by convention).
+  Each VM may override any of them per-VM (`admin_user` / `admin_pass` /
+  `root_pass` / `admin_groups` / `shell` / `ssh_pubkey_file` /
+  `root_ssh_pubkey_file` / `permit_root_login` / `sshd_hardening_enabled` /
+  `dns`). `admin_groups` / `shell` default per OS family (sudo/wheel;
+  `/bin/sh` for FreeBSD). The node module renders a per-OS-family cloud-init
+  user-data (`modules/node/user_data/<os>.yaml.tftpl`) that carries the whole
+  first-boot bootstrap (timezone / NTP / mirror / packages / qemu-guest-agent /
+  machine-id) plus users/keys/hardening; FreeBSD instead uses nuageinit with a
+  v2 network-config. Per-VM backup jobs are declared with
   `backup = { storage, schedule?, keep_* }` and created by Terraform
-  (`proxmox_backup_job`). Terraform NEVER builds templates; before cloning it
-  runs `terraform_data.template_precheck` — an SSH check (via the `terraform`
-  user, host from `nodes.<node>.host`) that each referenced node's
-  template `vm_id` exists, failing with
-  `run 'make ans-templates' first` if not.
+  (`proxmox_backup_job`). Terraform NEVER clones; before creating a VM it runs
+  `terraform_data.image_precheck` (asserts the image storage exposes `Import` and
+  the host has `qemu-img`) and, for archives, `terraform_data.image_prepare`
+  (untar/convert/xz on the host, via the `terraform` user, host from
+  `nodes.<node>.host`). The image storage (`image_storage_id`, default `local`)
+  must expose both `Import` and `Iso` content.
 - **One state, module-per-node (S1)**: `terraform/` keeps a single root and a
   single state. The pve role generates `terraform/nodes.auto.tf` (gitignored)
   with, per PVE host, either a provider alias bound to that node's
@@ -273,12 +275,11 @@ whenever a new converged convention is decided.
   `host_admin_user` / `host_root_ssh_pubkey_file`. sshd hardening is applied only
   when the VM has at least one authorized key (admin or root) AND the VM's
   effective `sshd_hardening_enabled` is true. This is the ONLY
-  place VM users/hardening are configured — never in the cloud-init template
-  build (Part B).
+  place VM users/hardening are configured — never in an image build.
 - **Automation paths** are named end-to-end flows, one Make target each
-  (`host-bootstrap`, `vm-fleet`, `ans-templates`, `deploy-all`), documented in
+  (`host-bootstrap`, `vm-fleet`, `deploy-all`), documented in
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
-  decoupled: `host-bootstrap` (Ansible: base + upgrade + NUT + PBS + templates)
+  decoupled: `host-bootstrap` (Ansible: base + upgrade + NUT + PBS)
   runs before `vm-fleet` (Terraform: create VMs + backup jobs). Makefile
   prechecks gate the flows: `check-deps` (install `sshpass` if missing) and
   `check-keychain` (auto-install the pinned Keychain agent) on the Ansible paths;
@@ -388,19 +389,17 @@ whenever a new converged convention is decided.
   - **Provider locks are per tool** (`.terraform.lock.hcl.terraform` /
     `.opentofu`); the active `.terraform.lock.hcl` is gitignored and restored by
     `make tf-lock-restore` (`make tf-lock-save` records after `init`).
-- **Package mirror (pve role `mirror` slice)**: one `mirror_*` setting covers
-  both the PVE host's **Debian archive** sources (deb.debian.org /
-  security.debian.org, one-line and deb822, TUNA by default via
-  `package_mirror_provider: tuna` in `group_vars/pve/vars.yml`, selectable `ustc` or a
-  custom `package_mirror_base_url` ROOT) and the **apt-based** cloud-init VM
-  template images during Part B (Debian/Ubuntu/Kali; Debian 13's
-  `mirror+file:///etc/apt/mirrors/*.list` is rewritten too). Non-apt families
-  (RHEL/SUSE/Arch/FreeBSD) keep their official repositories: per-provider
-  mirror paths for those families are not reliably mapped. Proxmox repositories
-  (enterprise / no-subscription) are NEVER redirected. Enabled when
-  `package_mirror_provider` is a known preset OR
-  `package_mirror_base_url` is set; both empty => official repositories are kept as-is
-  (`package_mirror_base_url` takes precedence over `package_mirror_provider`).
+- **Package mirror (pve role `mirror` slice, PVE host)**: configures the PVE
+  host's **Debian archive** sources (deb.debian.org / security.debian.org,
+  one-line and deb822, TUNA by default via `package_mirror_provider: tuna` in
+  `group_vars/pve/vars.yml`, selectable `ustc` or a custom
+  `package_mirror_base_url` ROOT). Proxmox repositories (enterprise /
+  no-subscription) are NEVER redirected. Enabled when `package_mirror_provider`
+  is a known preset OR `package_mirror_base_url` is set; both empty => official
+  repositories are kept as-is (`package_mirror_base_url` takes precedence over
+  `package_mirror_provider`). VM guests get their own mirror from the Terraform
+  variable `vm_mirror_root` (apt/pacman families; RHEL/SUSE/FreeBSD keep their
+  official repositories).
 - **PVE apt sources**: repository configuration (enterprise removal + all
   Proxmox enterprise sources incl. ceph, then no-subscription enable) is owned
   by the **`pve` role's base slice**. The no-subscription repo is served over
@@ -442,55 +441,48 @@ whenever a new converged convention is decided.
     keep_weekly?, keep_monthly? }` in the `vms` map of `terraform.tfvars`.
     Defaults: snapshot/zstd, nightly `0 2 * * *`, GFS retention
     (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`).
-- **Cloud-init VM templates (pve role templates slice)**: builds cloud-init
-  templates from official generic/genericcloud images. Supported OSes:
-  Debian / Ubuntu / Rocky / AlmaLinux / Fedora / openSUSE / Arch / Kali /
-  FreeBSD. NixOS is a separate opt-in path (`make ans-nixos-templates`,
-  `nixos-templates.yml`): images are compiled with nixos-generators on a
-  Nix-enabled control node (WSL Ubuntu / native Debian; macOS NOT supported).
-  Nix is an explicit opt-in control-node prerequisite; `nix_install_enabled`
-  (default `false`, operator knob in `group_vars/pve/vars.yml`) lets the
-  playbook run the official multi-user installer + `nixos-generators` with
-  `become` (system-level change: `/nix`, `nixbld`, `nix-daemon`). Images are
-  built from a flake — the repo ships a minimal template flake at
-  `ansible/nix-flake` (nixpkgs pinned to `nixos-unstable`), selected per
-  template via `flake_ref` (`<flake>#<attribute>`, a control-node value kept in
-  the vault as `vault_nixos_flake_ref`) — and imported on the PVE host; it is NOT
-  part of the
-  virt-customize pipeline
-  (no official prebuilt cloud-init image, declarative rootfs). Each
-  `vm_templates[]` entry requires an explicit `vm_id` (no auto-increment);
-  base images are downloaded ONCE per `(os, os_version, flavor)` into
-  `vm_template_cache_dir` (dedup), then each template runs its own
-  `virt-customize` pass (timezone / NTP / mirror / qemu-guest-agent /
-  packages / cleanup / machine-id reset; Debian-family also
-  disables os-prober + runs `update-grub` + disables `deb-src` + freezes
-  cloud-init mirrorlists). `flavor` defaults to `generic` for distros that
-  ship multiple flavors (family-friendly: includes USB kernel modules).
-  Checksums are verified when published. Images are `virt-sparsify --compress`
-  ed before `qm template` (with `TMPDIR` on the image cache — the default
-  tmpfs can be too small). Distro-specific extras: openSUSE's Minimal image
-  root filesystem is expanded with `virt-resize` before customization, and the
-  Kali tarball's `disk.raw` is converted to qcow2. **FreeBSD** uses
-  `skip_customize` (the preset flag): its UFS2 root cannot be mounted by the
-  libguestfs appliance (the Linux ufs driver needs `ufstype=ufs2`, and write
-  support is unreliable), so the stock cloud-init image is imported directly
-  and Terraform injects user-data at clone time (set the VM `shell` to
-  `/bin/sh`). **No sshd hardening / users / password here** —
+- **VM images (Terraform image import — NO Ansible templates)**: Terraform owns
+  the whole image lifecycle. The catalog is `vm_images` in
+  `terraform/images.tf`; each VM selects one via `vms.<name>.image`. Supported
+  OSes: Debian / Ubuntu / Rocky / AlmaLinux / Fedora / CentOS Stream / openSUSE /
+  Arch / Kali / FreeBSD, plus NixOS (separate builder). `method = "import"`
+  downloads an uncompressed qcow2 and imports it via `disk.import_from`; `method
+  = "iso"` imports via `disk.file_id` and optionally prepares the archive on the
+  host (`prepare = "xz"` for FreeBSD's `.qcow2.xz`, `"tar-qcow2"` for Kali's
+  `.tar.xz`) or uses a prebuilt image (`prepare = "none"`, NixOS). The image
+  storage (`image_storage_id`, default `local`) must expose `Import` + `Iso`
+  content; PVE download-url rejects `.qcow2`/`.xz` names for iso content, so
+  those files use `.img`. There is NO
+  `virt-customize` / `qm template` / clone; the first-boot customization
+  (timezone / NTP / mirror / packages / qemu-guest-agent / machine-id) lives in
+  the per-OS-family cloud-init user-data. FreeBSD 15.1 uses **nuageinit** (not
+  cloud-init): it needs a v2 network-config and writes the sshd hardening from
+  `runcmd`; its base packages are installed with `pkg` and `qemu-guest-agent` is
+  enabled (so `agent_enabled` is `true` like the other families). Never add a
+  new device role/playbook for a VM OS — extend the Terraform catalog instead.
+  NixOS is the only image still built by Ansible
+  (`make ans-nixos-templates`, `nixos-templates.yml`): compiled with
+  nixos-generators on a Nix-enabled control node (WSL Ubuntu / native Debian;
+  macOS NOT supported) and placed in `vm_image_iso_dir` for Terraform import.
+  `nix_install_enabled` (default `false`, operator knob) lets the playbook run
+  the official multi-user installer + `nixos-generators` with `become`
+  (system-level change: `/nix`, `nixbld`, `nix-daemon`); images are built from a
+  flake (`ansible/nix-flake`, nixpkgs pinned to `nixos-unstable`) selected via
+  `flake_ref` (`<flake>#<attribute>`, kept in the vault as
+  `vault_nixos_flake_ref`). No sshd hardening / users / password in any image —
   those belong to the Terraform cloud-init user-data at VM creation.
-- **VM console (noVNC / xterm.js / SPICE)**: two booleans, set per template and
-  per VM (Ansible: `vm_console_defaults` + per-`vm_templates[]` `console`;
-  Terraform: `vm_defaults.console` + per-VM `vms.<name>.console`). `xtermjs`
+- **VM console (noVNC / xterm.js / SPICE)**: two booleans, set per VM
+  (Terraform: `vm_defaults.console` + per-VM `vms.<name>.console`). `xtermjs`
   (default **true**) adds the serial device (`serial0`) for **xterm.js**, which
   is independent of the display; `spice` (default **false**) selects the display
   — `qxl` (**SPICE**) vs `std` (**noVNC**) — so noVNC and SPICE are mutually
-  exclusive. noVNC is built into PVE and needs only the VGA display. A template
-  built with `spice: true` installs `spice-vdagent` in the guest (GUI clipboard /
-  dynamic resolution) and adds SPICE audio automatically. The
-  NixOS flake keeps `console=ttyS0` plus `getty@tty1`/`serial-getty@ttyS0` (both
-  `Restart=always`) so both consoles are usable. The serial line is
-  **single-client**: a leftover `qm terminal` (Ctrl+O to exit) or a second serial
-  viewer blocks xterm.js.
+  exclusive. noVNC is built into PVE and needs only the VGA display. The
+  image-import model does not bake `spice-vdagent`; install it in the guest if
+  you need GUI clipboard / dynamic resolution (SPICE audio is added
+  automatically). The NixOS flake keeps `console=ttyS0` plus
+  `getty@tty1`/`serial-getty@ttyS0` (both `Restart=always`) so both consoles are
+  usable. The serial line is **single-client**: a leftover `qm terminal` (Ctrl+O
+  to exit) or a second serial viewer blocks xterm.js.
 
 ## Roadmap / Future Work (decided, not yet implemented)
 
@@ -559,8 +551,8 @@ whenever a new converged convention is decided.
   - **Phase 0 — multi-node WITHOUT cluster** (usable today): add a second PVE
     host to `ansible/inventory/hosts.yml` + a `host_vars/<host>/` pair; gives
     capacity + per-VM placement. Already supported end-to-end: per-host role
-    runs, `vm_templates[]`/`terraform.tfvars` `templates` per-node entries,
-    VM `node_name`, `nodes.<node>.host` SSH prechecks. No live migration, no self-heal.
+    runs, the per-node `nodes`/provider aliases in `terraform/`, VM `node_name`,
+    `nodes.<node>.host` SSH prechecks. No live migration, no self-heal.
   - **Phase 1 — `cluster` slice** (corosync): ordered orchestration play
     `pve-cluster.yml` (probe leader, `pvecm create` on leader, `pvecm add` on
     the rest, idempotent via `pvecm status`), gated default-off

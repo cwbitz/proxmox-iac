@@ -1,0 +1,57 @@
+#cloud-config
+# Arch Linux cloudimg first-boot bootstrap (pacman + systemd). The image may
+# lack sudo and cloud-guest-utils (growpart); both are installed in bootcmd
+# (init stage) before the users-groups / growpart modules run.
+hostname: ${hostname}
+timezone: ${timezone}
+disable_root: false
+
+users:
+  - name: ${admin_user}
+    groups: [${admin_groups}]
+    shell: ${shell}
+    sudo: "ALL=(ALL) ALL"
+    lock_passwd: false
+    plain_text_passwd: "${admin_pass}"
+%{ if admin_ssh_key != "" }
+    ssh_authorized_keys:
+      - ${admin_ssh_key}
+%{ endif }
+  - name: root
+    lock_passwd: false
+    plain_text_passwd: "${root_pass}"
+%{ if root_login_allowed && root_ssh_key != "" }
+    ssh_authorized_keys:
+      - ${root_ssh_key}
+%{ endif }
+
+%{ if hardening }
+write_files:
+  - path: /etc/ssh/sshd_config.d/99-security-hardening.conf
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin ${permit_root_login}
+%{ endif }
+
+bootcmd:
+%{ if mirror_root != "" }
+  # \$repo / \$arch are literal pacman placeholders (escaped so the shell does
+  # not expand them to empty).
+  - [cloud-init-per, once, mirror, sh, -c, 'sed -i "1i Server = ${mirror_root}/archlinux/\$repo/os/\$arch" /etc/pacman.d/mirrorlist']
+%{ endif }
+  - [cloud-init-per, once, ensure-sudo, sh, -c, 'command -v sudo >/dev/null 2>&1 || pacman -Sy --noconfirm sudo || true']
+  - [cloud-init-per, once, ensure-growpart, sh, -c, 'command -v growpart >/dev/null 2>&1 || pacman -Sy --noconfirm cloud-guest-utils || true']
+
+runcmd:
+  - pacman -Sy --noconfirm ${join(" ", packages)}
+  - systemctl enable --now qemu-guest-agent
+  - hostnamectl set-hostname ${hostname}
+  - truncate -s 0 /etc/machine-id
+%{ if length(ntp_servers) > 0 }
+  - sed -i 's|^#\?NTP=.*|NTP=${join(" ", ntp_servers)}|' /etc/systemd/timesyncd.conf
+  - systemctl enable --now systemd-timesyncd
+%{ endif }
+%{ if hardening }
+  - systemctl restart sshd
+%{ endif }
+  - rm -f /var/log/*.log

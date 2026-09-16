@@ -1,16 +1,15 @@
 ---
-# Build NixOS cloud-init VM templates on the CONTROL NODE (which must have Nix
-# + nixos-generators installed), then import them on the PVE host.
-# Run via `make ans-nixos-templates`. Configure `nixos_templates` in
-# group_vars/pve/vars.yml (name / vm_id / flake_ref per template).
+# Build NixOS cloud-init VM images on the CONTROL NODE (which must have Nix +
+# nixos-generators installed), then place them on the PVE host's iso storage
+# for Terraform to import (disk.file_id). Run via `make ans-nixos-templates`.
+# Configure `nixos_templates` in group_vars/pve/vars.yml (name / flake_ref).
 # The Nix binary-cache substituter of the build machine is set from the same
-# package_mirror_provider / package_mirror_base_url used for the Linux templates.
+# package_mirror_provider / package_mirror_base_url used for the PVE host.
 #
-# This is a SEPARATE path from the virt-customize pipeline: the qcow2 is
-# "compiled" from a NixOS flake (nixos-generators) instead of being downloaded
-# and modified. The `openstack` format ships cloud-init, so the Terraform
-# cloud-init user-data injection (admin user / keys / sshd hardening) works
-# unchanged.
+# This is a SEPARATE path from the Terraform image catalog: the qcow2 is
+# "compiled" from a NixOS flake (nixos-generators) instead of being downloaded.
+# The `openstack` format ships cloud-init, so the Terraform cloud-init user-data
+# injection (admin user / keys / sshd hardening) works unchanged.
 
 - name: "NixOS templates: build on the control node (Nix builder)"
   hosts: localhost
@@ -190,24 +189,12 @@
       loop_control:
         label: "{{ item.item.name }}"
 
-- name: "NixOS templates: import on the PVE host"
+- name: "NixOS templates: place the built images on the PVE host"
   hosts: pve
   gather_facts: false
   become: true
   tasks:
-    - name: Assert the PVE template storage is configured
-      ansible.builtin.assert:
-        that:
-          - vm_template_defaults.storage | default('') | length > 0
-        fail_msg: >-
-          Set vm_template_defaults.storage in group_vars/pve/vars.yml.
-
-    - name: List existing PVE templates
-      ansible.builtin.command: qm list
-      changed_when: false
-      register: nixos_qm_list
-
-    - name: Import each NixOS image as a PVE template
+    - name: Place each NixOS image for Terraform file_id import
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/pve/tasks/templates_nixos_item.yml"
       loop: "{{ nixos_templates }}"
       loop_control:

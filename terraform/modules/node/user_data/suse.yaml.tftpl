@@ -1,0 +1,54 @@
+#cloud-config
+# openSUSE Leap first-boot bootstrap (zypper + systemd). The Leap Minimal VM
+# root filesystem is expanded by cloud-init growpart (the old templates used
+# virt-resize for this).
+hostname: ${hostname}
+timezone: ${timezone}
+disable_root: false
+
+users:
+  - name: ${admin_user}
+    groups: [${admin_groups}]
+    shell: ${shell}
+    sudo: "ALL=(ALL) ALL"
+    lock_passwd: false
+    plain_text_passwd: "${admin_pass}"
+%{ if admin_ssh_key != "" }
+    ssh_authorized_keys:
+      - ${admin_ssh_key}
+%{ endif }
+  - name: root
+    lock_passwd: false
+    plain_text_passwd: "${root_pass}"
+%{ if root_login_allowed && root_ssh_key != "" }
+    ssh_authorized_keys:
+      - ${root_ssh_key}
+%{ endif }
+
+%{ if hardening }
+write_files:
+  - path: /etc/ssh/sshd_config.d/99-security-hardening.conf
+    content: |
+      PasswordAuthentication no
+      PermitRootLogin ${permit_root_login}
+%{ endif }
+
+bootcmd:
+  - [cloud-init-per, once, ensure-growpart, sh, -c, 'command -v growpart >/dev/null 2>&1 || (zypper --non-interactive install -y cloud-utils-growpart || zypper --non-interactive install -y growpart) || true']
+
+runcmd:
+%{ if mirror_root != "" }
+  - sed -i 's|https\?://\(cdn\|download\)\.opensuse\.org|${mirror_root}/opensuse|g' /etc/zypp/repos.d/*.repo || true
+%{ endif }
+  - zypper --non-interactive install -y ${join(" ", packages)}
+  - systemctl enable --now qemu-guest-agent
+  - hostnamectl set-hostname ${hostname}
+  - truncate -s 0 /etc/machine-id
+%{ if length(ntp_servers) > 0 }
+  - sed -i 's|^#\?NTP=.*|NTP=${join(" ", ntp_servers)}|' /etc/systemd/timesyncd.conf
+  - systemctl enable --now systemd-timesyncd
+%{ endif }
+%{ if hardening }
+  - systemctl restart sshd
+%{ endif }
+  - rm -f /var/log/*.log

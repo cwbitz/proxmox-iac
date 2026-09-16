@@ -1,0 +1,40 @@
+#cloud-config
+# FreeBSD 15.1 first-boot bootstrap (nuageinit, NOT cloud-init).
+# nuageinit supports users / ssh keys / timezone / runcmd; its write_files does
+# NOT create parent directories, so the sshd hardening drop-in is written from
+# runcmd. The v2 network-config is supplied separately by the node module.
+hostname: ${hostname}
+disable_root: false
+
+users:
+  - name: ${admin_user}
+    groups: [${admin_groups}]
+    shell: ${shell}
+    lock_passwd: false
+    plain_text_passwd: "${admin_pass}"
+%{ if admin_ssh_key != "" }
+    ssh_authorized_keys:
+      - ${admin_ssh_key}
+%{ endif }
+  - name: root
+    lock_passwd: false
+    plain_text_passwd: "${root_pass}"
+%{ if root_login_allowed && root_ssh_key != "" }
+    ssh_authorized_keys:
+      - ${root_ssh_key}
+%{ endif }
+
+runcmd:
+  - cp /usr/share/zoneinfo/${timezone} /etc/localtime
+%{ if length(packages) > 0 }
+  # FreeBSD has no systemd/cloud-init package module here; install explicitly.
+  - env ASSUME_ALWAYS_YES=yes pkg install -y ${join(" ", packages)}
+  - sysrc qemu_guest_agent_enable="YES"
+  - service qemu-guest-agent start
+  - sh -c 'mkdir -p /usr/local/etc/sudoers.d; printf "%%wheel ALL=(ALL) ALL\n" > /usr/local/etc/sudoers.d/00-wheel; chmod 440 /usr/local/etc/sudoers.d/00-wheel'
+%{ endif }
+%{ if hardening }
+  - sh -c 'mkdir -p /etc/ssh/sshd_config.d; printf "PasswordAuthentication no\nPermitRootLogin ${permit_root_login}\n" > /etc/ssh/sshd_config.d/99-security-hardening.conf; grep -q "sshd_config.d" /etc/ssh/sshd_config || echo "Include /etc/ssh/sshd_config.d/*.conf" >> /etc/ssh/sshd_config'
+  - service sshd restart
+%{ endif }
+  - rm -f /var/log/*.log

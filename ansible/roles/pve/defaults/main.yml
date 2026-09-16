@@ -26,19 +26,11 @@ package_mirror_root: >-
     (package_mirror_base_url | default('') | trim | length > 0)
     | ternary(package_mirror_base_url, package_mirror_presets.get(package_mirror_provider | default(''), ''))
   }}
-# Per-OS repository sub-path under the mirror ROOT (used by template builds and
-# the host Debian rewrite). nixos is only used for the build-machine substituter.
+# Per-OS repository sub-path under the mirror ROOT. Only the PVE host's Debian
+# archive rewrite uses this now; VM guest mirrors are configured Terraform-side
+# (`vm_mirror_root`).
 package_mirror_os_path:
   debian: /debian
-  ubuntu: /ubuntu
-  kali: /kali
-  rocky: /rocky
-  almalinux: /almalinux
-  fedora: /fedora
-  opensuse: /opensuse
-  archlinux: /archlinux
-  freebsd: /freebsd-pkg
-  nixos: /nix-channels/store
 
 # --- base -------------------------------------------------------------
 # Proxmox serves the no-subscription repo over http: the download.proxmox.com
@@ -210,104 +202,10 @@ pbs_services:
 pbs_user: backup@pbs
 pbs_role: DatastoreBackup
 
-# --- Cloud-init VM templates (slice templates) -------------------------------
-# Template table (vm_templates / vm_template_defaults / vm_template_cache_dir)
-# is configured in group_vars/pve/vars.yml.
-# Internal: official cloud-init image URL patterns per (os, os_version, arch).
-# NixOS is not included (no official cloud-init image).
-vm_template_presets:
-  debian:
-    url: "https://cloud.debian.org/images/cloud/{{ os_version }}/latest/debian-{{ os_version_number }}-{{ flavor }}-{{ arch }}.qcow2"
-    checksum_url: "https://cloud.debian.org/images/cloud/{{ os_version }}/latest/SHA512SUMS"
-    checksum_algorithm: sha512
-    # Debian's cloud path uses the codename while the image filename uses the
-    # numeric release; os_version_number is derived from this map.
-    version_map:
-      trixie: "13"
-      bookworm: "12"
-      bullseye: "11"
-      buster: "10"
-    arch_naming:
-      x86_64: amd64
-      aarch64: arm64
-    flavor_default: generic
-  ubuntu:
-    url: "https://cloud-images.ubuntu.com/releases/{{ os_version }}/release/ubuntu-{{ os_version }}-server-cloudimg-{{ arch }}.img"
-    checksum_url: "https://cloud-images.ubuntu.com/releases/{{ os_version }}/release/SHA256SUMS"
-    checksum_algorithm: sha256
-    arch_naming:
-      x86_64: amd64
-      aarch64: arm64
-    flavor_default: genericcloud
-  rocky:
-    url: "https://dl.rockylinux.org/pub/rocky/{{ os_version }}/images/{{ arch }}/Rocky-{{ os_version }}-GenericCloud-Base.latest.{{ arch }}.qcow2"
-    checksum_url: "https://dl.rockylinux.org/pub/rocky/{{ os_version }}/images/{{ arch }}/CHECKSUM"
-    checksum_algorithm: sha256
-    arch_naming:
-      x86_64: x86_64
-      aarch64: aarch64
-    flavor_default: GenericCloud
-  almalinux:
-    url: "https://repo.almalinux.org/almalinux/{{ os_version }}/cloud/{{ arch }}/images/AlmaLinux-{{ os_version }}-GenericCloud-latest.{{ arch }}.qcow2"
-    checksum_url: "https://repo.almalinux.org/almalinux/{{ os_version }}/cloud/{{ arch }}/images/CHECKSUM"
-    checksum_algorithm: sha256
-    arch_naming:
-      x86_64: x86_64
-      aarch64: aarch64
-    flavor_default: GenericCloud
-  fedora:
-    url: "https://download.fedoraproject.org/pub/fedora/linux/releases/{{ os_version }}/Cloud/\
-          {{ arch }}/images/Fedora-Cloud-Base-{{ flavor }}-{{ os_version }}-{{ build }}.{{ arch }}.qcow2"
-    checksum_url: "https://download.fedoraproject.org/pub/fedora/linux/releases/{{ os_version }}/Cloud/\
-          {{ arch }}/images/Fedora-Cloud-{{ os_version }}-{{ build }}-{{ arch }}-CHECKSUM"
-    checksum_algorithm: sha256
-    arch_naming:
-      x86_64: x86_64
-      aarch64: aarch64
-    flavor_default: Generic
-    build: "1.7"
-  opensuse:
-    url: "https://download.opensuse.org/distribution/leap/{{ os_version }}/appliances/Leap-{{ os_version }}-Minimal-VM.{{ arch }}-Cloud.qcow2"
-    checksum_url: "https://download.opensuse.org/distribution/leap/{{ os_version }}/appliances/Leap-{{ os_version }}-Minimal-VM.{{ arch }}-Cloud.qcow2.sha256"
-    checksum_algorithm: sha256
-    arch_naming:
-      x86_64: x86_64
-      aarch64: aarch64
-    flavor_default: ""
-    # The Leap Minimal VM root filesystem is too small to install extra
-    # packages; expand it to resize_target_gb before customization.
-    resize_expand: /dev/sda3
-    resize_target_gb: 4
-  arch:
-    url: "https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-{{ arch }}-cloudimg.qcow2"
-    checksum_url: "https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-{{ arch }}-cloudimg.qcow2.SHA256"
-    checksum_algorithm: sha256
-    arch_naming:
-      x86_64: x86_64
-      aarch64: aarch64
-    flavor_default: ""
-  kali:
-    url: "https://kali.download/cloud-images/current/kali-linux-{{ os_version }}-cloud-{{ flavor }}-{{ arch }}.tar.xz"
-    checksum_url: "https://kali.download/cloud-images/current/SHA256SUMS"
-    checksum_algorithm: sha256
-    arch_naming:
-      x86_64: amd64
-      aarch64: arm64
-    flavor_default: genericcloud
-    archive: tar.xz
-  freebsd:
-    url: "https://download.freebsd.org/releases/VM-IMAGES/{{ os_version }}-RELEASE/{{ arch }}/Latest/\
-          FreeBSD-{{ os_version }}-RELEASE-{{ arch }}-{{ flavor }}.qcow2.xz"
-    checksum_url: "https://download.freebsd.org/releases/VM-IMAGES/{{ os_version }}-RELEASE/{{ arch }}/Latest/CHECKSUM.SHA256"
-    checksum_algorithm: sha256
-    checksum_format: bsd
-    arch_naming:
-      x86_64: amd64
-      aarch64: aarch64
-    flavor_default: BASIC-CLOUDINIT-ufs
-    ostype: other
-    archive: xz
-    # FreeBSD's root is UFS2, which the libguestfs appliance cannot mount (the
-    # Linux ufs driver needs `ufstype=ufs2`, and write support is unreliable).
-    # Import the stock cloud-init image without customization.
-    skip_customize: true
+# --- Prebuilt VM images (NixOS) -----------------------------------------------
+# Internal: iso-content directory on the PVE host where `make ans-nixos-templates`
+# places the built qcow2 for Terraform to import via disk.file_id. This matches
+# the Terraform `image_storage_id` (default `local`). NixOS is the ONLY image
+# still built outside Terraform (control-node Nix builder); all other OSes are
+# downloaded and imported directly by Terraform (terraform/images.tf).
+vm_image_iso_dir: /var/lib/vz/template/iso

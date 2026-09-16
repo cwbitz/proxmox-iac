@@ -50,11 +50,11 @@ host_sshd_hardening_enabled: true
 # permit_root_login: no
 
 # --- VM storage --------------------------------------------------------------
-# [REQUIRED] PVE storage that holds this node's VM disks AND the VM templates
-# built on it (e.g. local-lvm, local-zfs, a Ceph pool). There is NO default:
-# leaving it empty fails the run. It is emitted to Terraform as
-# nodes.<node>.storage_id and becomes the default disk storage for this node's
-# VMs (per-VM override: vms.<name>.disk_storage_id in terraform.tfvars).
+# [REQUIRED] PVE storage that holds this node's VM disks (e.g. local-lvm,
+# local-zfs, a Ceph pool). There is NO default: leaving it empty fails the run.
+# It is emitted to Terraform as nodes.<node>.storage_id and becomes the default
+# disk storage for this node's VMs (per-VM override: vms.<name>.disk_storage_id
+# in terraform.tfvars). VM base images are imported by Terraform (images.tf).
 vm_storage_id: local-lvm
 
 # --- PBS backup ---------------------------------------------------------------

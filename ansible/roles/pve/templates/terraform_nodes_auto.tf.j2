@@ -36,12 +36,17 @@ module "{{ prof.alias }}" {
   node          = var.nodes["{{ node }}"]
   vms           = { for name, vm in var.vms : name => vm if vm.node_name == "{{ node }}" }
 
+  images             = var.vm_images
+  image_storage_id   = var.image_storage_id
   snippet_storage_id = var.snippet_storage_id
   ssh_user           = var.ssh_user
   admin_user         = var.admin_user
   admin_pass         = var.admin_pass
   root_pass          = var.root_pass
   vm_defaults        = var.vm_defaults
+  timezone           = var.timezone
+  ntp_servers        = var.ntp_servers
+  vm_mirror_root     = var.vm_mirror_root
 }
 
 {% endfor %}

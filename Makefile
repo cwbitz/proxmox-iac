@@ -76,7 +76,7 @@ export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASS)
         check-deps check-ansible-collections install-sshpass-local install-passlib-local check-ssh-agent check-keychain \
         keychain-fetch verify-keychain-pin agent-setup check-nix-deps \
         ans-deps ans-lint host-bootstrap ans-pve ans-upgrade \
-        ans-templates ans-nixos-templates ssh-agent-load ans-vault-init ans-vault-edit ans-vault-view \
+        ans-nixos-templates ssh-agent-load ans-vault-init ans-vault-edit ans-vault-view \
         deploy-all clean
 
 help: ## Show available targets
@@ -141,9 +141,9 @@ tf-destroy: ssh-agent-load check-ssh-agent tf-init ## Destroy all resources of t
 # End-to-end flows (details in docs/runbooks.md -> Automation Paths):
 #   A. host-bootstrap  provision the PVE host (auto-connects root/ansible)
 #   B. vm-fleet    create VMs + backup jobs (Terraform)
-#   C. Operational ans-upgrade / ans-templates / ans-pve
+#   C. Operational ans-upgrade / ans-pve / ans-nixos-templates
 
-host-bootstrap: check-deps check-ansible-collections check-keychain ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local, templates)
+host-bootstrap: check-deps check-ansible-collections check-keychain ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local)
 	@echo ""
 	@echo "!! Connection user is SELECTED PER HOST (localhost probe), trying:"
 	@echo "!!   root password -> root agent key -> ansible password -> ansible agent key"
@@ -325,11 +325,7 @@ ans-upgrade: check-deps check-ansible-collections check-keychain ## PVE online d
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml -e require_fresh_install=false $(ANS_EXTRA)
 
-ans-templates: check-deps check-ansible-collections check-keychain ## Build cloud-init VM templates (pve role templates slice)
-	@$(KEYCHAIN_AGENT); \
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml --tags templates $(ANS_EXTRA)
-
-ans-nixos-templates: check-nix-deps check-ansible-collections check-keychain ## Build NixOS cloud-init templates (control-node Nix builder)
+ans-nixos-templates: check-nix-deps check-ansible-collections check-keychain ## Build NixOS images and place them for Terraform import (control-node Nix builder)
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos-templates.yml $(ANS_EXTRA)
 
