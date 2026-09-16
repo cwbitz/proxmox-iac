@@ -6,6 +6,9 @@
 # Addresses below use the RFC 5737 documentation range (192.0.2.0/24) —
 # placeholders. Keep your own IPAM.
 #
+# Per-OS copy-paste examples: terraform/examples/vms-by-os.tfvars.example
+# (one fully-commented `vms` block per supported OS image).
+#
 # Auto-generated bridge files (do NOT set their keys here):
 #   terraform/ansible.auto.tfvars    -> api_token          (make host-bootstrap)
 #   terraform/inventory.auto.tfvars  -> cluster_endpoint / node_endpoint / nodes
@@ -35,7 +38,8 @@ vm_mirror_root = "https://mirrors.tuna.tsinghua.edu.cn"  # [OPTIONAL] apt/pacman
 # --- Shared VM admin identity (all VMs; per-VM overrides in the vms map) ------
 # Credentials of the user cloud-init creates INSIDE each VM. This is a
 # Terraform-only concern, independent of the PVE host's `host_admin_user`.
-# Both are redacted in plan output (sensitive), but stay plaintext in this
+# Passwords are hashed at plan time (SHA-512 crypt) before reaching the
+# cloud-init snippet (which stores only the hash); the plaintext stays in this
 # gitignored file and in the state.
 admin_user = "admin"                       # [OPTIONAL] empty => no admin user
 admin_pass = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] empty => no admin password

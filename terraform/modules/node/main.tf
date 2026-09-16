@@ -188,6 +188,16 @@ locals {
 
   vm_ostype = { for name, vm in var.vms : name => var.images[vm.image].ostype }
 
+  # Passwords are hashed (SHA-512 crypt) via a deterministic per-VM salt so the
+  # cloud-init snippet carries ONLY the hash, never the plaintext. Empty
+  # password => empty hash. See `data.external.*_password` below.
+  vm_admin_pass_hash = {
+    for name, vm in var.vms : name => try(data.external.admin_password[name].result.hash, "")
+  }
+  vm_root_pass_hash = {
+    for name, vm in var.vms : name => try(data.external.root_password[name].result.hash, "")
+  }
+
   # cloud-init user-data is rendered per OS family. It carries the full
   # first-boot customization that used to be baked into the PVE template
   # (timezone, mirror, packages, qemu-guest-agent, machine-id) plus the
@@ -202,10 +212,10 @@ locals {
         mirror_root        = trimsuffix(var.vm_mirror_root, "/")
         packages           = local.vm_packages[name]
         admin_user         = admin.admin_user
-        admin_pass         = admin.admin_pass
+        admin_pass_hash    = local.vm_admin_pass_hash[name]
         admin_groups       = join(", ", admin.admin_groups)
         shell              = admin.shell
-        root_pass          = local.vm_root[name].root_pass
+        root_pass_hash     = local.vm_root_pass_hash[name]
         admin_ssh_key      = local.vm_ssh_pubkey[name]
         root_ssh_key       = local.vm_root_key[name]
         root_login_allowed = local.vm_root_login_allowed[name]
@@ -213,6 +223,30 @@ locals {
         hardening          = local.vm_has_key[name] && local.vm_harden[name]
       }
     )
+  }
+}
+
+# --- Password hashing (snippet stores only the SHA-512 crypt hash) ------------
+# Runs on the control node (needs python3 + openssl). The per-VM salt is derived
+# from the VM name, so the hash is stable across plans.
+data "external" "admin_password" {
+  # for_each keys must not derive from sensitive values, so key on the VM map
+  for_each = var.vms
+
+  program = ["python3", "${path.module}/scripts/hash_password.py"]
+  query = {
+    password = local.vm_admin[each.key].admin_pass
+    salt     = substr(sha256(each.key), 0, 16)
+  }
+}
+
+data "external" "root_password" {
+  for_each = var.vms
+
+  program = ["python3", "${path.module}/scripts/hash_password.py"]
+  query = {
+    password = local.vm_root[each.key].root_pass
+    salt     = substr(sha256(each.key), 0, 16)
   }
 }
 
@@ -353,6 +387,8 @@ resource "proxmox_virtual_environment_vm" "this" {
   depends_on = [
     terraform_data.image_precheck,
     terraform_data.image_prepare,
+    proxmox_virtual_environment_file.user_data,
+    proxmox_virtual_environment_file.freebsd_network,
   ]
 
   name            = each.key
@@ -439,8 +475,8 @@ resource "proxmox_virtual_environment_vm" "this" {
         servers = local.vm_dns[each.key].servers
       }
     }
-    user_data_file_id    = proxmox_virtual_environment_file.user_data[each.key].id
-    network_data_file_id = local.vm_os[each.key] == "freebsd" ? proxmox_virtual_environment_file.freebsd_network[each.key].id : null
+    user_data_file_id    = "${var.snippet_storage_id}:snippets/${each.key}-user-data.yaml"
+    network_data_file_id = local.vm_os[each.key] == "freebsd" ? "${var.snippet_storage_id}:snippets/${each.key}-network-config.yaml" : null
   }
 
   vga {

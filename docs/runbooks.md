@@ -100,6 +100,10 @@ users are provisioned with the right keys.
    plus optional per-VM `admin_*` overrides and a `backup` block)
 3. `make tf-apply` (runs the image precheck + on-host preparation, then creates the VM)
 
+> Copy-paste starting points: `terraform/examples/vms-by-os.tfvars.example`
+> has one fully-commented block per supported OS (with suggested minimum disk
+> sizes and the family-specific caveats).
+
 ## VM Console (noVNC / xterm.js / SPICE)
 
 Three ways to reach a VM console; they differ in what they need and are NOT all
@@ -275,6 +279,14 @@ defaults to `prohibit-password`). Each VM may override any of them (`admin_user`
 a pubkey → never harden (password-only login, security relies on the VM network
 boundary).
 
+**Password handling (B1)**: `admin_pass` / `root_pass` are never written to the
+snippet as plaintext. Terraform hashes them at plan time (SHA-512 crypt, `$6$…`)
+via `modules/node/scripts/hash_password.py` (needs `python3` + `openssl` on the
+control node) with a deterministic per-VM salt, and the user-data uses
+`hashed_passwd` (cloud-init) / `passwd` (FreeBSD nuageinit). The plaintext still
+lives in `terraform.tfvars` and in the Terraform **state** — protect those with
+state encryption (see "Secrets & State") and prefer SSH keys over passwords.
+
 ## VM base images (Terraform image catalog)
 
 There are **no Ansible-built PVE templates** anymore (except NixOS, see below).
@@ -345,6 +357,12 @@ Notes:
   cannot turn a tarball into a disk.
 - The kernel/systemd customization for every family (timezone / NTP / mirror /
   packages / guest agent / machine-id) is in `modules/node/user_data/<os>.yaml.tftpl`.
+- **Windows / macOS are NOT supported** by this model. Windows is not
+  cloud-init native (PVE uses **cloudbase-init** with `citype=configdrive2`) and
+  has no free ready-made cloud image nor an offline way to install
+  cloudbase-init / the guest agent — a golden image must be hand-built and
+  sysprep'd (see AGENTS.md roadmap). macOS has no cloud-init at all (OpenCore
+  hackintosh boot is not a cloud-image workflow).
 
 ### NixOS images (opt-in, separate path)
 

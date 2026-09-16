@@ -380,7 +380,12 @@ whenever a new converged convention is decided.
     `docs/runbooks.md`).
     **Terraform** has no client-side encryption and relies on a remote backend
     with encryption at rest. `admin_user`/`admin_pass`/`root_pass` stay
-    `sensitive` (display redaction only).
+    `sensitive` (display redaction only). **Passwords are hashed before reaching
+    the cloud-init snippet**: `modules/node/scripts/hash_password.py` computes a
+    deterministic-salt SHA-512 crypt hash at plan time (needs `python3` +
+    `openssl`) and the user-data uses `hashed_passwd` (cloud-init) / `passwd`
+    (FreeBSD nuageinit) — the snippet never contains the plaintext. The
+    plaintext remains in tfvars and state, so state encryption still matters.
   - **State backend is the operator's choice** (`TF_BACKEND=local|s3`, default
     `local`; never forced). `make tf-backend` generates the gitignored
     `terraform/backend.auto.tf`; `s3` covers AWS S3 and any S3-compatible store
@@ -495,6 +500,18 @@ whenever a new converged convention is decided.
   app secrets — note those do **not** keep values out of state. `ephemeral` +
   write-only remains blocked by bpg/proxmox (no write-only attribute for the
   cloud-init snippet / VM admin fields).
+- **Windows guests via cloudbase-init (future milestone, NOT implemented)**:
+  Windows is not cloud-init native; PVE uses **cloudbase-init** with
+  `citype=configdrive2` (the default for Windows ostypes). The Linux
+  image-import + cloud-init first-boot model does NOT apply: there is no free
+  ready-made Windows cloud image and no offline (preprocessor-time) way to
+  install cloudbase-init / the guest agent. A golden image must be built by hand
+  (Windows install + VirtIO drivers + cloudbase-init + qemu-guest-agent, then
+  sysprep) and imported by Terraform (`method = "iso"` + `prepare = "none"`, or
+  a VHDX -> qcow2 preprocessor step). Adding it needs a new `os = "windows"`
+  family, a cloudbase-init user-data renderer, and OVMF/TPM handling. macOS is
+  also out of scope (no cloud-init/cloudbase-init; OpenCore hackintosh boot is
+  not a cloud-image model).
 - **Container stacks on Docker host VMs — ownership split**: Terraform owns
   the **clean node** (VM lifecycle, static IP, cloud-init user-data, guest
   agent); the Docker container stack (networks, volumes, images, compose

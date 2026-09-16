@@ -6,6 +6,12 @@ terraform {
       source  = "bpg/proxmox"
       version = "~> 0.111"
     }
+    # Used by modules/node to hash VM passwords (SHA-512 crypt) so the cloud-init
+    # snippets never contain plaintext passwords.
+    external = {
+      source  = "hashicorp/external"
+      version = "~> 2.3"
+    }
   }
 
   # Optional: remote state backends (pg / S3) for shared control planes.

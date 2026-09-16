@@ -9,6 +9,9 @@ terraform {
     proxmox = {
       source = "bpg/proxmox"
     }
+    external = {
+      source = "hashicorp/external"
+    }
   }
 }
 
