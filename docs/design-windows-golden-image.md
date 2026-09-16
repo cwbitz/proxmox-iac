@@ -1,6 +1,7 @@
 # Design: Windows guests via cloudbase-init (golden image)
 
-Status: **scaffolding implemented, image build + end-to-end test pending.**
+Status: **golden image built and verified end-to-end** (on-PVE unattended
+`qm` + autounattend flow). The Packer template remains a reference.
 Scope: how Windows VMs fit (and do not fit) the Terraform image-import model of
 this repo, and what is already wired versus what still requires a hand-built
 image.
@@ -96,6 +97,24 @@ generalize with `sysprep`, shut down, and emit a qcow2. See `packer/README.md`
 for the variables (Windows ISO URL, virtio-win ISO URL, output directory) and
 how to run it. This is a **reference** template (untested in this repo's CI
 because it needs a licensed Windows ISO and KVM/swtpm).
+
+### 3.3 On-PVE unattended build (verified)
+
+The image was produced entirely on the PVE node with `qm` + an autounattend CD
+(no Packer): a SATA system disk (so Setup needs no VirtIO storage driver), UEFI
++ TPM, the Windows and virtio-win ISOs and an autounattend CD that carries the
+`w11/amd64` drivers, `autounattend-pve.xml` and `provision-golden.ps1`. On first
+logon the provisioner installs the VirtIO drivers + qemu-guest-agent, installs
+and configures cloudbase-init, then `sysprep /generalize /oobe /shutdown`. The
+disk is converted with `qemu-img convert -O qcow2` to
+`<image_storage_id>:iso/windows-11-golden.img`. The exact commands and the
+working assets live in `packer/README.md`, `packer/http/autounattend-pve.xml`
+and `packer/scripts/provision-golden.ps1`.
+
+Verified: the imported image boots on a VirtIO **SCSI** disk (vioscsi is
+installed by the provisioner; no SATA is required at deploy), qemu-guest-agent
+reports up, and cloudbase-init applies hostname/timezone/admin user + password
+and configures the WinRM HTTPS listener from the PVE configdrive2 metadata.
 
 ## 4. cloudbase-init configuration (baked into the image)
 

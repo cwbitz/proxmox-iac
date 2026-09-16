@@ -2,7 +2,7 @@
 # Run inside the Windows build VM (Packer provisioner / first logon).
 $ErrorActionPreference = 'Stop'
 
-$v = Get-Volume | Where-Object { $_.FileSystemLabel -eq 'virtio-win' } | Select-Object -First 1
+$v = Get-Volume | Where-Object { $_.FileSystemLabel -like 'virtio-win*' } | Select-Object -First 1
 if (-not $v) { throw 'virtio-win CD not found (expected filesystem label "virtio-win").' }
 $root = "$($v.DriveLetter):\"
 Write-Host "virtio-win CD at $root"
