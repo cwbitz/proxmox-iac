@@ -230,8 +230,22 @@ vms = {
   #     { device = "hostpci1", mapping = "gpu-audio", pcie = true },
   #   ]
   # }
-  #
-  # Windows 11 (NOT supported by the current image-import model — see
-  # docs/runbooks.md): requires a hand-built cloudbase-init golden image,
-  # ostype=win11, bios=ovmf (+ EFI disk) and a TPM.
+
+  # ==========================================================================
+  # Windows 11 (family: windows | method: iso + prepare none | min disk 64 GB)
+  # Requires a hand-built cloudbase-init golden image (see
+  # docs/design-windows-golden-image.md and packer/): UEFI + TPM 2.0.
+  # ==========================================================================
+  # windows-01 = {
+  #   vm_id        = 1012
+  #   node_name    = "pve-node-1"
+  #   image        = "windows-11"
+  #   cores        = 4
+  #   memory_mb    = 8192
+  #   disk_size_gb = 64
+  #   bios         = "ovmf"   # UEFI; the EFI vars disk is created automatically
+  #   tpm          = true     # TPM 2.0 (required by Windows 11)
+  #   tags         = ["windows"]
+  #   on_boot      = false
+  # }
 }

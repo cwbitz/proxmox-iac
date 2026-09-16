@@ -6,11 +6,14 @@
 #                      disk.import_from. No PVE template, no clone.
 # method = "iso"     : the file lives on an iso-content storage and is imported
 #                      via disk.file_id. Used for archives that must be prepared
-#                      on the host (prepare = "xz" | "tar-qcow2") and for
-#                      prebuilt images (prepare = "none", e.g. NixOS).
+#                      on the host (prepare = "xz" | "tar-qcow2" | "vhdx-qcow2"
+#                      | "vmdk-qcow2") or for prebuilt images (prepare = "none",
+#                      e.g. NixOS or a hand-built Windows golden image).
 #
 # The `os` value selects the cloud-init user-data family rendered by
-# modules/node (debian | rhel | suse | arch | kali | freebsd | nixos).
+# modules/node (debian | rhel | suse | arch | kali | freebsd | nixos | windows).
+# `windows` renders cloudbase-init user-data (configdrive2) instead of cloud-init
+# — see docs/design-windows-golden-image.md.
 #
 # `file_name` is the image on the datastore: for method "import" the downloaded
 # qcow2; for method "iso" the final disk imported by the VM (e.g. after
@@ -106,6 +109,19 @@ variable "vm_images" {
       prepare   = "none"
       file_name = "nixos-generic.qcow2"
     }
+    # Windows 11 golden image. There is NO free ready-made cloud image, so it is
+    # built out-of-band (Packer or manual + sysprep) and must ship VirtIO drivers,
+    # qemu-guest-agent and cloudbase-init. See docs/design-windows-golden-image.md.
+    # Default: place the converted qcow2 on the image storage as the file below
+    # (prepare "none"). If instead you publish the VHDX/VMDK at a URL, set
+    # prepare = "vhdx-qcow2"/"vmdk-qcow2" and archive_name.
+    "windows-11" = {
+      os        = "windows"
+      method    = "iso"
+      prepare   = "none"
+      file_name = "windows-11-golden.img"
+      ostype    = "win11"
+    }
   }
   validation {
     condition = alltrue([
@@ -115,15 +131,15 @@ variable "vm_images" {
   }
   validation {
     condition = alltrue([
-      for img in values(var.vm_images) : contains(["none", "xz", "tar-qcow2"], img.prepare)
+      for img in values(var.vm_images) : contains(["none", "xz", "tar-qcow2", "vhdx-qcow2", "vmdk-qcow2"], img.prepare)
     ])
-    error_message = "vm_images.<name>.prepare must be 'none', 'xz' or 'tar-qcow2'."
+    error_message = "vm_images.<name>.prepare must be 'none', 'xz', 'tar-qcow2', 'vhdx-qcow2' or 'vmdk-qcow2'."
   }
   validation {
     condition = alltrue([
-      for img in values(var.vm_images) : contains(["debian", "rhel", "suse", "arch", "kali", "freebsd", "nixos"], img.os)
+      for img in values(var.vm_images) : contains(["debian", "rhel", "suse", "arch", "kali", "freebsd", "nixos", "windows"], img.os)
     ])
-    error_message = "vm_images.<name>.os must be one of: debian, rhel, suse, arch, kali, freebsd, nixos."
+    error_message = "vm_images.<name>.os must be one of: debian, rhel, suse, arch, kali, freebsd, nixos, windows."
   }
   validation {
     condition = alltrue([

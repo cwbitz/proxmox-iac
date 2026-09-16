@@ -1,0 +1,29 @@
+#cloud-config
+# Windows / cloudbase-init user-data. PVE uses citype=configdrive2 for Windows
+# ostypes; cloudbase-init reads this user-data and applies it. See
+# docs/design-windows-golden-image.md.
+#
+# NOTE: unlike Linux cloud-init, cloudbase-init expects a PLAINTEXT password on
+# Windows (it has no crypt-hash key), so this file intentionally carries the
+# admin password in clear. Keep the snippet storage root-only and protect the
+# Terraform state.
+#
+# Supported directives (cloudbase-init subset): write_files, set_timezone,
+# set_hostname, ntp, groups, users, runcmd.
+set_hostname: ${hostname}
+set_timezone: ${timezone}
+%{ if length(ntp_servers) > 0 }
+ntp:
+  enabled: true
+  servers: ${jsonencode(ntp_servers)}
+%{ endif }
+%{ if admin_user != "" }
+users:
+  - name: ${admin_user}
+    groups: ${admin_groups_json}
+    passwd: "${admin_pass}"
+%{ if admin_ssh_key != "" }
+    ssh_authorized_keys:
+      - ${admin_ssh_key}
+%{ endif }
+%{ endif }

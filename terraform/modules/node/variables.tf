@@ -70,6 +70,7 @@ variable "vms" {
       spice   = optional(bool)
     }))
     bios = optional(string, "seabios")
+    tpm  = optional(bool, false)
     hostpci = optional(list(object({
       device  = string
       mapping = optional(string, "")

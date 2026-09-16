@@ -342,6 +342,7 @@ Notes:
 | `kali-2026.2-genericcloud` | kali | iso / `tar-qcow2` | yes |
 | `freebsd-15.1-basic-cloudinit-ufs` | freebsd | iso / `xz` | yes |
 | `nixos-generic` | nixos | iso / none (built by `make ans-nixos-templates`) | needs builder |
+| `windows-11` | windows | iso / none (hand-built golden image, see design doc) | needs image |
 
 Notes:
 
@@ -357,12 +358,13 @@ Notes:
   cannot turn a tarball into a disk.
 - The kernel/systemd customization for every family (timezone / NTP / mirror /
   packages / guest agent / machine-id) is in `modules/node/user_data/<os>.yaml.tftpl`.
-- **Windows / macOS are NOT supported** by this model. Windows is not
-  cloud-init native (PVE uses **cloudbase-init** with `citype=configdrive2`) and
-  has no free ready-made cloud image nor an offline way to install
-  cloudbase-init / the guest agent — a golden image must be hand-built and
-  sysprep'd (see AGENTS.md roadmap). macOS has no cloud-init at all (OpenCore
-  hackintosh boot is not a cloud-image workflow).
+- **Windows**: supported through a hand-built **cloudbase-init** golden image
+  (PVE `citype=configdrive2`, `ostype=win11`, UEFI + TPM 2.0). Scaffolding is in
+  place (`windows-11` catalog entry, `os=windows` user-data family, per-VM
+  `tpm`/`bios=ovmf`, `prepare=vhdx-qcow2`, reference `packer/` build) — see
+  `docs/design-windows-golden-image.md`. **macOS is NOT supported** (no
+  cloud-init/cloudbase-init; OpenCore hackintosh boot is not a cloud-image
+  workflow).
 
 ### NixOS images (opt-in, separate path)
 

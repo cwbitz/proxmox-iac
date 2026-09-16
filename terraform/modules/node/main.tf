@@ -64,6 +64,12 @@ locals {
       shell    = "/bin/bash"
       packages = []
     }
+    windows = {
+      # cloudbase-init does not consume these, but the local needs a value.
+      groups   = ["Administrators"]
+      shell    = "cmd.exe"
+      packages = []
+    }
   }
 
   vm_admin_groups = {
@@ -212,9 +218,12 @@ locals {
         mirror_root        = trimsuffix(var.vm_mirror_root, "/")
         packages           = local.vm_packages[name]
         admin_user         = admin.admin_user
+        admin_pass         = admin.admin_pass
         admin_pass_hash    = local.vm_admin_pass_hash[name]
         admin_groups       = join(", ", admin.admin_groups)
+        admin_groups_json  = jsonencode(admin.admin_groups)
         shell              = admin.shell
+        root_pass          = local.vm_root[name].root_pass
         root_pass_hash     = local.vm_root_pass_hash[name]
         admin_ssh_key      = local.vm_ssh_pubkey[name]
         root_ssh_key       = local.vm_root_key[name]
@@ -328,8 +337,11 @@ resource "terraform_data" "image_prepare" {
       iso_dir="$iso_root/template/iso"
       ssh $ssh_opts ${var.ssh_user}@${var.node.host} \
         "sudo -n bash -c 'set -e; cd \"$iso_dir\"; rm -f \"${each.value.file_name}\" disk.raw; \
-         %{if each.value.prepare == "xz"}xz -dc \"${each.value.archive_name}\" > \"${each.value.file_name}\";%{else}tar -xf \"${each.value.archive_name}\"; qemu-img convert -f raw -O qcow2 disk.raw \"${each.value.file_name}\"; rm -f disk.raw;%{endif} \
-         qemu-img info \"${each.value.file_name}\" >/dev/null'"
+         %{if each.value.prepare == "xz"}xz -dc \"${each.value.archive_name}\" > \"${each.value.file_name}\"; \
+         %{endif}%{if each.value.prepare == "tar-qcow2"}tar -xf \"${each.value.archive_name}\"; qemu-img convert -f raw -O qcow2 disk.raw \"${each.value.file_name}\"; rm -f disk.raw; \
+         %{endif}%{if each.value.prepare == "vhdx-qcow2"}qemu-img convert -f vhdx -O qcow2 \"${each.value.archive_name}\" \"${each.value.file_name}\"; \
+         %{endif}%{if each.value.prepare == "vmdk-qcow2"}qemu-img convert -f vmdk -O qcow2 \"${each.value.archive_name}\" \"${each.value.file_name}\"; \
+         %{endif}qemu-img info \"${each.value.file_name}\" >/dev/null'"
       echo "prepared ${each.value.file_name} on ${var.node_hostname}"
     EOT
   }
@@ -427,12 +439,24 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   # UEFI firmware ("ovmf") needs an EFI vars disk; created automatically.
+  # `pre_enrolled_keys` enables Secure Boot (required by Windows 11).
   dynamic "efi_disk" {
     for_each = each.value.bios == "ovmf" ? [1] : []
     content {
+      datastore_id      = local.vm_storage[each.key]
+      file_format       = "raw"
+      type              = "4m"
+      pre_enrolled_keys = true
+    }
+  }
+
+  # Optional TPM 2.0 state device (Windows 11). Version can only be set at
+  # creation time, so changing `tpm` forces a replacement (documented).
+  dynamic "tpm_state" {
+    for_each = each.value.tpm ? [1] : []
+    content {
       datastore_id = local.vm_storage[each.key]
-      file_format  = "raw"
-      type         = "4m"
+      version      = "v2.0"
     }
   }
 

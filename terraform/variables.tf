@@ -190,6 +190,9 @@ variable "vms" {
     # auto-creates the required EFI disk. GPU passthrough does NOT require
     # OVMF — enable it only for UEFI-only guests (e.g. Windows 11).
     bios = optional(string, "seabios")
+    # TPM 2.0 state device (required by Windows 11; only add it when the guest
+    # needs it). Emits a `tpm_state` block on the VM's disk storage.
+    tpm = optional(bool, false)
     # Optional PCI(e) passthrough devices, one object per hostpciN. Prefer
     # `mapping` (a PVE resource mapping name created by the pve role) — it works
     # with api_token and survives hardware/slot changes. Raw `id` requires the

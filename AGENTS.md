@@ -500,7 +500,7 @@ whenever a new converged convention is decided.
   app secrets — note those do **not** keep values out of state. `ephemeral` +
   write-only remains blocked by bpg/proxmox (no write-only attribute for the
   cloud-init snippet / VM admin fields).
-- **Windows guests via cloudbase-init (future milestone, NOT implemented)**:
+- **Windows guests via cloudbase-init (future milestone; scaffolding landed)**:
   Windows is not cloud-init native; PVE uses **cloudbase-init** with
   `citype=configdrive2` (the default for Windows ostypes). The Linux
   image-import + cloud-init first-boot model does NOT apply: there is no free
@@ -508,10 +508,13 @@ whenever a new converged convention is decided.
   install cloudbase-init / the guest agent. A golden image must be built by hand
   (Windows install + VirtIO drivers + cloudbase-init + qemu-guest-agent, then
   sysprep) and imported by Terraform (`method = "iso"` + `prepare = "none"`, or
-  a VHDX -> qcow2 preprocessor step). Adding it needs a new `os = "windows"`
-  family, a cloudbase-init user-data renderer, and OVMF/TPM handling. macOS is
-  also out of scope (no cloud-init/cloudbase-init; OpenCore hackintosh boot is
-  not a cloud-image model).
+  `prepare = "vhdx-qcow2"`/`"vmdk-qcow2"` to convert on the host). Landed so
+  far: the `windows` user-data family + `windows-11` catalog entry, per-VM
+  `tpm = true` (TPM 2.0), `bios = "ovmf"` with `pre_enrolled_keys`, the
+  vhdx/vmdk->qcow2 preprocessor, a reference `packer/` build, and the design
+  doc `docs/design-windows-golden-image.md`. An end-to-end test still needs a
+  hand-built image. macOS is out of scope (no cloud-init/cloudbase-init;
+  OpenCore hackintosh boot is not a cloud-image model).
 - **Container stacks on Docker host VMs — ownership split**: Terraform owns
   the **clean node** (VM lifecycle, static IP, cloud-init user-data, guest
   agent); the Docker container stack (networks, volumes, images, compose
