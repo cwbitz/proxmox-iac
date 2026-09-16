@@ -447,6 +447,12 @@ resource "proxmox_virtual_environment_vm" "this" {
   machine         = "q35"
   stop_on_destroy = !each.value.agent_enabled
 
+  # PVE resolves q35 to a versioned machine type for OVMF (pc-q35-<ver>+pveN);
+  # ignore the resolved value so it does not show a perpetual in-place diff.
+  lifecycle {
+    ignore_changes = [machine]
+  }
+
   operating_system {
     type = local.vm_ostype[each.key]
   }
