@@ -317,6 +317,10 @@ Notes:
 - The image storage (`image_storage_id`, default `local`) must expose both
   `Import` and `Iso` content; the node module prechecks this. Enabling `Import`
   is required (Datacenter > Storage > Content > Import).
+- For `method = "iso"` with `prepare != "none"` (`xz` / `tar-qcow2` /
+  `vhdx-qcow2` / `vmdk-qcow2`) the archive is downloaded and converted **on the
+  PVE host**, then the downloaded archive is **deleted** — only the final disk
+  image is kept in `<image_storage_id>:iso/`.
 - Images are cached per node; the base image is downloaded once and shared by all
   VMs on the node that use it.
 - The VM disk (`disk_size_gb`) must be ≥ the image's virtual disk size (PVE

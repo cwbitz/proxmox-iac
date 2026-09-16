@@ -316,7 +316,7 @@ resource "terraform_data" "image_precheck" {
       %{for k, img in local.prebuilt_images}
       ssh $ssh_opts ${var.ssh_user}@${var.node.host} "test -f \"$iso_root/template/iso/${img.file_name}\"" \
         || { echo "ERROR: prebuilt image for '${k}' not found: <${var.image_storage_id}>:iso/${img.file_name} (expected at $iso_root/template/iso/${img.file_name} on ${var.node_hostname})." >&2; \
-             echo "       Place the image there, or switch vm_images[\"${k}\"] to a URL + prepare = \"vhdx-qcow2\" / \"vmdk-qcow2\" / \"xz\" / \"tar-qcow2\"." >&2; exit 1; }
+             echo "       Place the file there, or point vm_images[\"${k}\"] at a URL with a host-side prepare mode: \"vhdx-qcow2\", \"vmdk-qcow2\", \"xz\" (single .xz image) or \"tar-qcow2\" (.tar.xz archive). These run on the PVE host, not via the provider." >&2; exit 1; }
       %{endfor}
       %{endif}
       echo "image precheck OK on ${var.node_hostname}"
@@ -339,26 +339,24 @@ resource "proxmox_virtual_environment_download_file" "image_import" {
   depends_on = [terraform_data.image_precheck]
 }
 
-resource "proxmox_virtual_environment_download_file" "image_iso" {
-  for_each = local.prepare_images
-
-  content_type   = "iso"
-  datastore_id   = var.image_storage_id
-  node_name      = var.node_hostname
-  url            = each.value.url
-  file_name      = each.value.archive_name
-  upload_timeout = 1800
-
-  depends_on = [terraform_data.image_precheck]
-}
-
-# Prepare archives on the PVE host (e.g. untar/convert Kali, xz-decompress
-# FreeBSD) into the final disk file consumed by the VM via file_id.
+# --- Image preparation --------------------------------------------------------
+# Prepared images (method=iso, prepare != none) are downloaded AND converted
+# entirely on the PVE host, then the downloaded archive is deleted so only the
+# final disk remains. (The archive is NOT a Terraform resource, so it cannot
+# linger or drift.)
 resource "terraform_data" "image_prepare" {
   for_each = local.prepare_images
 
-  depends_on       = [proxmox_virtual_environment_download_file.image_iso]
-  triggers_replace = [proxmox_virtual_environment_download_file.image_iso[each.key].id]
+  depends_on = [terraform_data.image_precheck]
+
+  # Re-run when the image definition changes.
+  triggers_replace = [
+    each.key,
+    try(each.value.url, ""),
+    each.value.prepare,
+    each.value.file_name,
+    try(each.value.archive_name, ""),
+  ]
 
   provisioner "local-exec" {
     interpreter = ["bash", "-c"]
@@ -370,13 +368,16 @@ resource "terraform_data" "image_prepare" {
         | python3 -c 'import sys,json;print(json.load(sys.stdin)["path"])')
       iso_dir="$iso_root/template/iso"
       ssh $ssh_opts ${var.ssh_user}@${var.node.host} \
-        "sudo -n bash -c 'set -e; cd \"$iso_dir\"; rm -f \"${each.value.file_name}\" disk.raw; \
+        "sudo -n bash -c 'set -e; cd \"$iso_dir\"; \
+         rm -f \"${each.value.file_name}\" \"${each.value.archive_name}\" disk.raw; \
+         curl -fL --retry 3 --retry-delay 5 --connect-timeout 15 -o \"${each.value.archive_name}\" \"${each.value.url}\"; \
          %{if each.value.prepare == "xz"}xz -dc \"${each.value.archive_name}\" > \"${each.value.file_name}\"; \
          %{endif}%{if each.value.prepare == "tar-qcow2"}tar -xf \"${each.value.archive_name}\"; qemu-img convert -f raw -O qcow2 disk.raw \"${each.value.file_name}\"; rm -f disk.raw; \
          %{endif}%{if each.value.prepare == "vhdx-qcow2"}qemu-img convert -f vhdx -O qcow2 \"${each.value.archive_name}\" \"${each.value.file_name}\"; \
          %{endif}%{if each.value.prepare == "vmdk-qcow2"}qemu-img convert -f vmdk -O qcow2 \"${each.value.archive_name}\" \"${each.value.file_name}\"; \
-         %{endif}qemu-img info \"${each.value.file_name}\" >/dev/null'"
-      echo "prepared ${each.value.file_name} on ${var.node_hostname}"
+         %{endif}rm -f \"${each.value.archive_name}\" disk.raw; \
+         qemu-img info \"${each.value.file_name}\" >/dev/null'"
+      echo "prepared ${each.value.file_name} on ${var.node_hostname} (archive removed)"
     EOT
   }
 }

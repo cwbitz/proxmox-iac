@@ -139,7 +139,7 @@ variable "vm_images" {
       os        = "none"
       method    = "iso"
       prepare   = "none"
-      file_name = "openwrt-x86-64-generic-ext4-combined-efi.img"
+      file_name = "openwrt-pve-x86-64-generic-ext4-combined.img"
       ostype    = "l26"
     }
   }
