@@ -13,6 +13,9 @@ terraform.rc
 # Real tfvars files carry secrets; only *.example templates are committed.
 terraform/terraform.tfvars
 terraform/*.auto.tfvars
+# Generated JSON tfvars (Ansible -> Terraform bridge, e.g. the PCI/USB
+# resource-mapping table passthrough.auto.tfvars.json).
+terraform/*.auto.tfvars.json
 # Generated per-node topology (provider aliases + modules), written by the pve role.
 terraform/*.auto.tf
 # Generated OpenTofu encryption config (key provider selection by `make encryption`).
@@ -67,6 +70,13 @@ venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# ===== mise =====
+# Per-machine tool overrides; the committed project config is `mise.toml`.
+.mise.local.toml
+mise.local.toml
+# mise's own state/cache (if ever placed in-repo instead of ~/.local/share/mise)
+.mise/
 
 # ===== OS / editor =====
 .DS_Store

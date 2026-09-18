@@ -208,12 +208,31 @@ agent-setup: check-keychain ## Append Keychain agent startup to ~/.bashrc (idemp
 
 # sshpass and passlib are control-node prerequisites. When passwordless sudo is
 # unavailable (fully automated runs), fall back to a rootless install:
-# sshpass into ~/.local/bin (on PATH) and passlib into the user site-packages
-# (apt-get download + dpkg-deb -x), no sudo required.
+# sshpass into ~/.local/bin (on PATH) and passlib into the target interpreter's
+# site-packages (pip, or apt-get download + dpkg-deb -x), no sudo required.
 SSHPASS_BIN  ?= $(HOME)/.local/bin/sshpass
-PASSLIB_DEST ?= $(shell python3 -c "import site; print(site.getusersitepackages())" 2>/dev/null)
 
-check-deps: ## Ensure control-node prerequisites (sshpass + passlib; rootless fallback when no sudo)
+# Interpreter that actually runs `ansible-playbook` (a mise tool venv, a pipx
+# venv, or a plain system/user Python). passlib MUST be importable by THIS
+# interpreter, not merely by `python3` — mise/pipx give Ansible its own isolated
+# venv. Resolve the mise tool path first (mise shims are symlinks to the mise
+# binary, so resolving the shim alone is wrong), then read the shebang. Empty
+# when Ansible is not installed (the recipe then falls back to `python3`).
+ANSIBLE_PYTHON ?= $(shell \
+	p=$$(command -v ansible-playbook 2>/dev/null); \
+	if command -v mise >/dev/null 2>&1; then m=$$(mise which ansible-playbook 2>/dev/null); [ -n "$$m" ] && p=$$m; fi; \
+	if [ -n "$$p" ]; then f=$$(readlink -f "$$p" 2>/dev/null); \
+	  if [ -f "$$f" ] && head -c 2 "$$f" | grep -q '#!'; then head -1 "$$f" | sed -n 's|^#! *||; s| .*||p'; fi; fi)
+
+check-deps: ## Ensure control-node prerequisites (python3 + sshpass + passlib; rootless fallback when no sudo)
+	@command -v python3 >/dev/null 2>&1 || { \
+		echo "ERROR: python3 not found on the control node."; \
+		echo "  Required (standard library only) by:"; \
+		echo "    terraform/modules/node/scripts/hash_password.py  (plan-time password hashing)"; \
+		echo "    ansible/roles/pve/files/mapping_bridge.py        (passthrough mapping bridge)"; \
+		exit 1; }
+	@python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)' \
+		|| { echo "ERROR: python3 >= 3.8 required; found $$(python3 --version 2>&1)."; exit 1; }
 	@if command -v sshpass >/dev/null 2>&1; then \
 		echo "sshpass: $$(command -v sshpass)"; \
 	elif [ -x "$(SSHPASS_BIN)" ]; then \
@@ -225,9 +244,15 @@ check-deps: ## Ensure control-node prerequisites (sshpass + passlib; rootless fa
 		echo "sshpass not found and no passwordless sudo — installing rootless to ~/.local..."; \
 		$(MAKE) install-sshpass-local; \
 	fi
-	@python3 -c 'import passlib' >/dev/null 2>&1 && echo "passlib: present" || { \
-		echo "passlib: missing — installing rootless to $(PASSLIB_DEST)"; \
-		$(MAKE) install-passlib-local; }
+	@py="$(ANSIBLE_PYTHON)"; [ -n "$$py" ] || py=$$(command -v python3); \
+	if "$$py" -c 'import passlib' >/dev/null 2>&1; then \
+		echo "passlib: present ($$py)"; \
+	elif "$$py" -m pip install --quiet passlib >/dev/null 2>&1; then \
+		echo "passlib: installed with pip ($$py)"; \
+	else \
+		echo "passlib: pip unavailable for $$py — using rootless deb fallback..."; \
+		$(MAKE) install-passlib-local PY="$$py"; \
+	fi
 
 install-sshpass-local: ## (internal) install sshpass into ~/.local without root
 	@set -e; \
@@ -240,16 +265,18 @@ install-sshpass-local: ## (internal) install sshpass into ~/.local without root
 	install -m 0755 root/usr/bin/sshpass "$(SSHPASS_BIN)"; \
 	echo "sshpass installed: $(SSHPASS_BIN)"
 
-install-passlib-local: ## (internal) install python3-passlib into user site-packages without root
+install-passlib-local: ## (internal) install python3-passlib without root (into PY, else python3)
 	@set -e; \
+	py="$(PY)"; [ -n "$$py" ] || py=python3; \
+	dest=$$("$$py" -c "import sys,site; print(site.getsitepackages()[0] if sys.prefix != sys.base_prefix else site.getusersitepackages())"); \
 	tmp=$$(mktemp -d); \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	cd "$$tmp"; \
 	apt-get download python3-passlib >/dev/null 2>&1; \
 	dpkg-deb -x python3-passlib_*.deb root; \
-	mkdir -p "$(PASSLIB_DEST)"; \
-	cp -a root/usr/lib/python3/dist-packages/passlib "$(PASSLIB_DEST)/"; \
-	echo "passlib installed: $(PASSLIB_DEST)/passlib"
+	mkdir -p "$$dest"; \
+	cp -a root/usr/lib/python3/dist-packages/passlib "$$dest/"; \
+	echo "passlib installed: $$dest/passlib"
 
 # Install collections only when missing, so fully automated paths
 # (host-bootstrap / ans-*) do not require a separate `make ans-deps`.

@@ -1,0 +1,37 @@
+# mise project config (https://mise.jdx.dev) — pins the control-node toolchain.
+#
+# Usage:
+#   mise install     # install the pinned versions (once)
+#   mise current     # show what is active in this directory
+# With mise shell activation (`mise activate`) the tools are selected
+# automatically when you enter the repo. CI (the `ansible`, `terraform` and
+# `lockfile-*` jobs in .github/workflows/ci.yml) installs the SAME toolchain via
+# `jdx/mise-action`, so local and CI run identical tool versions.
+#
+# Scope: this pins the language/tool versions that `make` and the playbooks
+# call. It does NOT replace the OS-level prerequisites handled by
+# `make check-deps` / `ans-deps` (sshpass, passlib) or the Keychain ssh-agent
+# (auto-installed on the Ansible paths) — keep using make for those.
+#
+# NOTE: `make check-deps` installs `passlib` for the Python that runs Ansible.
+# With the mise-managed `ansible-core` that interpreter is the tool's own venv
+# (`mise where ansible-core`/.../venvs/ansible-core). If `password_hash` reports
+# "passlib must be installed", install it into that venv:
+#   "$(dirname "$(mise which ansible-playbook)")/python" -m pip install passlib
+
+[tools]
+# Controller Python (project scripts are standard-library only, >= 3.8).
+python = "3.11.15"
+# Ansible core (collections are pinned in ansible/requirements.yml).
+ansible-core = "2.19.11"
+# Terraform / OpenTofu CLIs — SINGLE SOURCE OF TRUTH for local + CI. The
+# Makefile uses whichever you pass as `TF=terraform|tofu`; CI runs both because
+# the project keeps a per-tool provider lock. Renovate tracks these via the
+# native `mise` manager (enabled in renovate.json).
+terraform = "1.15.7"
+opentofu = "1.12.3"
+# Lint tools used by `make ans-lint` / CI. Kept OUT of the mise pin (they are
+# "latest"-tracked and not security-critical); they are installed via pip/pipx.
+# To let mise manage them instead, uncomment (pypi backend, isolated venv):
+# "pypi:ansible-lint" = "latest"
+# "pypi:yamllint" = "latest"
