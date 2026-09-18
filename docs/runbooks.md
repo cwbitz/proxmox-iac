@@ -630,6 +630,21 @@ is gitignored; `make tf-lock-restore` restores the correct one for `TF`
 (`.terraform.lock.hcl.terraform` / `.terraform.lock.hcl.opentofu`) and
 `make tf-lock-save` records the active one after `init`.
 
+> **Tool switch rewrites state provider addresses.** OpenTofu rewrites the
+> provider addresses **stored in the state** to `registry.opentofu.org/*`.
+> Switching back to Terraform then makes `terraform init` install those foreign
+> providers and pollutes the active lock with **both** namespaces, so it no
+> longer matches the saved `.terraform.lock.hcl.terraform`. After returning to
+> Terraform, rewrite the addresses and re-restore the lock:
+>
+> ```bash
+> terraform state replace-provider \
+>   registry.opentofu.org/bpg/proxmox registry.terraform.io/bpg/proxmox
+> terraform state replace-provider \
+>   registry.opentofu.org/hashicorp/external registry.terraform.io/hashicorp/external
+> make tf-lock-restore TF=terraform   # active lock == .terraform.lock.hcl.terraform
+> ```
+
 ### Terraform state & drift
 
 - **Identity** is the resource address, not the VMID:
