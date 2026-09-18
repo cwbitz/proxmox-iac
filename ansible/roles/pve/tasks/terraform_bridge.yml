@@ -96,3 +96,9 @@
     cluster_mode: "{{ pve_cluster_enabled | default(false) }}"
     endpoint_port: "{{ api_endpoint_port | default(8006, true) }}"
     endpoint_scheme: "{{ api_endpoint_scheme | default('https', true) }}"
+
+# Keep the resource-mapping bridge fresh on every base run (mappings may have
+# been created by a previous passthrough run).
+- name: Generate the Terraform resource-mapping bridge (PCI/USB passthrough)
+  ansible.builtin.import_tasks: mapping_bridge.yml
+  tags: [base, terraform_bridge, mapping_bridge]

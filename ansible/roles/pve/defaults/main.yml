@@ -152,6 +152,11 @@ terraform_inventory_auto_tfvars_file: "{{ project_root }}/terraform/inventory.au
 # Internal: generated, gitignored per-node Terraform topology (provider aliases
 # + one module per PVE host + merged outputs). Auto-loaded by Terraform (*.tf).
 terraform_nodes_auto_tf_file: "{{ project_root }}/terraform/nodes.auto.tf"
+# Internal: generated, gitignored bridge with the PVE resource-mapping tables
+# (PCI + USB) that Ansible owns. Terraform references a passed-through device by
+# its mapping NAME (never a raw BDF); VMs validate the name against this table.
+# Auto-loaded by Terraform (*.auto.tfvars.json). Emitted by mapping_bridge.yml.
+terraform_mappings_auto_tfvars_file: "{{ project_root }}/terraform/passthrough.auto.tfvars.json"
 
 # --- Secrets (reusable provisioning) ------------------------------------------
 # Internal: the group vault (group_vars/pve/vault.yml) on the controller, used

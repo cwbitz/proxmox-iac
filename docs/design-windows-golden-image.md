@@ -42,10 +42,10 @@ Packer / manual (control node or a build VM)
    → sysprep /generalize /oobe /shutdown
    → qemu-img convert VHDX/VMDK → qcow2
         │
-        ▼  place as local:iso/windows-11-golden.img  (or publish at a URL)
+        ▼  place as local:iso/Win11_25H2_English_x64_v2.img  (or publish at a URL)
 Terraform
-   vm_images["windows-11"]  (os=windows, method=iso, prepare=none|vhdx-qcow2)
-   → disk.file_id = local:iso/windows-11-golden.img
+   vm_images["windows-11"]  (os=windows, method=iso, prepare=none)
+   → disk.file_id = local:iso/Win11_25H2_English_x64_v2.img
    → OSType win11 + bios=ovmf + efi_disk + tpm=true
    → configdrive2: user_account / network (PVE) + cloudbase-init user-data
         │
@@ -83,9 +83,9 @@ password / network / NTP (may reboot once).
 6. Convert the disk and publish it:
 
    ```bash
-   qemu-img convert -f vhdx -O qcow2 windows-11.vhdx windows-11-golden.img
+   qemu-img convert -f vhdx -O qcow2 windows-11.vhdx Win11_25H2_English_x64_v2.img
    # then copy to the PVE host's iso storage, e.g.
-   #   /var/lib/vz/template/iso/windows-11-golden.img
+   #   /var/lib/vz/template/iso/Win11_25H2_English_x64_v2.img
    ```
 
 ### 3.2 Automated (Packer)
@@ -107,7 +107,7 @@ The image was produced entirely on the PVE node with `qm` + an autounattend CD
 logon the provisioner installs the VirtIO drivers + qemu-guest-agent, installs
 and configures cloudbase-init, then `sysprep /generalize /oobe /shutdown`. The
 disk is converted with `qemu-img convert -O qcow2` to
-`<image_storage_id>:iso/windows-11-golden.img`. The exact commands and the
+`<image_storage_id>:iso/Win11_25H2_English_x64_v2.img`. The exact commands and the
 working assets live in `packer/README.md`, `packer/http/autounattend-pve.xml`
 and `packer/scripts/provision-golden.ps1`.
 
@@ -115,6 +115,60 @@ Verified: the imported image boots on a VirtIO **SCSI** disk (vioscsi is
 installed by the provisioner; no SATA is required at deploy), qemu-guest-agent
 reports up, and cloudbase-init applies hostname/timezone/admin user + password
 and configures the WinRM HTTPS listener from the PVE configdrive2 metadata.
+
+### 3.4 Build in Hyper-V (Windows/Server host) → VHDX → Terraform
+
+If you already run Hyper-V (Windows 11 Pro/Enterprise or Windows Server), you can
+install + customize the guest there and hand the disk to Terraform. This is a
+valid alternative to the on-PVE build. **No format conversion is needed**: PVE's
+import auto-detects the source format, and a directory-storage `iso` volume just
+has to use the `.img` extension (PVE only accepts `.iso`/`.img` there). Workflow:
+
+1. Hyper-V Manager → **New → Virtual Machine**: **Generation 2** (UEFI), attach
+   the Windows ISO, create a dynamic **VHDX** (e.g. 64 GB), enable **TPM** (for
+   Windows 11). Windows Server needs no TPM.
+2. Install Windows. Install the PVE runtime pieces so the disk is portable:
+   - **VirtIO drivers** from `virtio-win.iso` (`viostor`/`vioscsi`, `NetKVM`,
+     `vioserial`, `Balloon`) — or plan to deploy with SATA/e1000 instead.
+   - **qemu-guest-agent** (`virtio-win-guest-tools.exe`).
+   - **cloudbase-init** configured as in §4.
+3. Generalize so clones get fresh SIDs:
+   `C:\Windows\System32\Sysprep\sysprep.exe /generalize /oobe /shutdown`.
+4. With the VM shut down, copy the VHDX (`Export-VM` or plain file copy). Use
+   `Convert-VHD -VHDType Dynamic` if you need a smaller/sparse file.
+5. Copy the VHDX to the PVE host's iso storage under the `.img` name the catalog
+   expects (the content stays VHDX; only the extension must be `.img`):
+
+   ```bash
+   # e.g. /var/lib/vz/template/iso/ = the `local` storage's iso dir
+   cp Win11_25H2_English_x64_v2.vhdx /var/lib/vz/template/iso/Win11_25H2_English_x64_v2.img
+   ```
+
+   The default catalog entry already points at that file
+   (`windows-11`: `prepare = "none"`, `file_name = "Win11_25H2_English_x64_v2.img"`),
+   so `vms.<name>.image = "windows-11"` is enough. `qm disk import` (invoked by
+   `disk.file_id`) runs `qemu-img` with auto-detect and reads the VHDX directly.
+   If you prefer a QCOW2 file on disk, convert it yourself first
+   (`qemu-img convert -f vhdx -O qcow2 in.vhdx out.img`); it is not required.
+
+Caveats: a Gen2 Hyper-V disk is UEFI and boots under PVE OVMF (the ESP carries
+`\EFI\Boot\bootx64.efi`); keep Secure Boot **off** unless the image is
+Secure-Boot-signed; the disk must carry the VirtIO drivers (or deploy with
+SATA + e1000) or Windows will not find its boot disk on PVE.
+
+### 3.5 Build hosts: Linux (KVM), Windows, WSL
+
+- **Packer `qemu` builder** (the `packer/` reference) needs hardware
+  virtualization (`/dev/kvm`). On a **Linux** host that is the normal case. On
+  **WSL2** it works only if nested virtualization is enabled and `/dev/kvm`
+  exists (Windows 11 + recent WSL2 do support nested virt; verify with
+  `ls /dev/kvm`). Without `/dev/kvm`, QEMU falls back to software emulation (TCG)
+  which is impractically slow for a Windows install.
+- **Packer `hyperv-iso` builder** requires a **native Windows host** with
+  Hyper-V enabled (not WSL); it then produces a VHDX directly, which you feed to
+  Terraform as in §3.4.
+- **On-PVE `qm` build** (§3.3) needs no external build host at all and is the
+  method verified in this repo.
 
 ## 4. cloudbase-init configuration (baked into the image)
 
@@ -157,27 +211,30 @@ Notes:
 ## 5. Terraform wiring (implemented scaffolding)
 
 - **Image catalog** (`terraform/images.tf`): `windows-11`
-  (`os = "windows"`, `method = "iso"`, `ostype = "win11"`). `prepare = "none"`
-  assumes the operator places `windows-11-golden.img` on the image storage; if
-  the golden image is published as a VHDX/VMDK at a URL, override the catalog
-  entry with `prepare = "vhdx-qcow2"` / `"vmdk-qcow2"` + `archive_name` + `url`
-  and the node module converts it on the host.
+  (`os = "windows"`, `method = "iso"`, `prepare = "none"`, `ostype = "win11"`).
+  The operator places the installed disk as `Win11_25H2_English_x64_v2.img` on
+  the image storage; the file content may be vhdx/vmdk/qcow2/raw — PVE's
+  `qm disk import` auto-detects it (the `.img` extension is required only because
+  directory storages accept `.iso`/`.img` for `iso` content).
 - **Local-image gate**: because `prepare = "none"` downloads nothing,
   `terraform_data.image_precheck` SSHes to the node and asserts the file exists
-  at `<image_storage_id>:iso/<file_name>`, failing with an actionable message
-  (how to place it / how to switch to a URL). Without this gate the failure would
-  only surface as a cryptic `qm importdisk` error mid-apply.
+  at `<image_storage_id>:iso/<file_name>`, failing with an actionable message.
+  Without this gate the failure would only surface as a cryptic `qm importdisk`
+  error mid-apply.
 - **No cloud-init** (`os = "none"`): TrueNAS/OpenWrt-style images are imported
   verbatim with no cloud-init drive and no user-data; configure the guest
   internally.
-- **Archive preparation** (`modules/node/main.tf`, `image_prepare`): new
-  `prepare` values `vhdx-qcow2` and `vmdk-qcow2` run
-  `qemu-img convert -f vhdx|vmdk -O qcow2` on the PVE host. This is the ONLY
-  Windows-specific preprocessing; drivers/agents are baked in the image.
+- **Archive preparation** (`modules/node/main.tf`, `image_prepare`): only
+  ARCHIVES are preprocessed (`prepare = "xz"` decompresses a `.qcow2.xz`;
+  `prepare = "tar-qcow2"` extracts `disk.raw` from a `.tar.xz` and converts it).
+  A prebuilt VHDX/VMDK/QCOW2/raw disk needs NO preparation or conversion.
 - **Firmware / TPM** (`modules/node/main.tf`): per-VM `bios = "ovmf"` creates an
-  EFI vars disk (`pre_enrolled_keys = true`, needed for Secure Boot); the new
-  per-VM `tpm = true` emits a `tpm_state` block (version `v2.0`). Windows 11
-  needs both.
+  EFI vars disk; Secure Boot (`pre_enrolled_keys`) is driven by the opt-in
+  per-VM `secure_boot` knob, which is OFF by default (Windows 11 installs and
+  boots without it; unsigned UEFI bootloaders such as TrueNAS/openwrt are
+  rejected when it is on); the new per-VM `tpm = true` emits a `tpm_state` block
+  (version `v2.0`). Windows 11 needs TPM 2.0; Secure Boot only for verified
+  boot / BitLocker attestation.
 - **User-data** (`modules/node/user_data/windows.yaml.tftpl`): a cloudbase-init
   `#cloud-config` fragment (`set_hostname`, `set_timezone`, `ntp`, `users`).
   Note it carries the admin password in **plaintext** because cloudbase-init has
@@ -230,8 +287,9 @@ win-01 = {
 ## 8. Open items / decisions
 
 - Pick a Windows edition/licensing model (Windows 11 Pro/Enterprise vs Server).
-- Decide where the golden artifact lives (local PVE iso storage vs an internal
-  HTTP artifact served through `prepare = "vhdx-qcow2"`).
+- Decide where the golden artifact lives (local PVE iso storage as
+  `<name>.img` vs an internal HTTP artifact downloaded out-of-band; Terraform's
+  `file_id` import auto-detects vhdx/vmdk/qcow2/raw content, no conversion).
 - If automation is wanted, wire `packer build` into a scheduled pipeline that
   publishes a new image + SHA256 and updates the catalog URL.
 - `virtio-win` / cloudbase-init versions should be pinned and refreshed by

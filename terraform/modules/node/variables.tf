@@ -30,6 +30,30 @@ variable "node" {
   })
 }
 
+variable "pci_mappings" {
+  description = "PVE PCI resource mappings (name -> device info) from the generated passthrough bridge. VMs reference them by name via `passthrough`."
+  type = map(object({
+    node         = string
+    path         = string
+    device       = string
+    subsystem_id = optional(string, "")
+    iommu_group  = optional(string, "")
+  }))
+  default = {}
+}
+
+variable "usb_mappings" {
+  description = "PVE USB resource mappings (name -> device info) from the generated passthrough bridge. VMs reference them by name via `passthrough` (kind = \"usb\")."
+  type = map(object({
+    node         = string
+    path         = string
+    device       = string
+    subsystem_id = optional(string, "")
+    iommu_group  = optional(string, "")
+  }))
+  default = {}
+}
+
 variable "images" {
   description = "The VM image catalog (root `vm_images`)."
   type = map(object({
@@ -59,8 +83,13 @@ variable "vms" {
     memory_mb       = optional(number, 2048)
     disk_storage_id = optional(string, "")
     disk_size_gb    = optional(number, 20)
+    scsihw          = optional(string, "virtio-scsi-pci")
+    disk_discard    = optional(bool, true)
+    disk_iothread   = optional(bool, false)
+    disk_ssd        = optional(bool, false)
     bridge          = optional(string, "vmbr0")
     vlan_id         = optional(number)
+    nic_model       = optional(string, "virtio")
     tags            = optional(list(string), [])
     on_boot         = optional(bool, false)
     startup_order   = optional(number, 0)
@@ -69,8 +98,12 @@ variable "vms" {
       xtermjs = optional(bool)
       spice   = optional(bool)
     }))
-    bios = optional(string, "seabios")
-    tpm  = optional(bool, false)
+    machine_type = optional(string, "q35")
+    cpu_type     = optional(string, "host")
+    bios         = optional(string, "seabios")
+    tpm          = optional(bool, false)
+    # OVMF Secure Boot (pre-enrolled keys); OFF unless explicitly enabled.
+    secure_boot = optional(bool)
     hostpci = optional(list(object({
       device  = string
       mapping = optional(string, "")
@@ -79,13 +112,26 @@ variable "vms" {
       xvga    = optional(bool, false)
       rombar  = optional(bool, true)
     })), [])
+    # Ergonomic passthrough by MAPPING NAME (from `passthrough.auto.tfvars.json`
+    # -> var.pci_mappings / var.usb_mappings). Each entry resolves to a
+    # `hostpciN` (kind = "pci") or `usb` (kind = "usb") device. The name must
+    # exist in the corresponding mapping table AND belong to this VM's node
+    # (validated below). `kind` defaults to "pci". `index` order = hostpci slot.
+    passthrough = optional(list(object({
+      name   = string
+      kind   = optional(string, "pci")
+      pcie   = optional(bool, true)
+      xvga   = optional(bool, false)
+      rombar = optional(bool, true)
+      usb3   = optional(bool, false)
+    })), [])
     image                  = string
     packages               = optional(list(string))
     admin_user             = optional(string)
     admin_pass             = optional(string)
     admin_groups           = optional(list(string))
     shell                  = optional(string)
-    ssh_pubkey_file        = optional(string)
+    admin_ssh_pubkey_file  = optional(string)
     root_pass              = optional(string)
     root_ssh_pubkey_file   = optional(string)
     permit_root_login      = optional(string)
@@ -94,14 +140,32 @@ variable "vms" {
       domain  = optional(string)
       servers = optional(list(string))
     }))
+    backup_enabled = optional(bool)
     backup = optional(object({
       storage      = string
-      schedule     = optional(string, "0 2 * * *")
+      schedule     = optional(string, "02:00")
       keep_daily   = optional(number, 7)
       keep_weekly  = optional(number, 4)
       keep_monthly = optional(number, 3)
+      mode         = optional(string, "snapshot")
+      compress     = optional(string, "zstd")
     }), null)
   }))
+}
+
+# Fleet-wide PBS backup default (mirrors the root variable).
+variable "vm_backup_defaults" {
+  type = object({
+    enabled      = optional(bool, false)
+    storage      = optional(string, "pbs-local")
+    schedule     = optional(string, "02:00")
+    keep_daily   = optional(number, 7)
+    keep_weekly  = optional(number, 4)
+    keep_monthly = optional(number, 3)
+    mode         = optional(string, "snapshot")
+    compress     = optional(string, "zstd")
+  })
+  default = {}
 }
 
 # --- PVE-side knobs -----------------------------------------------------------
@@ -161,7 +225,7 @@ variable "vm_defaults" {
     # Unset => the per-OS family default is used (sudo/wheel, /bin/bash or /bin/sh).
     admin_groups           = optional(list(string))
     shell                  = optional(string)
-    ssh_pubkey_file        = optional(string)
+    admin_ssh_pubkey_file  = optional(string)
     root_ssh_pubkey_file   = optional(string)
     permit_root_login      = optional(string, "prohibit-password")
     sshd_hardening_enabled = optional(bool, false)
@@ -170,7 +234,8 @@ variable "vm_defaults" {
       servers = optional(list(string))
     }))
     console = optional(object({
-      xtermjs = optional(bool, true)
+      # Unset => the OS-family default (true, except windows => false).
+      xtermjs = optional(bool)
       spice   = optional(bool, false)
     }), {})
   })

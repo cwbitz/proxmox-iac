@@ -81,43 +81,140 @@ pbs_datastore_fs: ext4 # [OPTIONAL] ext4/xfs (block-device fs, mounted by by-id 
 pbs_datastore_format: false # [OPTIONAL]
 pbs_datastore_format_force: false # [OPTIONAL]
 
-# --- PCIe/GPU passthrough -----------------------------------------------------
-# If the BIOS prerequisites (VT-x/AMD-V + IOMMU) are missing it warns and skips,
-# changing nothing. Host-specific: BDFs and the owning driver differ per node.
-# Device->VM assignment happens at the VM layer (Terraform/PVE); this only
-# prepares the host.
-pcie_passthrough_enabled: true # [OPTIONAL]
-# Passthrough devices. Each entry is:
-#   - bound to vfio-pci on the host (derived from `vendor_device`), and
-#   - registered as a PVE resource mapping named `name`, then consumed by a VM
-#     via Terraform `hostpci = [{ device = "hostpciN", mapping = "<name>" }]`.
-# `pci_address` is this node's BDF; `node`/`subsystem_id`/`iommu_group`/`comment`
-# are optional. Query the values with:
-#   lspci -nn | grep -Ei 'vga|3d|audio|sata|raid|nvme|ethernet'  # ids + BDF
-#   lspci -vnn -s 0000:01:00.0 | grep -i subsystem               # subsystem id
-#   lspci -nnk -s 0000:01:00.0                                   # host driver in use
+# --- PCIe / USB passthrough ---------------------------------------------------
+# Opt-in: if the BIOS prerequisites (VT-x/AMD-V + IOMMU) are missing the role
+# warns and skips, changing nothing. Host-specific: BDFs and the owning driver
+# differ per node. Device->VM assignment happens at the VM layer (Terraform);
+# this only prepares the host and registers PVE resource mappings.
+pcie_passthrough_enabled: true # [OPTIONAL] false => the slice is a no-op
+#
+# Declare every PCI function to pass through. `subsystem-id` + `iommugroup` are
+# AUTO-DETECTED from sysfs (never set them); only name / vendor_device /
+# pci_address are required. The role binds each `vendor_device` to vfio-pci and
+# registers a PVE resource mapping named `name`; Terraform then references that
+# NAME. Detect the values on the host with:
+#   lspci -nnk                                  # BDF, vendor:device, driver in use
+#   lspci -vnn -s <BDF> | grep -i subsystem     # subsystem id (auto, for reference)
+#   readlink -f /sys/bus/pci/devices/<BDF>/iommu_group   # IOMMU group
+#
+# ACTIVE example: a discrete GPU + its HDMI/DP audio (one mapping per function).
 pcie_passthrough_devices:
-  - name: gpu                 # PVE mapping name referenced by hostpci.mapping
-    vendor_device: "<vendor:device>"  # DESENSITIZED: from `lspci -nn`
-    pci_address: "<BDF>"              # DESENSITIZED: this host's function BDF
+  - name: gpu
+    vendor_device: "<vendor:device>" # e.g. "xxxx:xxxx" (from `lspci -nn`)
+    pci_address: "<BDF>"             # e.g. "0000:00:00.0"
   - name: gpu-audio
-    vendor_device: "<vendor:device>"
-    pci_address: "<BDF>"
-  - name: hba
-    vendor_device: "<vendor:device>"
-    pci_address: "<BDF>"
-# Kernel drivers to blacklist so the host stops claiming the passed-through
-# devices. List only the driver that currently owns each such device on THIS
-# host (`lspci -nnk -s <addr>` -> "Kernel driver in use"), typically:
-#   NVIDIA GPU: nouveau (open) | nvidia (proprietary)
-#   AMD GPU:    amdgpu (newer) | radeon (older)
-#   Intel GPU:  i915
-#   SAS/RAID HBA: mpt3sas (LSI/Broadcom) | megaraid_sas
-#   GPU HDMI audio: snd_hda_intel (add it if the audio function stays claimed)
-vfio_blacklist_drivers: ["nouveau", "nvidia", "radeon"] # [OPTIONAL]
-iommu_passthrough_enabled: true # [OPTIONAL]
-iommu_unsafe_interrupts_enabled: false # [OPTIONAL]
-ignore_pcie_msrs: false # [OPTIONAL]
+    vendor_device: "<vendor:device>" # e.g. "xxxx:xxxx"
+    pci_address: "<BDF>"             # e.g. "0000:00:00.0"
+#
+# DEVICE vs DRIVER (important): a device and a driver are different things.
+#   * Pass a device even when its driver is SHARED WITH THE HOST. Example:
+#     `gpu-audio` shares the driver `snd_hda_intel` with the onboard audio; it is
+#     still passed fine (vfio-pci claims it by `ids=`), and the host keeps audio.
+#   * What you must NOT do is BLACKLIST that host-shared driver
+#     (`snd_hda_intel`): blacklisting is global and would disable the onboard
+#     audio too. The auto detection skips host-shared drivers. The override
+#     `vfio_blacklist_allow_host_shared_drivers` only forces that (dangerous:
+#     you accept losing the host's other devices on that driver).
+#   * If such a device still loses the boot race, force the SPECIFIC DEVICE to
+#     vfio-pci (device-scoped) rather than blacklisting the driver — see
+#     docs/runbooks.md -> "Forcing a host-shared device without blacklisting".
+#
+# --- COMPLETE PASSTHROUGH DEVICE MENU (all desensitized) ----------------------
+# Uncomment the groups you need. Names are arbitrary but must be unique; they are
+# what Terraform references (`vms.<name>.passthrough = [{ name = "..." }]`).
+# Facts: (a) each PCIe FUNCTION is a separate device — a GPU is `gpu`+`gpu-audio`,
+# a NIC may be one entry per port; (b) pass the WHOLE IOMMU group when its members
+# are not individually isolated; (c) name by role/model, never by BDF; (d) one
+# mapping resolves to exactly ONE device (2 GPUs = 2 names).
+#
+# # --- Discrete GPU + HDMI/DP audio (compute / transcode / HTPC)
+# - name: gpu
+#   vendor_device: "<vendor:device>"   # a discrete GPU function (from `lspci -nn`)
+#   pci_address: "<BDF>"
+# - name: gpu-audio
+#   vendor_device: "<vendor:device>"   # the card's HDMI/DP audio function
+#   pci_address: "<BDF>"
+#
+# # --- 2nd GPU (multi-GPU: give each card + its audio a unique name)
+# - name: gpu2
+#   vendor_device: "<vendor:device>"
+#   pci_address: "<BDF>"
+# - name: gpu2-audio
+#   vendor_device: "<vendor:device>"
+#   pci_address: "<BDF>"
+#
+# # --- SAS/SATA HBA (TrueNAS SCALE owns the disks) — LSI/Broadcom/Dell PERC
+# - name: hba
+#   vendor_device: "<vendor:device>"   # e.g. an LSI/Broadcom SAS controller
+#   pci_address: "<BDF>"               # this host's controller BDF
+#
+# # --- Dedicated NVMe SSD (fast VM storage; often shares its group with the port)
+# - name: nvme
+#   vendor_device: "<vendor:device>"
+#   pci_address: "<BDF>"
+#
+# # --- Network NIC (router/firewall VM; 10/25/40GbE SFP+) — one entry per port
+# - name: nic0
+#   vendor_device: "<vendor:device>"
+#   pci_address: "<BDF>"
+# - name: nic1
+#   vendor_device: "<vendor:device>"
+#   pci_address: "<BDF>"
+#
+# # --- USB controller card (pass a whole xHCI card to one VM)
+# - name: usb-controller
+#   vendor_device: "<vendor:device>"
+#   pci_address: "<BDF>"
+#
+# # --- Sound / video-capture / TV-tuner card
+# - name: sound
+#   vendor_device: "<vendor:device>"
+#   pci_address: "<BDF>"
+#
+# NOT PCI mappings (handle separately, see docs/runbooks.md -> PCIe/USB passthrough):
+#   * Intel iGPU (Quick Sync): expose /dev/dri to containers, or Arc SR-IOV —
+#     NOT vfio (no mapping).
+#   * A single raw disk/partition: attach by /dev/disk/by-id, not a mapping.
+#   * Individual USB devices (dongles): use a PVE **USB** resource mapping
+#     (`/cluster/mapping/usb`), observed by Terraform as `usb_mappings` and used
+#     via `passthrough = [{ name = "...", kind = "usb" }]`. See the runbook.
+#
+# --- vfio_blacklist_drivers ---------------------------------------------------
+# OPTIONAL — LEAVE UNSET (recommended). The role then AUTO-DETECTS the safe set:
+# for each declared device it reads the owning/"would-own" driver (`lspci -nnk`),
+# keeps the drivers that EXCLUSIVELY own passed-through devices, and SKIPS any
+# driver that also owns a NON-passthrough device (boot NVMe, SATA/ahci, console
+# GPU, management NIC, onboard audio, ...) — blacklisting such a driver is the
+# classic way to render the host unbootable.
+#
+# If you set it explicitly, the role REFUSES (fails) when a listed driver is
+# shared with the host (it also owns a non-passthrough device), unless you set
+# `vfio_blacklist_allow_host_shared_drivers: true` (dangerous — only when you
+# know the host's other device on that driver is safe to lose).
+#
+# In most cases you do NOT need to blacklist at all: `options vfio-pci ids=...`
+# plus the initramfs early-load already claims the devices. If, AFTER a reboot, a
+# passed-through device is still on its in-tree driver (`lspci -nnk -s <BDF>`
+# shows e.g. `nouveau`, not `vfio-pci`), prefer a DEVICE-scoped force (udev
+# `driver_override` / runtime unbind+bind) over blacklisting — especially for a
+# host-shared driver. See docs/runbooks.md -> "Forcing a host-shared device
+# without blacklisting". The role prints the auto-detected set, the skipped
+# host-shared drivers, and any device still on its in-tree driver, every run.
+#
+# Owner-driver reference (run `lspci -nnk -s <BDF>` to confirm on YOUR host):
+#   NVIDIA GPU:     nouveau (open) | nvidia (proprietary)
+#   AMD GPU:        amdgpu (newer) | radeon (older)
+#   Intel GPU:      i915
+#   SAS/RAID HBA:   mpt3sas (LSI/Broadcom) | megaraid_sas
+#   NVMe:           nvme
+#   NIC:            ixgbe | i40e | ice | mlx5_core | r8169
+#   GPU HDMI audio: snd_hda_intel
+# Explicit override examples (audit each line against the "exclusive" rule):
+#   vfio_blacklist_drivers: ["nouveau", "mpt3sas"]   # NVIDIA GPU + LSI HBA
+#   vfio_blacklist_drivers: ["amdgpu"]               # AMD GPU
+iommu_passthrough_enabled: true # [OPTIONAL] adds iommu=pt to the kernel cmdline
+iommu_unsafe_interrupts_enabled: false # [OPTIONAL] some boards need allow_unsafe_interrupts=1
+ignore_pcie_msrs: false # [OPTIONAL] Windows guests: kvm ignore_msrs=1
 
 # --- Global defaults ---------------------------------------------------------
 # timezone / mirror_* / ntp_servers / api_endpoint_* live in group_vars/pve/vars.yml;

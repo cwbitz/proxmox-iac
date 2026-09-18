@@ -14,11 +14,11 @@ locals {
   # use explicit null checks here).
   vm_admin = {
     for name, vm in var.vms : name => {
-      admin_user      = vm.admin_user != null ? vm.admin_user : var.admin_user
-      admin_pass      = vm.admin_pass != null ? vm.admin_pass : var.admin_pass
-      admin_groups    = local.vm_admin_groups[name]
-      shell           = local.vm_shell[name]
-      ssh_pubkey_file = vm.ssh_pubkey_file != null ? vm.ssh_pubkey_file : (var.vm_defaults.ssh_pubkey_file != null ? var.vm_defaults.ssh_pubkey_file : "")
+      admin_user            = vm.admin_user != null ? vm.admin_user : var.admin_user
+      admin_pass            = vm.admin_pass != null ? vm.admin_pass : var.admin_pass
+      admin_groups          = local.vm_admin_groups[name]
+      shell                 = local.vm_shell[name]
+      admin_ssh_pubkey_file = vm.admin_ssh_pubkey_file != null ? vm.admin_ssh_pubkey_file : (var.vm_defaults.admin_ssh_pubkey_file != null ? var.vm_defaults.admin_ssh_pubkey_file : "")
     }
   }
 
@@ -32,32 +32,32 @@ locals {
     debian = {
       groups   = ["sudo"]
       shell    = "/bin/bash"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
     }
     rhel = {
       groups   = ["wheel"]
       shell    = "/bin/bash"
-      packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates"]
+      packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
     }
     suse = {
       groups   = ["wheel"]
       shell    = "/bin/bash"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker"]
     }
     arch = {
       groups   = ["wheel"]
       shell    = "/bin/bash"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker"]
     }
     kali = {
       groups   = ["sudo"]
       shell    = "/bin/bash"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
     }
     freebsd = {
       groups   = ["wheel"]
       shell    = "/bin/sh"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca_root_nss"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca_root_nss", "docker"]
     }
     nixos = {
       groups   = ["wheel"]
@@ -102,13 +102,15 @@ locals {
   }
 
   # Resolve the public-key file to its contents (empty => no key on the VM).
+  # `admin_ssh_pubkey_file` is the ADMIN user's key (root has root_ssh_pubkey_file).
   vm_ssh_pubkey = {
-    for name, admin in local.vm_admin : name => admin.ssh_pubkey_file != "" ? trimspace(file(admin.ssh_pubkey_file)) : ""
+    for name, admin in local.vm_admin : name => admin.admin_ssh_pubkey_file != "" ? trimspace(file(admin.admin_ssh_pubkey_file)) : ""
   }
 
   # Effective root identity per VM: per-VM `root_pass` / `root_ssh_pubkey_file`
-  # > shared `root_pass` / `vm_defaults.root_ssh_pubkey_file` > the admin's
-  # `ssh_pubkey_file` (root and admin share the same key by convention).
+  # > shared `root_pass` / `vm_defaults.root_ssh_pubkey_file` > "" (NO fallback
+  # to the admin key). Each identity only uses the key the operator explicitly
+  # gave it; a missing key is simply not installed (and warned about below).
   vm_root = {
     for name, vm in var.vms : name => {
       root_pass = vm.root_pass != null ? vm.root_pass : var.root_pass
@@ -117,7 +119,7 @@ locals {
         ? vm.root_ssh_pubkey_file
         : (var.vm_defaults.root_ssh_pubkey_file != null
           ? var.vm_defaults.root_ssh_pubkey_file
-        : local.vm_admin[name].ssh_pubkey_file)
+        : "")
       )
     }
   }
@@ -158,7 +160,7 @@ locals {
       domain = coalesce(
         try(vm.dns.domain, null),
         try(var.vm_defaults.dns.domain, null),
-        "lan",
+        "internal",
       )
       servers = coalesce(
         try(vm.dns.servers, null),
@@ -174,13 +176,22 @@ locals {
     for name, vm in var.vms : name => vm.disk_storage_id != "" ? vm.disk_storage_id : var.node.storage_id
   }
 
-  # Effective console per VM: per-VM override > vm_defaults.console > built-in.
-  # `spice` selects the display device (qxl => SPICE, else `vga` => VNC/noVNC);
-  # `xtermjs` is the independent serial device and coexists with either.
+  # Effective console per VM: per-VM override > vm_defaults.console > family
+  # default. `spice` selects the display device (qxl => SPICE, else `vga` =>
+  # VNC/noVNC). `xtermjs` is the independent serial device and coexists with
+  # either; it defaults to true for OS families that expose a serial console
+  # (getty/serial-getty) and to FALSE for `windows`, whose client OS has no
+  # usable interactive serial console, so an xterm.js tab would be dead weight.
   vm_console = {
     for name, vm in var.vms : name => {
-      xtermjs = try(vm.console.xtermjs, null) != null ? vm.console.xtermjs : var.vm_defaults.console.xtermjs
-      spice   = try(vm.console.spice, null) != null ? vm.console.spice : var.vm_defaults.console.spice
+      xtermjs = (
+        try(vm.console.xtermjs, null) != null
+        ? vm.console.xtermjs
+        : (var.vm_defaults.console.xtermjs != null
+          ? var.vm_defaults.console.xtermjs
+        : local.vm_os[name] != "windows")
+      )
+      spice = try(vm.console.spice, null) != null ? vm.console.spice : var.vm_defaults.console.spice
     }
   }
   # Display: qxl => SPICE; otherwise VGA, whose VNC clipboard is always on.
@@ -208,6 +219,92 @@ locals {
   needs_prebuilt = length(local.prebuilt_images) > 0
 
   vm_ostype = { for name, vm in var.vms : name => var.images[vm.image].ostype }
+
+  # Secure Boot (OVMF pre-enrolled keys) is OFF unless a VM opts in explicitly.
+  # It is never required to boot a PVE guest (Windows 11 installs/boots without
+  # it too); most UEFI guests ship unsigned bootloaders (TrueNAS/openwrt/...) and
+  # are REJECTED when it is on. Enable it only for guests that explicitly need
+  # verified boot (e.g. a hardened Windows 11 build / BitLocker attestation).
+  vm_secure_boot = {
+    for name, vm in var.vms : name => coalesce(vm.secure_boot, false)
+  }
+
+  # Resolve per-VM `passthrough` (PVE mapping NAMES) into concrete hostpci/usb
+  # entries. kind="pci" entries get sequential hostpci slots after any raw
+  # `hostpci` entries; kind="usb" entries become `usb` mappings (PVE slots
+  # usb0, usb1, ... automatically). Names are validated at plan time by the
+  # preconditions on the VM resource below.
+  vm_hostpci = {
+    for name, vm in var.vms : name => concat(
+      [for h in vm.hostpci : {
+        device  = h.device
+        id      = h.id != "" ? h.id : null
+        mapping = h.mapping != "" ? h.mapping : null
+        pcie    = h.pcie
+        xvga    = h.xvga
+        rombar  = h.rombar
+      }],
+      [for i, p in [for p in vm.passthrough : p if p.kind == "pci"] : {
+        device  = "hostpci${i + length(vm.hostpci)}"
+        id      = null
+        mapping = p.name
+        pcie    = p.pcie
+        xvga    = p.xvga
+        rombar  = p.rombar
+      }]
+    )
+  }
+  vm_usb = {
+    for name, vm in var.vms : name => [
+      for p in vm.passthrough : {
+        mapping = p.name
+        usb3    = p.usb3
+      } if p.kind == "usb"
+    ]
+  }
+
+  # Cross-VM exclusivity: a physical PCI/USB device (or IOMMU group) can be owned
+  # by only ONE running VM at a time (VFIO is single-owner). Surface any mapping
+  # claimed by more than one VM on this node at plan time (see the `check` block
+  # below) instead of letting the second VM fail to start with a cryptic error.
+  passthrough_claims = flatten([
+    for name, vm in var.vms : [
+      for p in vm.passthrough : { vm = name, id = "${p.kind}:${p.name}" }
+    ]
+  ])
+  passthrough_claim_dupes = distinct([
+    for c in local.passthrough_claims : c.id
+    if length([for x in local.passthrough_claims : x if x.id == c.id]) > 1
+  ])
+
+  # Effective PBS backup config per VM (null => no backup job). Precedence:
+  # explicit `backup` block > `backup_enabled` (false opts out, true opts in)
+  # > the fleet-wide `vm_backup_defaults.enabled`.
+  vm_backup = {
+    for name, vm in var.vms : name => (
+      vm.backup != null ? {
+        storage      = vm.backup.storage
+        schedule     = vm.backup.schedule
+        keep_daily   = vm.backup.keep_daily
+        keep_weekly  = vm.backup.keep_weekly
+        keep_monthly = vm.backup.keep_monthly
+        mode         = vm.backup.mode
+        compress     = vm.backup.compress
+        } : (
+        vm.backup_enabled == false ? null : (
+          (vm.backup_enabled == true || var.vm_backup_defaults.enabled) ? {
+            storage      = var.vm_backup_defaults.storage
+            schedule     = var.vm_backup_defaults.schedule
+            keep_daily   = var.vm_backup_defaults.keep_daily
+            keep_weekly  = var.vm_backup_defaults.keep_weekly
+            keep_monthly = var.vm_backup_defaults.keep_monthly
+            mode         = var.vm_backup_defaults.mode
+            compress     = var.vm_backup_defaults.compress
+          } : null
+        )
+      )
+    )
+  }
 
   # Passwords are hashed (SHA-512 crypt) via a deterministic per-VM salt so the
   # cloud-init snippet carries ONLY the hash, never the plaintext. Empty
@@ -249,6 +346,45 @@ locals {
         }
       )
     )
+  }
+}
+
+# --- Key/credential warnings (non-fatal) --------------------------------------
+# Each identity uses ONLY the key the operator explicitly configured for it (no
+# admin -> root fallback). When sshd hardening (key-only login) is enabled but a
+# configured identity has no key, the key is ignored AND we surface a check
+# warning so the operator knows that login path will be unreachable. Check
+# failures do not block plan/apply.
+check "explicit_ssh_keys" {
+  assert {
+    condition = alltrue([
+      for name, vm in var.vms :
+      !local.vm_harden[name] || local.vm_os[name] == "none" || local.vm_admin[name].admin_user == "" || local.vm_ssh_pubkey[name] != ""
+    ])
+    error_message = "sshd hardening (key-only login) is enabled, but a VM configures an admin user without `admin_ssh_pubkey_file`. No key is installed (there is no fallback) and password logins are disabled — that admin user will be unreachable over SSH."
+  }
+  assert {
+    condition = alltrue([
+      for name, vm in var.vms :
+      !local.vm_harden[name] || local.vm_os[name] == "none" || !local.vm_root_login_allowed[name] || local.vm_root_key[name] != ""
+    ])
+    error_message = "sshd hardening (key-only login) is enabled with root SSH allowed, but a VM has no `root_ssh_pubkey_file`. Root gets no authorized key (no fallback to the admin key); root stays console/sudo only."
+  }
+}
+
+# --- Passthrough exclusivity (non-fatal) -------------------------------------
+# A PCI/USB device (or its whole IOMMU group) can belong to only one running VM
+# at a time — VFIO is single-owner. A duplicate claim does not block plan (it is
+# a `check`, not a precondition) because assigning the same device to two VMs is
+# sometimes used as a "time-share" (only one runs at a time). But if both VMs
+# run, the second FAILS to start. Consider not doing this (see docs/runbooks.md):
+#   * GPU: SR-IOV Virtual Functions / vGPU, or run the workload in one VM.
+#   * NIC: SR-IOV VFs.
+#   * storage: export over the network (NFS/iSCSI) instead of sharing the HBA.
+check "passthrough_single_owner" {
+  assert {
+    condition     = length(local.passthrough_claim_dupes) == 0
+    error_message = "These passthrough mappings are claimed by more than one VM on this node: ${join(", ", local.passthrough_claim_dupes)}. A physical PCI/USB device can only be owned by ONE running VM (VFIO single-owner); the second VM will fail to start. If this is an intentional time-share (only one runs at a time) it is acceptable. Otherwise use SR-IOV/vGPU or redesign."
   }
 }
 
@@ -316,7 +452,7 @@ resource "terraform_data" "image_precheck" {
       %{for k, img in local.prebuilt_images}
       ssh $ssh_opts ${var.ssh_user}@${var.node.host} "test -f \"$iso_root/template/iso/${img.file_name}\"" \
         || { echo "ERROR: prebuilt image for '${k}' not found: <${var.image_storage_id}>:iso/${img.file_name} (expected at $iso_root/template/iso/${img.file_name} on ${var.node_hostname})." >&2; \
-             echo "       Place the file there, or point vm_images[\"${k}\"] at a URL with a host-side prepare mode: \"vhdx-qcow2\", \"vmdk-qcow2\", \"xz\" (single .xz image) or \"tar-qcow2\" (.tar.xz archive). These run on the PVE host, not via the provider." >&2; exit 1; }
+             echo "       Place the installed disk there as '<name>.img' (content may be qcow2/raw/vhdx/vmdk; auto-detected). Only ARCHIVES need a prepare mode + url: \"xz\" (.qcow2.xz) or \"tar-qcow2\" (.tar.xz)." >&2; exit 1; }
       %{endfor}
       %{endif}
       echo "image precheck OK on ${var.node_hostname}"
@@ -340,10 +476,12 @@ resource "proxmox_virtual_environment_download_file" "image_import" {
 }
 
 # --- Image preparation --------------------------------------------------------
-# Prepared images (method=iso, prepare != none) are downloaded AND converted
-# entirely on the PVE host, then the downloaded archive is deleted so only the
+# Archive images (method=iso, prepare = "xz" | "tar-qcow2") are downloaded AND
+# unpacked on the PVE host, then the downloaded archive is deleted so only the
 # final disk remains. (The archive is NOT a Terraform resource, so it cannot
-# linger or drift.)
+# linger or drift.) Only ARCHIVES need this: a prebuilt qcow2/raw/vhdx/vmdk disk
+# is simply placed on the iso storage as `<name>.img` (prepare = "none") and PVE
+# auto-detects the real format at import — no conversion.
 resource "terraform_data" "image_prepare" {
   for_each = local.prepare_images
 
@@ -373,8 +511,6 @@ resource "terraform_data" "image_prepare" {
          curl -fL --retry 3 --retry-delay 5 --connect-timeout 15 -o \"${each.value.archive_name}\" \"${each.value.url}\"; \
          %{if each.value.prepare == "xz"}xz -dc \"${each.value.archive_name}\" > \"${each.value.file_name}\"; \
          %{endif}%{if each.value.prepare == "tar-qcow2"}tar -xf \"${each.value.archive_name}\"; qemu-img convert -f raw -O qcow2 disk.raw \"${each.value.file_name}\"; rm -f disk.raw; \
-         %{endif}%{if each.value.prepare == "vhdx-qcow2"}qemu-img convert -f vhdx -O qcow2 \"${each.value.archive_name}\" \"${each.value.file_name}\"; \
-         %{endif}%{if each.value.prepare == "vmdk-qcow2"}qemu-img convert -f vmdk -O qcow2 \"${each.value.archive_name}\" \"${each.value.file_name}\"; \
          %{endif}rm -f \"${each.value.archive_name}\" disk.raw; \
          qemu-img info \"${each.value.file_name}\" >/dev/null'"
       echo "prepared ${each.value.file_name} on ${var.node_hostname} (archive removed)"
@@ -444,13 +580,43 @@ resource "proxmox_virtual_environment_vm" "this" {
   tags            = concat(["vm_base"], each.value.tags)
   on_boot         = each.value.on_boot
   bios            = each.value.bios
-  machine         = "q35"
+  machine         = each.value.machine_type
+  scsi_hardware   = each.value.scsihw
   stop_on_destroy = !each.value.agent_enabled
 
-  # PVE resolves q35 to a versioned machine type for OVMF (pc-q35-<ver>+pveN);
-  # ignore the resolved value so it does not show a perpetual in-place diff.
+  # `ignore_changes` must be a STATIC list (Terraform rejects conditionals here),
+  # so it is applied to every VM — but it only has an effect for WINDOWS guests:
+  # PVE pins their machine type to a versioned string (pc-q35-<ver>+pveN) and
+  # PERSISTS it in the VM config, so the read-back value differs from our
+  # requested "q35" (perpetual in-place diff otherwise). Linux/other guests keep
+  # "q35" (their runtime "+pveN" resolution is NOT stored), so this is a no-op
+  # for them and does not mask real machine drift.
+  # See docs/runbooks.md -> "Terraform state & drift".
   lifecycle {
     ignore_changes = [machine]
+
+    # `passthrough` entries must reference a mapping that exists in the table
+    # Ansible generated (terraform/passthrough.auto.tfvars.json) ...
+    precondition {
+      condition = alltrue([
+        for p in each.value.passthrough :
+        p.kind == "usb"
+        ? contains(keys(var.usb_mappings), p.name)
+        : contains(keys(var.pci_mappings), p.name)
+      ])
+      error_message = "vms.<name>.passthrough references a mapping name that does not exist in the generated PVE resource-mapping tables. Run `make ans-pve --tags passthrough` (or `--tags terraform_bridge`) to refresh terraform/passthrough.auto.tfvars.json, or fix the name."
+    }
+
+    # ... and that mapping must belong to THIS VM's node.
+    precondition {
+      condition = alltrue([
+        for p in each.value.passthrough :
+        (p.kind == "usb"
+          ? try(var.usb_mappings[p.name].node, "")
+        : try(var.pci_mappings[p.name].node, "")) == var.node_hostname
+      ])
+      error_message = "vms.<name>.passthrough references a PVE resource mapping that belongs to a DIFFERENT node than the VM. Place the VM on that node or choose a mapping registered on this node."
+    }
   }
 
   operating_system {
@@ -460,7 +626,7 @@ resource "proxmox_virtual_environment_vm" "this" {
   cpu {
     cores   = each.value.cores
     sockets = 1
-    type    = "host"
+    type    = each.value.cpu_type
   }
 
   memory {
@@ -475,19 +641,22 @@ resource "proxmox_virtual_environment_vm" "this" {
     file_id   = local.vm_image[each.key].method == "iso" ? "${var.image_storage_id}:iso/${local.vm_image[each.key].file_name}" : null
     interface = "scsi0"
     size      = each.value.disk_size_gb
-    discard   = "on"
-    iothread  = false
+    discard   = each.value.disk_discard ? "on" : "off"
+    iothread  = each.value.disk_iothread
+    ssd       = each.value.disk_ssd
   }
 
   # UEFI firmware ("ovmf") needs an EFI vars disk; created automatically.
-  # `pre_enrolled_keys` enables Secure Boot (required by Windows 11).
+  # `pre_enrolled_keys` enables Secure Boot, driven by the opt-in per-VM
+  # `secure_boot` knob (OFF unless explicitly set), so unsigned UEFI bootloaders
+  # (TrueNAS, openwrt, ...) are not rejected by the firmware.
   dynamic "efi_disk" {
     for_each = each.value.bios == "ovmf" ? [1] : []
     content {
       datastore_id      = local.vm_storage[each.key]
       file_format       = "raw"
       type              = "4m"
-      pre_enrolled_keys = true
+      pre_enrolled_keys = local.vm_secure_boot[each.key]
     }
   }
 
@@ -501,24 +670,34 @@ resource "proxmox_virtual_environment_vm" "this" {
     }
   }
 
-  # Optional PCI(e) passthrough (e.g. GPU for the docker host). The host must
-  # already bind the device to vfio-pci (pve role passthrough slice).
+  # PCI(e) passthrough: raw `hostpci` entries + name-resolved `passthrough`
+  # entries (kind="pci"), both collapsed into hostpci0..N. The host must already
+  # bind each device to vfio-pci (pve role passthrough slice).
   dynamic "hostpci" {
-    for_each = each.value.hostpci
+    for_each = local.vm_hostpci[each.key]
     content {
       device  = hostpci.value.device
-      id      = hostpci.value.id != "" ? hostpci.value.id : null
-      mapping = hostpci.value.mapping != "" ? hostpci.value.mapping : null
+      id      = hostpci.value.id
+      mapping = hostpci.value.mapping
       pcie    = hostpci.value.pcie
       xvga    = hostpci.value.xvga
       rombar  = hostpci.value.rombar
     }
   }
 
+  # USB passthrough by mapping name (kind="usb").
+  dynamic "usb" {
+    for_each = local.vm_usb[each.key]
+    content {
+      mapping = usb.value.mapping
+      usb3    = usb.value.usb3
+    }
+  }
+
   network_device {
     bridge  = each.value.bridge
     vlan_id = each.value.vlan_id
-    model   = "virtio"
+    model   = each.value.nic_model
   }
 
   # No cloud-init at all for os="none" (TrueNAS/OpenWrt): no drive, no user-data.
@@ -580,19 +759,20 @@ resource "proxmox_virtual_environment_vm" "this" {
 # --- Per-VM backup jobs (one proxmox_backup_job per VM that declares backup) --
 
 resource "proxmox_backup_job" "this" {
-  for_each = { for name, vm in var.vms : name => vm if vm.backup != null }
+  # Effective config (explicit `backup` block > backup_enabled > fleet default).
+  for_each = { for name, cfg in local.vm_backup : name => cfg if cfg != null }
 
   id       = "${each.key}-backup"
-  schedule = each.value.backup.schedule
-  storage  = each.value.backup.storage
+  schedule = each.value.schedule
+  storage  = each.value.storage
   vmid     = [proxmox_virtual_environment_vm.this[each.key].vm_id]
 
-  mode     = "snapshot"
-  compress = "zstd"
+  mode     = each.value.mode
+  compress = each.value.compress
   prune_backups = {
-    keep-daily   = tostring(each.value.backup.keep_daily)
-    keep-weekly  = tostring(each.value.backup.keep_weekly)
-    keep-monthly = tostring(each.value.backup.keep_monthly)
+    keep-daily   = tostring(each.value.keep_daily)
+    keep-weekly  = tostring(each.value.keep_weekly)
+    keep-monthly = tostring(each.value.keep_monthly)
   }
 }
 

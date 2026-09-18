@@ -5,10 +5,10 @@
 #                      (content_type "import"); the VM imports it directly via
 #                      disk.import_from. No PVE template, no clone.
 # method = "iso"     : the file lives on an iso-content storage and is imported
-#                      via disk.file_id. Used for archives that must be prepared
-#                      on the host (prepare = "xz" | "tar-qcow2" | "vhdx-qcow2"
-#                      | "vmdk-qcow2") or for prebuilt images (prepare = "none",
-#                      e.g. NixOS or a hand-built Windows golden image).
+#                      via disk.file_id. Used for archives that must be unpacked
+#                      on the host (prepare = "xz" | "tar-qcow2") or for prebuilt
+#                      installed disks (prepare = "none", e.g. NixOS, TrueNAS or
+#                      a hand-built Windows disk).
 #
 # The `os` value selects the cloud-init user-data family rendered by
 # modules/node (debian | rhel | suse | arch | kali | freebsd | nixos | windows),
@@ -18,10 +18,13 @@
 # `windows` renders cloudbase-init user-data (configdrive2) instead of cloud-init
 # — see docs/design-windows-golden-image.md.
 #
-# `file_name` is the image on the datastore: for method "import" the downloaded
-# qcow2; for method "iso" the final disk imported by the VM (e.g. after
-# preparation). PVE's download-url rejects a `.qcow2` extension for iso content,
-# so iso-datastore files use `.img` (disk.file_format = "qcow2").
+# `file_name` is the final image on the datastore imported by the VM:
+#   * method "import": the downloaded qcow2 (on `import` content).
+#   * method "iso"   : `<name>.img` on `iso` content. PVE directory storages only
+#     accept `.iso`/`.img` for iso content, but the FILE CONTENT may be any
+#     format QEMU understands (qcow2 / raw / vhdx / vmdk): `disk.file_id`
+#     resolves the path and PVE's `qm disk import` auto-detects the real format.
+#     So a VHDX/VMDK/raw disk just has to be named `.img` — no conversion.
 #
 # Mirrors: images come from official sources where fast enough. The Arch and
 # FreeBSD images use fast CN mirrors (the official hosts are slow/stall from the
@@ -112,27 +115,28 @@ variable "vm_images" {
       prepare   = "none"
       file_name = "nixos-generic.qcow2"
     }
-    # Windows 11 golden image. There is NO free ready-made cloud image, so it is
-    # built out-of-band (Packer or manual + sysprep) and must ship VirtIO drivers,
-    # qemu-guest-agent and cloudbase-init. See docs/design-windows-golden-image.md.
-    # Default: place the converted qcow2 on the image storage as the file below
-    # (prepare "none"). If instead you publish the VHDX/VMDK at a URL, set
-    # prepare = "vhdx-qcow2"/"vmdk-qcow2" and archive_name.
+    # Windows 11 installed disk. There is NO free ready-made cloud image, so it
+    # is built out-of-band (Packer, Hyper-V or manual + sysprep) and must ship
+    # VirtIO drivers, qemu-guest-agent and cloudbase-init. See
+    # docs/design-windows-golden-image.md. The file is named after the SOURCE
+    # Windows ISO (stem + .img). Place it on the image storage as below
+    # (prepare "none"); the content may be qcow2/raw/vhdx/vmdk (auto-detected).
     "windows-11" = {
       os        = "windows"
       method    = "iso"
       prepare   = "none"
-      file_name = "windows-11-golden.img"
+      file_name = "Win11_25H2_English_x64_v2.img"
       ostype    = "win11"
     }
     # Prebuilt images imported verbatim, with NO cloud-init (os = "none").
-    # Place the converted disk on the image storage (prepare "none"), or publish
-    # it at a URL and set prepare = "xz"/"tar-qcow2"/"vhdx-qcow2"/"vmdk-qcow2".
+    # The file is named after the SOURCE installer ISO (stem + .img). Place the
+    # installed disk on the image storage as `<name>.img` (prepare "none"); the
+    # content may be qcow2/raw/vhdx/vmdk and is auto-detected at import.
     "truenas-scale" = {
       os        = "none"
       method    = "iso"
       prepare   = "none"
-      file_name = "truenas-scale-golden.img"
+      file_name = "TrueNAS-SCALE-25.10.3.1.img"
       ostype    = "l26"
     }
     "openwrt" = {
@@ -151,9 +155,9 @@ variable "vm_images" {
   }
   validation {
     condition = alltrue([
-      for img in values(var.vm_images) : contains(["none", "xz", "tar-qcow2", "vhdx-qcow2", "vmdk-qcow2"], img.prepare)
+      for img in values(var.vm_images) : contains(["none", "xz", "tar-qcow2"], img.prepare)
     ])
-    error_message = "vm_images.<name>.prepare must be 'none', 'xz', 'tar-qcow2', 'vhdx-qcow2' or 'vmdk-qcow2'."
+    error_message = "vm_images.<name>.prepare must be 'none' (prebuilt), 'xz' (.xz archive) or 'tar-qcow2' (.tar.xz with disk.raw). File-format conversion is unnecessary: place the disk as `.img` and PVE auto-detects its format."
   }
   validation {
     condition = alltrue([

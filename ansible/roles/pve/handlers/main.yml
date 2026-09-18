@@ -24,3 +24,7 @@
   ansible.builtin.systemd_service:
     name: nut-client
     state: restarted
+
+- name: Update initramfs
+  ansible.builtin.command: update-initramfs -u -k all
+  changed_when: true

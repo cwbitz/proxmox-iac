@@ -48,15 +48,28 @@ root_pass  = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] in-VM root password (con
 # Fleet-wide defaults merged into each VM when the per-VM field is unset.
 vm_defaults = {
   admin_groups           = ["sudo"]                            # [OPTIONAL]
-  ssh_pubkey_file        = "/home/ubuntu/.ssh/id_ed25519.pub"  # [OPTIONAL] admin key; empty = no key on VMs
-  root_ssh_pubkey_file   = "/home/ubuntu/.ssh/id_ed25519.pub"  # [OPTIONAL] root key (key-only root); default = admin's key
+  admin_ssh_pubkey_file  = "/home/ubuntu/.ssh/id_ed25519.pub"  # [OPTIONAL] admin key; empty = no key on VMs
+  root_ssh_pubkey_file   = "/home/ubuntu/.ssh/id_ed25519.pub"  # [OPTIONAL] root key (key-only root); no fallback to the admin key
   permit_root_login      = "prohibit-password"                 # [OPTIONAL] prohibit-password (key-only root) | no (root SSH off; root key ignored)
   sshd_hardening_enabled = false                               # [OPTIONAL] only effective with a pubkey
   dns = {                                                      # [OPTIONAL]
-    domain  = "lan"
+    domain  = "internal"
     servers = ["192.0.2.1"]
   }
 }
+
+# Fleet-wide PBS backup default (OPTIONAL). enabled=true auto-adds EVERY VM to a
+# backup job; a per-VM `backup` block overrides it, `backup_enabled=false` opts out.
+# vm_backup_defaults = {
+#   enabled      = true
+#   storage      = "pbs-local"
+#   schedule     = "02:00"       # PVE systemd-calendar event; nightly 02:00
+#   keep_daily   = 7
+#   keep_weekly  = 4
+#   keep_monthly = 3
+#   mode         = "snapshot"    # snapshot | suspend | stop
+#   compress     = "zstd"        # none | lzo | gzip | zstd
+# }
 
 # [REQUIRED] VM fleet. ip_cidr/gateway are the static-IPAM source of truth;
 # omit them for DHCP. node_name is REQUIRED (the PVE node that runs the VM) and
@@ -64,10 +77,12 @@ vm_defaults = {
 # `vm_images` catalog in images.tf). Disk storage resolution:
 #   vms.<name>.disk_storage_id  >  nodes.<node_name>.storage_id  (both empty = error)
 # Per-VM overrides (OPTIONAL): admin_user / admin_pass / admin_groups / shell /
-# ssh_pubkey_file / sshd_hardening_enabled / dns / bios / hostpci / disk_storage_id /
-# packages (bootstrap package list override).
-# Per-VM backup (OPTIONAL): backup = { storage, schedule?, keep_* } (storage is
-# a PVE storage id such as "pbs-local" — distinct from the PBS datastore).
+# admin_ssh_pubkey_file / root_ssh_pubkey_file / sshd_hardening_enabled / dns /
+# machine_type / cpu_type / bios / tpm / secure_boot / nic_model / scsihw /
+# disk_discard / disk_iothread / disk_ssd / hostpci / disk_storage_id / packages.
+# Per-VM backup (OPTIONAL): backup = { storage, schedule?, keep_*, mode, compress }
+# (storage is a PVE storage id such as "pbs-local" — distinct from the PBS
+# datastore). Alternatively set `backup_enabled = true` to use vm_backup_defaults.
 vms = {
   nas-01 = {
     vm_id        = 201
@@ -92,12 +107,20 @@ vms = {
     disk_size_gb = 64
     tags         = ["docker"]
     admin_groups = ["sudo", "docker"]
-    # PCI(e) passthrough via PVE resource mappings named in
-    # host_vars/<host>/main.yml `pcie_passthrough_devices` (created by the pve
-    # role). One object per hostpciN; use `mapping` (a name), not a raw `id`.
+    # PCI(e)/USB passthrough by MAPPING NAME. The pve role (passthrough slice)
+    # registers each device from host_vars/<host>/main.yml
+    # `pcie_passthrough_devices` as a PVE resource mapping AND emits the table
+    # to terraform/passthrough.auto.tfvars.json, so you reference a NAME here
+    # (no BDF, no hostpciN). kind defaults to "pci"; use "usb" for USB mappings.
+    # The name is validated against the VM's node at plan time.
+    # passthrough = [
+    #   { name = "gpu" },
+    #   { name = "gpu-audio" },
+    #   { name = "zigbee-dongle", kind = "usb", usb3 = true },
+    # ]
+    # Advanced escape hatch (raw): explicit hostpci slots, one object per hostpciN.
     # hostpci = [
     #   { device = "hostpci0", mapping = "gpu", pcie = true },
-    #   { device = "hostpci1", mapping = "gpu-audio", pcie = true },
     # ]
   }
 

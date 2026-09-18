@@ -66,6 +66,7 @@ proxmox-iac/
 │   ├── requirements.yml       # collections
 │   └── ansible.cfg
 ├── docs/                      # runbooks / design docs
+├── mise.toml                  # pinned control-node toolchain (mise)
 ├── Makefile                   # unified orchestration
 ├── README.md / README-zh.md
 ```
@@ -73,11 +74,15 @@ proxmox-iac/
 ## Quick Start
 
 ```bash
-# 0) Inventory: create the local hosts.yml from the example and set your
+# 0) Control-node toolchain: mise (https://mise.jdx.dev) pins python +
+#    ansible-core + terraform/opentofu in mise.toml. Install them once:
+mise install
+
+# 1) Inventory: create the local hosts.yml from the example and set your
 #    PVE host name + IP (a matching host_vars/<host>/ dir is required too).
 cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
 
-# 1) PVE host: copy host_vars example, fill key paths (rename to your host)
+# 2) PVE host: copy host_vars example, fill key paths (rename to your host)
 cp ansible/inventory/host_vars/example/main.yml \
    ansible/inventory/host_vars/pve-node-1/main.yml
 cp ansible/inventory/host_vars/example/vault.yml.example \
@@ -85,15 +90,15 @@ cp ansible/inventory/host_vars/example/vault.yml.example \
 #    encrypt the per-host vault:
 #    make ans-vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
-# 2) Credentials
+# 3) Credentials
 cp terraform/terraform.tfvars.example \
    terraform/terraform.tfvars   # fill token / keys / addresses
 
-make ans-deps        # install collections + sshpass (control-node prereq)
+make ans-deps        # install collections + control-node prereqs (sshpass, passlib)
 make ans-vault-init  # one-time: vault password (back it up)
 make agent-setup     # ssh-agent = Keychain 3 (auto-installed); wire it into ~/.bashrc
 
-# 3) PVE day-0 (auto-connects as root on a fresh host, 'ansible' otherwise):
+# 4) PVE day-0 (auto-connects as root on a fresh host, 'ansible' otherwise):
 #    fill root credentials ONCE:
 make ans-vault-edit                  # add vault_host_root_pass to group_vars/pve/vault.yml
 #    Keychain provides the ssh-agent; load the PVE keys into it:
@@ -102,7 +107,7 @@ make host-bootstrap
 #    creates the terraform@pve API token and persists it to
 #    terraform/ansible.auto.tfvars (gitignored, auto-loaded by Terraform)
 
-# 4) VM lifecycle (Terraform): create VMs + backup jobs
+# 5) VM lifecycle (Terraform): create VMs + backup jobs
 make vm-fleet
 ```
 
@@ -117,8 +122,9 @@ make vm-fleet
 > All three use fixed UIDs (admin=1000, ansible=1001, terraform=1002 by
 > default). Per-host user values are set in
 > `ansible/inventory/host_vars/<host>/main.yml`. `-e ansible_user=root
-> -e ansible_password=...` remains a supported alternative. `sshpass` is a
-> control-node prerequisite (`make ans-deps`).
+> -e ansible_password=...` remains a supported alternative. The control-node
+> toolchain (`python` + `ansible-core`) is pinned in `mise.toml` (`mise install`);
+> `sshpass` + `passlib` are installed by `make ans-deps`.
 
 ## Makefile Targets
 

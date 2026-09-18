@@ -37,21 +37,19 @@ packer build \
 The builder installs Windows, injects the VirtIO drivers, installs
 `virtio-win-guest-tools` + cloudbase-init, then runs
 `sysprep /generalize /oobe /shutdown`. The artifact is
-`output/windows-11-golden.qcow2`.
+`output/Win11_25H2_English_x64_v2.qcow2`.
 
 ## Publish to the repo's Terraform flow
 
-Two options:
+**Prebuilt (catalog default)**: copy the produced disk (qcow2, or the VHDX/VMDK
+straight from any hypervisor) to the PVE host's image storage as
+`Win11_25H2_English_x64_v2.img`
+(`/var/lib/vz/template/iso/Win11_25H2_English_x64_v2.img`), then set
+`vms.<name>.image = "windows-11"` plus `bios = "ovmf"`, `tpm = true`.
 
-1. **Prebuilt (catalog default)**: copy the qcow2 to the PVE host's image
-   storage as `windows-11-golden.img`
-   (`/var/lib/vz/template/iso/windows-11-golden.img`), then set
-   `vms.<name>.image = "windows-11"` plus `bios = "ovmf"`, `tpm = true`.
-
-2. **URL + on-host conversion**: publish the raw VHDX at an HTTP(S) URL and
-   override the catalog entry with
-   `prepare = "vhdx-qcow2"`, `archive_name = "windows-11-golden.vhdx.img"`,
-   `url = "..."`; the node module converts it on the PVE host.
+The `.img` extension is required by PVE's directory `iso` content; the actual
+content format (qcow2/raw/vhdx/vmdk) is auto-detected by `qm disk import`, so no
+`qemu-img convert` is needed.
 
 After either, `terraform apply` imports the disk via `file_id` and PVE injects
 the configdrive2 data (users/network) that cloudbase-init consumes on first boot.
@@ -93,7 +91,7 @@ can be built entirely on the node with `qm` + an autounattend CD (no Packer):
 4. Convert the disk into the golden image Terraform imports:
    ```bash
    qemu-img convert -f raw -O qcow2 /dev/pve/vm-82020-disk-0 \
-     /var/lib/vz/template/iso/windows-11-golden.img
+     /var/lib/vz/template/iso/Win11_25H2_English_x64_v2.img
    ```
    (Adjust the LV name to the SATA disk, e.g. `vm-82020-disk-1`.)
 5. `qm destroy 82020 --purge 1`, then set `vms.<name>.image = "windows-11"`,

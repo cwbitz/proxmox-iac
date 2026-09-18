@@ -69,7 +69,7 @@ whenever a new converged convention is decided.
   (hosts `pve`) + `roles/pve`. The role's `tasks/main.yml` dispatches
   per-concern task files via **static `import_tasks` + tags** (tag
   inheritance): umbrella `--tags base` runs the whole base;
-  per-concern tags (`users` / `sshd` / `repo` / `nag` / `monitoring` /
+  per-concern tags (`time` / `users` / `sshd` / `repo` / `nag` / `monitoring` /
   `rbac` / `network`) target one slice; other slices keep a single noun tag
   (`upgrade` / `nut` / `pbs` / `passthrough`). Adding a slice =
   add one task file + one `import_tasks` line in `main.yml` (reserved future
@@ -103,7 +103,12 @@ whenever a new converged convention is decided.
   default(false)`, `vfio_blacklist_drivers | default([])`, `host_sshd_hardening_enabled |
   default(true)`) or resolves it once via a task-level `set_fact` with a default
   (e.g. `pbs_datastore_fs`), so the role still runs when the knob is absent.
-  Required inputs instead fail loudly via `assert`. Rationale: one authoritative
+  Required inputs instead fail loudly via `assert`. Concretely, `timezone`
+  defaults to `UTC` (inline `timezone | default('UTC')`) and the base slice's
+  `time` task applies it to the PVE **host** OS; a per-host `timezone` in
+  `host_vars/<host>/main.yml` overrides the group value. VM guest timezones are
+  the separate Terraform `timezone` var (cloud-init, default `UTC`), NOT this
+  one. Rationale: one authoritative
   source for operator settings, no duplicated default values.
 - **Standard users (Ansible side, PVE host)**: the `ansible` automation user
   (always, key-only, NOPASSWD sudo), the `terraform` SSH user (key-only,
@@ -167,10 +172,24 @@ whenever a new converged convention is decided.
   Password auth is non-interactive via `sshpass`; `deploy-all` is idempotent and
   re-runnable. `hosts.yml` is local-only (gitignored, like `host_vars/`); the
   committed template is `inventory/hosts.yml.example`.
-  `sshpass` and `passlib` are control-node prerequisites (`make check-deps` /
-  `ans-deps`, rootless auto-installed: sshpass into `~/.local/bin`, passlib
-  into the user site-packages; passlib is required by ansible-core 2.19's
-  `password_hash`). The ssh-agent is provided by **Keychain 3** — the ONLY agent
+  The **control-node toolchain is pinned in `mise.toml`** (mise, not asdf):
+  `mise install` provisions `python` + `ansible-core` + **`terraform` +
+  `opentofu`** (+ optional `pypi:ansible-lint` / `pypi:yamllint`), and shell
+  activation selects them inside the repo. All CI jobs that need these tools
+  (`ansible`, `terraform`, `lockfile-*`) install the SAME pinned toolchain via
+  `jdx/mise-action`, so local == CI; the `mise` manager is enabled in
+  `renovate.json` so the pinned versions are auto-updated. `sshpass` and
+  `passlib` are control-node prerequisites (`make
+  check-deps` / `ans-deps`, rootless auto-installed: sshpass into `~/.local/bin`,
+  passlib into the **interpreter that actually runs `ansible-playbook`** — the
+  mise/pipx tool venv when Ansible is tool-managed, else the user
+  site-packages; passlib is required by ansible-core 2.19's `password_hash`).
+  `python3` (>= 3.8) is also a control-node prerequisite,
+  asserted by `make check-deps`; the project's own scripts
+  (`hash_password.py`, the passthrough `mapping_bridge.py`) use the **standard
+  library only**, so there is no `requirements.txt` to pin (nothing for
+  Renovate to track — the interpreter is a system package, version-guarded in
+  the Makefile). The ssh-agent is provided by **Keychain 3** — the ONLY agent
   solution (auto-installed to `~/.local/bin/keychain`; version + SHA256 pinned
   in `keychain.pin`, tracked by Renovate). `tf-apply`/`tf-destroy` start/reuse
   the Keychain agent themselves and auto-run `make ssh-agent-load` (loads the
@@ -213,20 +232,28 @@ whenever a new converged convention is decided.
   `"none"` for a prebuilt NixOS image). Shared cloud-init user defaults are the
   top-level `admin_user` / `admin_pass` / `root_pass` (all `sensitive`; empty =
   no admin user / no root password) and the `vm_defaults` object (`admin_groups`
-  / `shell` / `ssh_pubkey_file` / `root_ssh_pubkey_file` / `permit_root_login` /
-  `sshd_hardening_enabled` / `dns` / `console`); `root_ssh_pubkey_file` defaults
-  to the admin `ssh_pubkey_file` (root and admin share the key by convention).
+  / `shell` / `admin_ssh_pubkey_file` / `root_ssh_pubkey_file` /
+  `permit_root_login` / `sshd_hardening_enabled` / `dns` / `console`). Each
+  identity uses ONLY its own explicitly configured key (`admin_ssh_pubkey_file`
+  for admin, `root_ssh_pubkey_file` for root) — there is NO admin->root fallback;
+  a missing key is not installed and a `check` warns when hardening (key-only
+  login) is enabled without it.
   Each VM may override any of them per-VM (`admin_user` / `admin_pass` /
-  `root_pass` / `admin_groups` / `shell` / `ssh_pubkey_file` /
+  `root_pass` / `admin_groups` / `shell` / `admin_ssh_pubkey_file` /
   `root_ssh_pubkey_file` / `permit_root_login` / `sshd_hardening_enabled` /
   `dns`). `admin_groups` / `shell` default per OS family (sudo/wheel;
   `/bin/sh` for FreeBSD). The node module renders a per-OS-family cloud-init
   user-data (`modules/node/user_data/<os>.yaml.tftpl`) that carries the whole
   first-boot bootstrap (timezone / NTP / mirror / packages / qemu-guest-agent /
   machine-id) plus users/keys/hardening; FreeBSD instead uses nuageinit with a
-  v2 network-config. Per-VM backup jobs are declared with
-  `backup = { storage, schedule?, keep_* }` and created by Terraform
-  (`proxmox_backup_job`). Terraform NEVER clones; before creating a VM it runs
+  v2 network-config. Hardware knobs default to `machine_type="q35"`,
+  `cpu_type="host"`, `nic_model="virtio"`, `scsihw="virtio-scsi-pci"`,
+  `disk_discard=true`, `disk_iothread=false`, `disk_ssd=false`. Per-VM backup
+  jobs are declared with
+  `backup = { storage, schedule?, keep_*, mode, compress }` and created by
+  Terraform (`proxmox_backup_job`); a fleet-wide `vm_backup_defaults` (default
+  `enabled=false`) can auto-add every VM, with per-VM `backup_enabled=false` as
+  the opt-out. Terraform NEVER clones; before creating a VM it runs
   `terraform_data.image_precheck` (asserts the image storage exposes `Import` and
   the host has `qemu-img`) and, for archives, `terraform_data.image_prepare`
   (untar/convert/xz on the host, via the `terraform` user, host from
@@ -319,15 +346,52 @@ whenever a new converged convention is decided.
   declares devices in `pcie_passthrough_devices`
   (`host_vars/<host>/main.yml`); the slice derives
   the host vfio binding from each `vendor_device` AND registers a **PVE resource
-  mapping** per device (named after it) via `pvesh` — all host/PCI work stays in
-  this one slice. Terraform references the mapping **name**
-  (`hostpci = [{ device = "hostpciN", mapping = "<name>" }]`), so no raw PCI BDF
-  is written at the VM layer (`hostpci.id` needs root creds — incompatible with
-  the `api_token` provider). Targets:
+  mapping** per device (named after it) via `pvesh`. The `subsystem-id` and
+  `iommugroup` mapping properties are **auto-detected from sysfs** (PVE rejects a
+  mapping lacking `iommugroup` when a VM references it). The vfio blacklist is
+  **auto-derived** from the declared devices: only drivers that *exclusively*
+  own passed-through devices are blacklisted; a driver that also owns a
+  non-passthrough device (boot NVMe/SATA/console GPU/NIC/onboard audio) is
+  skipped and an explicit `vfio_blacklist_drivers` naming one is a **hard
+  failure** unless `vfio_blacklist_allow_host_shared_drivers: true` (dangerous).
+  vfio-pci is loaded
+  **early from the initramfs** (`/etc/initramfs-tools/modules` + a
+  `/etc/modules-load.d/vfio-pci.conf` drop-in) so it claims the functions before
+  `nouveau`/`snd_hda_intel`; the slice does NOT reboot — that stays an operator
+  step. All host/PCI work stays in this one slice.
+  - **Resource-mapping bridge (Ansible -> Terraform)**: the `mapping_bridge`
+    task (`terraform/passthrough.auto.tfvars.json`, gitignored, auto-loaded by
+    Terraform) exports the cluster-wide PCI + USB mapping tables as
+    `var.pci_mappings` / `var.usb_mappings`. It is generated by the `base`
+    slice (via `terraform_bridge`) and refreshed by the `passthrough` slice
+    right after mappings change. VMs reference a device by **name** through
+    `vms.<name>.passthrough = [{ name = "gpu" }, { name = "gpu-audio" }, { name
+    = "zigbee", kind = "usb" }]` — no raw BDF and no `hostpciN` indexing
+    (kind "pci" entries are expanded to sequential `hostpciN`, kind "usb" to
+    `usb` mappings). `modules/node` validates at plan time that each name exists
+    in the right table AND belongs to the VM's node; the raw `hostpci` list stays
+    as an escape hatch. Multiple GPUs = multiple uniquely named mappings; naming
+    should be role/model based, never BDF based. A mapping name resolves to
+    exactly one device, and a physical device is single-owner (VFIO): a
+    plan-time `check` warns when two VMs on a node claim the same mapping (safe
+    only as a deliberate time-share; else SR-IOV/vGPU/network-share). A device
+    that genuinely cannot be isolated (host-critical IOMMU-group co-member) or
+    whose built-in driver cannot release it is NOT force-passed: reseat/re-scope,
+    fall back to SR-IOV/vGPU/USB/network-share, or keep it on the host —
+    `pcie_acs_override` is a documented MANUAL last resort (security compromise)
+    that the role never sets. Two **advisory prechecks** run each time (warn by
+    default, `-e pcie_passthrough_strict=true` to fail): IOMMU-group viability
+    (a group co-member not in `pcie_passthrough_devices`) and built-in drivers
+    (`vfio_pci` built-in -> `options vfio-pci ids=` ignored; an in-tree driver
+    built-in -> `blacklist` ineffective). They never change the host; ignoring
+    them surfaces later as `Error: VM start`.
+  - Terraform no longer hardcodes the mapping in `hostpci`
+    (`hostpci.id` needs root creds — incompatible with the `api_token`
+    provider, so `mapping` by name is the mechanism). Targets:
   **TrueNAS SCALE VM (HBA mapping) manages all ZFS** — the PVE host does
   NOT run ZFS/ZED by default, and no ZFS module is added (the only opt-in
   PVE-host ZFS usage is a ZFS-backed PBS datastore, `pbs_datastore_fs: zfs`);
-  the **docker-host VM gets the GPU** (separate `gpu` + `gpu-audio` mappings,
+  the **docker host VM gets the GPU** (separate `gpu` + `gpu-audio` mappings,
   since one PVE mapping resolves to a single device).
 - **Deferred PVE features (extension interface reserved, NOT implemented)**:
   cluster / multi-node / corosync / Ceph / HA groups / watchdog (IPMI/NMI).
@@ -444,8 +508,8 @@ whenever a new converged convention is decided.
   - **Per-VM backup jobs are created by TERRAFORM** (`proxmox_backup_job`):
     each VM declares `backup = { storage, schedule?, keep_daily?,
     keep_weekly?, keep_monthly? }` in the `vms` map of `terraform.tfvars`.
-    Defaults: snapshot/zstd, nightly `0 2 * * *`, GFS retention
-    (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`).
+    Defaults: snapshot/zstd, nightly `02:00` (PVE systemd-calendar event, NOT
+    cron), GFS retention (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`).
 - **VM images (Terraform image import — NO Ansible templates)**: Terraform owns
   the whole image lifecycle. The catalog is `vm_images` in
   `terraform/images.tf`; each VM selects one via `vms.<name>.image`. Supported
@@ -460,7 +524,13 @@ whenever a new converged convention is decided.
   those files use `.img`. There is NO
   `virt-customize` / `qm template` / clone; the first-boot customization
   (timezone / NTP / mirror / packages / qemu-guest-agent / machine-id) lives in
-  the per-OS-family cloud-init user-data. FreeBSD 15.1 uses **nuageinit** (not
+  the per-OS-family cloud-init user-data. The family default package list is the
+  8 base tools (`wget` / `curl` / `sudo` / `vim` / `htop` / `rsync` /
+  `qemu-guest-agent` / `ca-certificates`) **plus a container engine** chosen per
+  family: `docker.io` (debian/ubuntu/kali), `docker` (suse/arch/freebsd), and
+  `podman-docker` (rhel — the RHEL repos ship no Docker engine, so the docker
+  CLI is provided by podman). A per-VM `packages = [...]` overrides the family
+  list. FreeBSD 15.1 uses **nuageinit** (not
   cloud-init): it needs a v2 network-config and writes the sshd hardening from
   `runcmd`; its base packages are installed with `pkg` and `qemu-guest-agent` is
   enabled (so `agent_enabled` is `true` like the other families). Never add a
@@ -478,7 +548,9 @@ whenever a new converged convention is decided.
   those belong to the Terraform cloud-init user-data at VM creation.
 - **VM console (noVNC / xterm.js / SPICE)**: two booleans, set per VM
   (Terraform: `vm_defaults.console` + per-VM `vms.<name>.console`). `xtermjs`
-  (default **true**) adds the serial device (`serial0`) for **xterm.js**, which
+  (default **true** for OS families that expose a serial console; **false** for
+  `windows`, whose client OS has no usable interactive serial console) adds the
+  serial device (`serial0`) for **xterm.js**, which
   is independent of the display; `spice` (default **false**) selects the display
   — `qxl` (**SPICE**) vs `std` (**noVNC**) — so noVNC and SPICE are mutually
   exclusive. noVNC is built into PVE and needs only the VGA display. The
@@ -507,21 +579,27 @@ whenever a new converged convention is decided.
   ready-made Windows cloud image and no offline (preprocessor-time) way to
   install cloudbase-init / the guest agent. A golden image must be built by hand
   (Windows install + VirtIO drivers + cloudbase-init + qemu-guest-agent, then
-  sysprep) and imported by Terraform (`method = "iso"` + `prepare = "none"`, or
-  `prepare = "vhdx-qcow2"`/`"vmdk-qcow2"` to convert on the host). Landed so
-  far: the `windows` user-data family + `windows-11` catalog entry, per-VM
-  `tpm = true` (TPM 2.0), `bios = "ovmf"` with `pre_enrolled_keys`, the
-  vhdx/vmdk->qcow2 preprocessor, a reference `packer/` build, and the design
+  sysprep) and imported by Terraform (`method = "iso"` + `prepare = "none"`,
+  disk placed as `<name>.img`; the content may be qcow2/raw/vhdx/vmdk — PVE's
+  `qm disk import` auto-detects it, no conversion). Landed so far: the `windows`
+  user-data family + `windows-11` catalog entry, per-VM
+  `tpm = true` (TPM 2.0), `bios = "ovmf"` with opt-in `secure_boot = true`
+  (OVMF pre-enrolled keys; OFF by default — Win11 installs/boots without it),
+  a reference `packer/` build, and the design
   doc `docs/design-windows-golden-image.md`. An end-to-end test still needs a
   hand-built image. macOS is out of scope (no cloud-init/cloudbase-init;
   OpenCore hackintosh boot is not a cloud-image model).
 - **Non-cloud-init images (`os = "none"`)**: TrueNAS / OpenWrt / ... are
   imported verbatim by the same image catalog (`method = "iso"`,
-  `prepare = "none"`, no cloud-init drive and no user-data). For any
+  `prepare = "none"`, no cloud-init drive and no user-data). These guests ship
+  unsigned EFI bootloaders, so `secure_boot` must stay `false` (the per-VM
+  default) — with Secure Boot on the firmware rejects them
+  ("Access Denied -- rejected probably by Secure Boot"). For any
   `prepare = "none"` image, `terraform_data.image_precheck` asserts the file
   exists at `<image_storage_id>:iso/<file_name>` on the node and fails with an
-  actionable message (instead of a cryptic disk-import error); the alternative
-  is a URL plus `prepare = "vhdx-qcow2"`/`"vmdk-qcow2"`/`"xz"`/`"tar-qcow2"`.
+  actionable message (instead of a cryptic disk-import error). `prepare` is only
+  needed for ARCHIVES (`"xz"` / `"tar-qcow2"`, downloaded + unpacked on the
+  host); a prebuilt disk is placed as `.img` (content auto-detected).
 - **Container stacks on Docker host VMs — ownership split**: Terraform owns
   the **clean node** (VM lifecycle, static IP, cloud-init user-data, guest
   agent); the Docker container stack (networks, volumes, images, compose
@@ -548,7 +626,7 @@ whenever a new converged convention is decided.
   AdGuard forwarders do NOT support RFC 2136 dynamic updates, so "DNS records
   as code" requires an authoritative node. Two candidate options, NOT yet
   decided:
-  - **Option A — RFC 2136**: run **Bind9/NSD** as the authoritative `.lan`
+  - **Option A — RFC 2136**: run **Bind9/NSD** as the authoritative `.internal`
     master (in the container stack); forwarders become pure forwarders;
     Terraform manages records via `panubo/dns` / `hashicorp/dns`
     (RFC 2136 + TSIG, incl. PTR).

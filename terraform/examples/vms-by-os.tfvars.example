@@ -18,6 +18,14 @@
 #   * passwords (admin_pass / root_pass) are hashed by Terraform; the snippet
 #     stores only the SHA-512 crypt hash.
 #   * `packages` overrides the per-OS-family default bootstrap package list.
+#     The family default is the 8 base tools (wget/curl/sudo/vim/htop/rsync/
+#     qemu-guest-agent/ca-certificates) PLUS a container engine: `docker.io`
+#     (Debian/Ubuntu/Kali), `docker` (SUSE/Arch/FreeBSD), or `podman-docker`
+#     (RHEL family). Examples below list it explicitly for copy-paste clarity.
+#   * hardware knobs default to: machine_type="q35", cpu_type="host",
+#     bios="seabios", nic_model="virtio", scsihw="virtio-scsi-pci",
+#     disk_discard=true, disk_iothread=false, disk_ssd=false. Override per OS
+#     where noted below (e.g. Windows iothread, TrueNAS discard off).
 # ============================================================================
 
 # --- Global settings (shown here for context; usually set once) --------------
@@ -32,33 +40,48 @@
 # vm_defaults = {
 #   admin_groups           = ["sudo"]   # omit => per-OS family default
 #   shell                  = "/bin/bash" # omit => per-OS family default
-#   ssh_pubkey_file        = "~/.ssh/id_ed25519.pub"
-#   root_ssh_pubkey_file   = "~/.ssh/id_ed25519.pub"  # default = admin key
+#   admin_ssh_pubkey_file  = "~/.ssh/id_ed25519.pub"
+#   root_ssh_pubkey_file   = "~/.ssh/id_ed25519.pub"  # no fallback: omit => no root key
 #   permit_root_login      = "prohibit-password"      # or "no"
 #   sshd_hardening_enabled = true
-#   dns                    = { domain = "lan", servers = ["192.0.2.1"] }
+#   dns                    = { domain = "internal", servers = ["192.0.2.1"] }
 #   console                = { xtermjs = true, spice = false }
 # }
 #
-# --- Overriding an image (e.g. serve a Windows golden image from a URL) ------
-# The catalog lives in terraform/images.tf. Override an entry here to change
-# where the disk comes from. Two Windows patterns:
+# Fleet-wide PBS backup default (OPTIONAL). enabled=true auto-adds EVERY VM;
+# a per-VM `backup` block overrides it, `backup_enabled=false` opts out.
+# vm_backup_defaults = {
+#   enabled      = true
+#   storage      = "pbs-local"
+#   schedule     = "02:00"       # PVE systemd-calendar event; nightly 02:00
+#   keep_daily   = 7
+#   keep_weekly  = 4
+#   keep_monthly = 3
+#   mode         = "snapshot"    # snapshot | suspend | stop
+#   compress     = "zstd"        # none | lzo | gzip | zstd
+# }
 #
-#   local file (default): place windows-11-golden.img in <image_storage_id>:iso/
-#                         (nothing to override in vm_images).
-#   URL + on-host convert: publish the VHDX/VMDK and let the node module convert:
+# --- Overriding an image -----------------------------------------------------
+# The catalog lives in terraform/images.tf; override an entry here to change
+# where the disk comes from. For PREBUILT images (Windows, TrueNAS, ...) the
+# simplest path is the default: put the installed disk on the image storage as
+# `<name>.img` and nothing here needs overriding. The file CONTENT may be
+# qcow2/raw/vhdx/vmdk — PVE's import auto-detects it (only the `.img` extension
+# is required by directory `iso` content). Example override (e.g. to rename):
 #
 # vm_images = {
 #   "windows-11" = {
-#     os           = "windows"
-#     method       = "iso"
-#     prepare      = "vhdx-qcow2"   # or "vmdk-qcow2"
-#     url          = "https://artifacts.example.lan/windows-11-golden.vhdx"
-#     archive_name = "windows-11-golden.vhdx.img"
-#     file_name    = "windows-11-golden.img"
-#     ostype       = "win11"
+#     os        = "windows"
+#     method    = "iso"
+#     prepare   = "none"
+#     file_name = "Win11_25H2_English_x64_v2.img"
+#     ostype    = "win11"
 #   }
 # }
+#
+# `prepare = "xz"` / `"tar-qcow2"` + `url` + `archive_name` exist ONLY for
+# ARCHIVE images (e.g. FreeBSD `.qcow2.xz`, Kali `.tar.xz`), which are downloaded
+# and unpacked on the PVE host — not for prebuilt disks.
 
 vms = {
   # ==========================================================================
@@ -77,8 +100,11 @@ vms = {
     # ip_cidr    = "192.0.2.101/24" # omit both for DHCP
     # gateway    = "192.0.2.1"
     # vlan_id    = 10             # optional 802.1Q tag on the bridge
-    # backup     = { storage = "pbs-local" }  # GFS retention defaults apply
-    # packages   = ["sudo", "qemu-guest-agent", "htop"]  # override family default
+    disk_ssd       = true   # Linux: present as SSD so fstrim/TRIM is enabled
+    # backup          = { storage = "pbs-local" }  # explicit job (overrides fleet default)
+    # backup_enabled  = true   # use vm_backup_defaults (fleet storage/schedule/retention)
+    # backup_enabled  = false  # opt OUT of the fleet-wide backup default
+    packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
   }
 
   # ==========================================================================
@@ -93,93 +119,7 @@ vms = {
     disk_size_gb = 12
     tags         = ["ubuntu"]
     on_boot      = false
-  }
-
-  # ==========================================================================
-  # Rocky Linux 10 (family: rhel | method: import | min disk 10 GB)
-  # ==========================================================================
-  rocky-01 = {
-    vm_id        = 1003
-    node_name    = "pve-node-1"
-    image        = "rocky-10-genericcloud"
-    cores        = 2
-    memory_mb    = 2048
-    disk_size_gb = 12
-    tags         = ["rocky"]
-    on_boot      = false
-  }
-
-  # ==========================================================================
-  # AlmaLinux 10 (family: rhel | method: import | min disk 10 GB)
-  # ==========================================================================
-  almalinux-01 = {
-    vm_id        = 1004
-    node_name    = "pve-node-1"
-    image        = "almalinux-10-genericcloud"
-    cores        = 2
-    memory_mb    = 2048
-    disk_size_gb = 12
-    tags         = ["almalinux"]
-    on_boot      = false
-  }
-
-  # ==========================================================================
-  # Fedora 44 (family: rhel | method: import | min disk 6 GB)
-  # ==========================================================================
-  fedora-01 = {
-    vm_id        = 1005
-    node_name    = "pve-node-1"
-    image        = "fedora-44-generic"
-    cores        = 2
-    memory_mb    = 2048
-    disk_size_gb = 12
-    tags         = ["fedora"]
-    on_boot      = false
-  }
-
-  # ==========================================================================
-  # CentOS Stream 10 (family: rhel | method: import | min disk 10 GB)
-  # CentOS Stream is the actively maintained upstream of RHEL (not classic CentOS).
-  # ==========================================================================
-  centos-01 = {
-    vm_id        = 1006
-    node_name    = "pve-node-1"
-    image        = "centos-10-genericcloud"
-    cores        = 2
-    memory_mb    = 2048
-    disk_size_gb = 12
-    tags         = ["centos"]
-    on_boot      = false
-  }
-
-  # ==========================================================================
-  # openSUSE Leap 16.0 (family: suse | method: import | min disk 5 GB)
-  # The Minimal image's root filesystem is grown by cloud-init at first boot.
-  # ==========================================================================
-  opensuse-01 = {
-    vm_id        = 1007
-    node_name    = "pve-node-1"
-    image        = "opensuse-16.0"
-    cores        = 2
-    memory_mb    = 2048
-    disk_size_gb = 12
-    tags         = ["opensuse"]
-    on_boot      = false
-  }
-
-  # ==========================================================================
-  # Arch Linux (family: arch | method: import | min disk 3 GB)
-  # `sudo` / cloud-guest-utils are installed in bootcmd before first login.
-  # ==========================================================================
-  arch-01 = {
-    vm_id        = 1008
-    node_name    = "pve-node-1"
-    image        = "arch-latest"
-    cores        = 2
-    memory_mb    = 2048
-    disk_size_gb = 12
-    tags         = ["arch"]
-    on_boot      = false
+    packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
   }
 
   # ==========================================================================
@@ -196,6 +136,100 @@ vms = {
     disk_size_gb = 26
     tags         = ["kali"]
     on_boot      = false
+    packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
+  }
+
+  # ==========================================================================
+  # Rocky Linux 10 (family: rhel | method: import | min disk 10 GB)
+  # ==========================================================================
+  rocky-01 = {
+    vm_id        = 1003
+    node_name    = "pve-node-1"
+    image        = "rocky-10-genericcloud"
+    cores        = 2
+    memory_mb    = 2048
+    disk_size_gb = 12
+    tags         = ["rocky"]
+    on_boot      = false
+    packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
+  }
+
+  # ==========================================================================
+  # AlmaLinux 10 (family: rhel | method: import | min disk 10 GB)
+  # ==========================================================================
+  almalinux-01 = {
+    vm_id        = 1004
+    node_name    = "pve-node-1"
+    image        = "almalinux-10-genericcloud"
+    cores        = 2
+    memory_mb    = 2048
+    disk_size_gb = 12
+    tags         = ["almalinux"]
+    on_boot      = false
+    packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
+  }
+
+  # ==========================================================================
+  # Fedora 44 (family: rhel | method: import | min disk 6 GB)
+  # ==========================================================================
+  fedora-01 = {
+    vm_id        = 1005
+    node_name    = "pve-node-1"
+    image        = "fedora-44-generic"
+    cores        = 2
+    memory_mb    = 2048
+    disk_size_gb = 12
+    tags         = ["fedora"]
+    on_boot      = false
+    packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
+  }
+
+  # ==========================================================================
+  # CentOS Stream 10 (family: rhel | method: import | min disk 10 GB)
+  # CentOS Stream is the actively maintained upstream of RHEL (not classic CentOS).
+  # ==========================================================================
+  centos-01 = {
+    vm_id        = 1006
+    node_name    = "pve-node-1"
+    image        = "centos-10-genericcloud"
+    cores        = 2
+    memory_mb    = 2048
+    disk_size_gb = 12
+    tags         = ["centos"]
+    on_boot      = false
+    packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
+  }
+
+  # ==========================================================================
+  # openSUSE Leap 16.0 (family: suse | method: import | min disk 5 GB)
+  # The Minimal image's root filesystem is grown by cloud-init at first boot.
+  # ==========================================================================
+  opensuse-01 = {
+    vm_id        = 1007
+    node_name    = "pve-node-1"
+    image        = "opensuse-16.0"
+    cores        = 2
+    memory_mb    = 2048
+    disk_size_gb = 12
+    tags         = ["opensuse"]
+    on_boot      = false
+    packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker"]
+  }
+
+  # ==========================================================================
+  # Arch Linux (family: arch | method: import | min disk 3 GB)
+  # `sudo` / cloud-guest-utils are installed in bootcmd before first login.
+  # ==========================================================================
+  arch-01 = {
+    vm_id        = 1008
+    node_name    = "pve-node-1"
+    image        = "arch-latest"
+    cores        = 2
+    memory_mb    = 2048
+    disk_size_gb = 12
+    tags         = ["arch"]
+    on_boot      = false
+    packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker"]
   }
 
   # ==========================================================================
@@ -213,6 +247,7 @@ vms = {
     disk_size_gb = 12
     tags         = ["freebsd"]
     on_boot      = false
+    packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca_root_nss", "docker"]
   }
 
   # ==========================================================================
@@ -231,62 +266,45 @@ vms = {
     disk_size_gb = 12
     tags         = ["nixos"]
     on_boot      = false
+    # NixOS ignores `packages`: package management stays in the flake.
   }
 
   # ==========================================================================
-  # Optional extras (uncomment as needed)
-  # ==========================================================================
-  # GPU / HBA passthrough. `mapping` is a PVE resource mapping created by the
-  # pve role from `pcie_passthrough_devices` (host_vars/<host>/main.yml):
-  # gpu-01 = {
-  #   vm_id        = 1100
-  #   node_name    = "pve-node-1"
-  #   image        = "debian-13-generic"
-  #   cores        = 4
-  #   memory_mb    = 8192
-  #   disk_size_gb = 64
-  #   hostpci = [
-  #     { device = "hostpci0", mapping = "gpu", pcie = true },
-  #     { device = "hostpci1", mapping = "gpu-audio", pcie = true },
-  #   ]
-  # }
-
-  # ==========================================================================
   # Windows 11 (family: windows | method: iso + prepare none | min disk 64 GB)
-  # Requires a hand-built cloudbase-init golden image (see
+  # Requires a hand-built cloudbase-init disk (see
   # docs/design-windows-golden-image.md and packer/): UEFI + TPM 2.0.
   #
-  # LOCAL image: place windows-11-golden.img in <image_storage_id>:iso/
-  # (e.g. /var/lib/vz/template/iso/). The image_precheck step FAILS at apply
-  # with an actionable error if the file is missing.
+  # LOCAL image: place Win11_25H2_English_x64_v2.img (named after the source
+  # Windows ISO) in <image_storage_id>:iso/ (e.g. /var/lib/vz/template/iso/).
+  # The image_precheck step FAILS at apply with an actionable error if missing.
+  #
+  # Windows notes: xterm.js defaults to OFF here (client Windows has no usable
+  # serial console); the disk uses an IO thread + single-queue SCSI controller,
+  # and the golden image ships VirtIO drivers so nic_model stays "virtio".
   # ==========================================================================
   # windows-01 = {
-  #   vm_id        = 1012
-  #   node_name    = "pve-node-1"
-  #   image        = "windows-11"
-  #   cores        = 4
-  #   memory_mb    = 8192
-  #   disk_size_gb = 64
-  #   bios         = "ovmf"   # UEFI; the EFI vars disk is created automatically
-  #   tpm          = true     # TPM 2.0 (required by Windows 11)
-  #   tags         = ["windows"]
-  #   on_boot      = false
+  #   vm_id         = 1012
+  #   node_name     = "pve-node-1"
+  #   image         = "windows-11"
+  #   cores         = 4
+  #   memory_mb     = 8192
+  #   disk_size_gb  = 64
+  #   bios          = "ovmf"   # UEFI; the EFI vars disk is created automatically
+  #   tpm           = true     # TPM 2.0 (required by Windows 11)
+  #   # secure_boot = true     # OPT-IN (off by default); Win11 verified boot only
+  #   scsihw        = "virtio-scsi-single"
+  #   disk_iothread = true
+  #   disk_ssd      = true
+  #   # console     = { xtermjs = false }  # already the windows default
+  #   tags          = ["windows"]
+  #   on_boot       = false
+  #   # `packages` is ignored: cloudbase-init does not consume the cloud-init list.
   # }
 
-  # Windows 11 from a URL: override vm_images (see the top of this file) so the
-  # node module downloads the VHDX/VMDK and converts it on the PVE host:
-  # windows-02 = {
-  #   vm_id        = 1013
-  #   node_name    = "pve-node-1"
-  #   image        = "windows-11"   # uses the overridden catalog entry
-  #   cores        = 4
-  #   memory_mb    = 8192
-  #   disk_size_gb = 64
-  #   bios         = "ovmf"
-  #   tpm          = true
-  #   tags         = ["windows"]
-  #   on_boot      = false
-  # }
+  # A disk built in Hyper-V/VMware (VHDX/VMDK) is dropped in exactly the same
+  # way: name it Win11_25H2_English_x64_v2.img on the image storage and use
+  # `image = "windows-11"`. PVE auto-detects the content format (no conversion).
+  # See docs/design-windows-golden-image.md §3.4.
 
   # ==========================================================================
   # Non-cloud-init images (family: none | method: iso + prepare none)
@@ -294,19 +312,31 @@ vms = {
   # Configure the guest (network, storage, services) inside the guest itself.
   # The image file must exist in <image_storage_id>:iso/ (precheck enforces it).
   # ==========================================================================
-  # truenas-01 = {                     # TrueNAS SCALE (owns ZFS + HBA passthrough)
-  #   vm_id        = 1201
-  #   node_name    = "pve-node-1"
-  #   image        = "truenas-scale"
-  #   cores        = 4
-  #   memory_mb    = 16384
-  #   disk_size_gb = 32
-  #   bios         = "ovmf"            # TrueNAS SCALE expects UEFI
-  #   agent_enabled = false
-  #   tags         = ["truenas", "storage"]
-  #   hostpci = [
-  #     { device = "hostpci0", mapping = "hba", pcie = true },
-  #   ]
+  # TrueNAS SCALE (family: none | method: iso + prepare none | min disk 16 GB).
+  # Boots the installed disk `TrueNAS-SCALE-25.10.3.1.img` (named after the
+  # source installer ISO); os="none" means NO cloud-init and NO user-data —
+  # configure the guest from its console / Web UI. UEFI WITHOUT Secure Boot: the
+  # TrueNAS bootloader is unsigned, so Secure Boot MUST stay off.
+  # Build the disk once (see docs/runbooks.md -> "TrueNAS installed disk").
+  # Minimal runnable: 2 cores / 8192 MB / 16 GB (TrueNAS SCALE minimums).
+  # ==========================================================================
+  # truenas-01 = {
+  #   vm_id         = 1201
+  #   node_name     = "pve-node-1"
+  #   image         = "truenas-scale"
+  #   cores         = 2
+  #   memory_mb     = 8192
+  #   disk_size_gb  = 16              # >= the installed disk's base size
+  #   bios          = "ovmf"          # TrueNAS SCALE expects UEFI
+  #   secure_boot   = false           # unsigned bootloader — MUST stay off
+  #   disk_discard  = false           # TrueNAS manages ZFS; don't advertise TRIM
+  #   scsihw        = "virtio-scsi-single"
+  #   disk_iothread = true
+  #   agent_enabled = false           # no guest agent by default
+  #   tags          = ["truenas", "storage"]
+  #   # Real deployments: pass the HBA through (create the `hba` PVE mapping first).
+  #   # passthrough = [{ name = "hba" }]
+  #   # os="none": no cloud-init, so `packages` does not apply.
   # }
 
   # openwrt-01 = {                     # OpenWrt x86-64 combined EFI image
@@ -317,8 +347,73 @@ vms = {
   #   memory_mb     = 1024
   #   disk_size_gb  = 1
   #   bios          = "ovmf"
+  #   secure_boot   = false            # unsigned EFI bootloader
   #   agent_enabled = false
   #   tags          = ["openwrt", "network"]
   #   on_boot       = false
+  #   # os="none": no cloud-init, so `packages` does not apply.
   # }
+
+  # ==========================================================================
+  # Optional extras (uncomment as needed)
+  # ==========================================================================
+  # Passthrough by MAPPING NAME (PCIe or USB). The pve role registers PCI
+  # devices declared in `host_vars/<host>/main.yml:pcie_passthrough_devices`
+  # (USB devices use a PVE USB mapping) and emits the tables to
+  # terraform/passthrough.auto.tfvars.json. Reference a mapping by name:
+  #   kind = "pci" (default) -> sequential hostpci0..N ;  kind = "usb" -> usbN
+  # The name must exist in the table AND belong to the VM's node (validated at
+  # plan time). Complete device menu (GPU, HBA, NIC, NVMe, USB, ...):
+  # see ansible/inventory/host_vars/example/main.yml.
+  #
+  # --- Docker host: GPU + HDMI audio + USB controller + a USB dongle --------
+  # gpu-01 = {
+  #   vm_id        = 1100
+  #   node_name    = "pve-node-1"
+  #   image        = "debian-13-generic"
+  #   cores        = 4
+  #   memory_mb    = 8192
+  #   disk_size_gb = 64
+  #   passthrough = [
+  #     { name = "gpu" },                                      # -> hostpci0
+  #     { name = "gpu-audio" },                                # -> hostpci1
+  #     { name = "usb-controller" },                           # -> hostpci2 (xHCI card)
+  #     { name = "zigbee-dongle", kind = "usb", usb3 = true }, # -> usb0 mapping
+  #   ]
+  # }
+  #
+  # --- TrueNAS SCALE with the SAS HBA (all disks live behind it) -------------
+  # truenas-disk = {
+  #   vm_id         = 1101
+  #   node_name     = "pve-node-1"
+  #   image         = "truenas-scale"
+  #   cores         = 4
+  #   memory_mb     = 16384
+  #   disk_size_gb  = 16
+  #   bios          = "ovmf"
+  #   secure_boot   = false          # unsigned bootloader
+  #   disk_discard  = false
+  #   scsihw        = "virtio-scsi-single"
+  #   disk_iothread = true
+  #   agent_enabled = false
+  #   passthrough   = [{ name = "hba" }]   # -> hostpci0
+  # }
+  #
+  # --- Multiple GPUs: one mapping name each; list order = hostpci slots ------
+  # multi-gpu = {
+  #   vm_id       = 1102
+  #   node_name   = "pve-node-1"
+  #   image       = "ubuntu-26.04-genericcloud"
+  #   cores       = 8
+  #   memory_mb   = 16384
+  #   passthrough = [
+  #     { name = "gpu", xvga = true },  # primary display card (only one per VM)
+  #     { name = "gpu2" },              # compute card
+  #   ]
+  # }
+  #
+  # Advanced escape hatch: raw hostpci slots (no name validation, no bridge).
+  # hostpci = [
+  #   { device = "hostpci0", mapping = "gpu", pcie = true },
+  # ]
 }

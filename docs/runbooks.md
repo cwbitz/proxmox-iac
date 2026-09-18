@@ -3,6 +3,10 @@
 ## 0. First-Time Bootstrap (Day 0)
 
 ```bash
+# 0) Control-node toolchain (mise, pinned in mise.toml): python + ansible-core
+#    + terraform/opentofu
+mise install           # then `mise current` in the repo shows the active tools
+
 # 1) Prepare keys and credentials on the control node
 #    - ~/.ssh/id_ed25519_ci.pub  (ansible automation user)
 #    - ~/.ssh/id_ed25519.pub     (operator admin user, host + VMs)
@@ -18,7 +22,7 @@ cp ansible/inventory/host_vars/example/vault.yml.example \
 #   encrypt it: make ans-vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 2) Control-node prerequisites + vault password (once)
-make ans-deps         # installs collections + sshpass + passlib (root-password login, password_hash)
+make ans-deps         # collections + sshpass + passlib (installed into the Ansible interpreter: mise/pipx venv or user site)
 make ans-vault-init
 #    The control node's long-running ssh-agent is provided by Keychain 3
 #    (auto-installed to ~/.local/bin/keychain; version+sha256 pinned in
@@ -92,6 +96,24 @@ overrides in the `vms` map — no
 Create `host_vars/<host>/main.yml` BEFORE the first bootstrap so the standard
 users are provisioned with the right keys.
 
+## Timezone (PVE host vs VM guests)
+
+Two **independent** settings:
+
+- **PVE host OS** — `timezone` in `group_vars/pve/vars.yml` (group-wide; defaults
+  to **`UTC`** when unset), overridable per host in `host_vars/<host>/main.yml`
+  (host_vars wins). Applied by the base slice's `time` task
+  (`community.general.timezone` → `timedatectl` / `/etc/localtime`). An unknown
+  IANA name is **warned about and skipped** (the current host timezone is kept).
+- **VM guests** — the Terraform `timezone` variable in `terraform.tfvars`
+  (cloud-init, default `UTC`), applied at first boot. Unrelated to the host value.
+
+```bash
+make ans-pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # applies the host tz
+# group override: group_vars/pve/vars.yml    -> timezone: UTC
+# per-host override: host_vars/<host>/main.yml -> timezone: Europe/Berlin
+```
+
 ## Add a New VM
 
 1. Pick a free IP / VMID and record it in your own IPAM
@@ -133,6 +155,12 @@ vms = {
   desktop = { ..., console = { spice = true } }  # per-VM override (SPICE)
 }
 ```
+
+`xtermjs` defaults to **true** for Linux/BSD/NixOS-style guests (serial getty)
+and to **false** for `windows`: a client Windows guest has no usable interactive
+serial console, so its xterm.js tab would be dead weight. Set
+`console.xtermjs = true` explicitly if you enable Windows EMS/SAC or serial
+kernel debugging.
 
 Notes:
 - `spice: true` is the only way to get the QXL/SPICE display. With the
@@ -269,11 +297,13 @@ for FreeBSD VMs and writes the sshd hardening from `runcmd`.
 
 Shared defaults live in tfvars: top-level `admin_user` / `admin_pass` /
 `root_pass` (all `sensitive`; empty = no admin user / no root password) and the
-`vm_defaults` object (`admin_groups` / `shell` / `ssh_pubkey_file` /
+`vm_defaults` object (`admin_groups` / `shell` / `admin_ssh_pubkey_file` /
 `root_ssh_pubkey_file` / `permit_root_login` / `sshd_hardening_enabled` / `dns` /
-`console`; `root_ssh_pubkey_file` defaults to the admin key, `permit_root_login`
-defaults to `prohibit-password`). Each VM may override any of them (`admin_user`
-/ `admin_pass` / `root_pass` / `admin_groups` / `shell` / `ssh_pubkey_file` /
+`console`; `permit_root_login` defaults to `prohibit-password`). Each identity
+uses ONLY its own explicitly configured key (no admin->root fallback; a missing
+key is not installed and a `check` warns when hardening is on without it).
+Each VM may override any of them (`admin_user`
+/ `admin_pass` / `root_pass` / `admin_groups` / `shell` / `admin_ssh_pubkey_file` /
 `root_ssh_pubkey_file` / `permit_root_login` / `sshd_hardening_enabled` / `dns`).
 `sensitive` is display redaction only — values stay plaintext in the state. Omit
 a pubkey → never harden (password-only login, security relies on the VM network
@@ -317,10 +347,11 @@ Notes:
 - The image storage (`image_storage_id`, default `local`) must expose both
   `Import` and `Iso` content; the node module prechecks this. Enabling `Import`
   is required (Datacenter > Storage > Content > Import).
-- For `method = "iso"` with `prepare != "none"` (`xz` / `tar-qcow2` /
-  `vhdx-qcow2` / `vmdk-qcow2`) the archive is downloaded and converted **on the
-  PVE host**, then the downloaded archive is **deleted** — only the final disk
-  image is kept in `<image_storage_id>:iso/`.
+- For `method = "iso"` with `prepare = "xz"` / `"tar-qcow2"` (ARCHIVES only) the
+  file is downloaded and unpacked **on the PVE host**, then the downloaded
+  archive is **deleted** — only the final disk image is kept in
+  `<image_storage_id>:iso/`. A prebuilt disk needs no `prepare`: place it as
+  `<name>.img` and PVE auto-detects the real content format (qcow2/raw/vhdx/vmdk).
 - Images are cached per node; the base image is downloaded once and shared by all
   VMs on the node that use it.
 - The VM disk (`disk_size_gb`) must be ≥ the image's virtual disk size (PVE
@@ -346,8 +377,8 @@ Notes:
 | `kali-2026.2-genericcloud` | kali | iso / `tar-qcow2` | yes |
 | `freebsd-15.1-basic-cloudinit-ufs` | freebsd | iso / `xz` | yes |
 | `nixos-generic` | nixos | iso / none (built by `make ans-nixos-templates`) | needs builder |
-| `windows-11` | windows | iso / none (hand-built golden image, see design doc) | needs image |
-| `truenas-scale` | none | iso / none (prebuilt; NO cloud-init) | place image |
+| `windows-11` | windows | iso / none (hand-built installed disk, see design doc) | needs image |
+| `truenas-scale` | none | iso / none (prebuilt installed disk; NO cloud-init) | place image |
 | `openwrt` | none | iso / none (prebuilt; NO cloud-init) | place image |
 
 Notes:
@@ -367,19 +398,41 @@ Notes:
 - **Windows**: supported through a hand-built **cloudbase-init** golden image
   (PVE `citype=configdrive2`, `ostype=win11`, UEFI + TPM 2.0). Scaffolding is in
   place (`windows-11` catalog entry, `os=windows` user-data family, per-VM
-  `tpm`/`bios=ovmf`, `prepare=vhdx-qcow2`, reference `packer/` build) — see
-  `docs/design-windows-golden-image.md`. **macOS is NOT supported** (no
-  cloud-init/cloudbase-init; OpenCore hackintosh boot is not a cloud-image
-  workflow).
+  `tpm`/`bios=ovmf` (opt-in `secure_boot`), prebuilt disk `prepare="none"`,
+  reference `packer/` build) — see `docs/design-windows-golden-image.md`. **macOS is NOT
+  supported** (no cloud-init/cloudbase-init; OpenCore hackintosh boot is not a
+  cloud-image workflow).
 - **Non-cloud-init images (`os = "none"`)**: TrueNAS, OpenWrt, … are imported
   **verbatim** — no cloud-init drive and no user-data are injected; configure the
-  guest internally. They use `method = "iso"` + `prepare = "none"`.
+  guest internally. They use `method = "iso"` + `prepare = "none"`. Their EFI
+  bootloaders are unsigned, so leave `secure_boot = false` (the default); with
+  Secure Boot enabled the firmware rejects them
+  (`Access Denied -- rejected probably by Secure Boot`).
 - **Prebuilt images must exist**: for `prepare = "none"` Terraform downloads
   nothing. `terraform_data.image_precheck` SSHes to the node and fails with an
   actionable error if `<image_storage_id>:iso/<file_name>` is missing (instead
-  of a cryptic `qm importdisk` failure). Either place the file on the image
-  storage or switch the catalog entry to a URL plus
-  `prepare = "vhdx-qcow2"` / `"vmdk-qcow2"` / `"xz"` / `"tar-qcow2"`.
+  of a cryptic `qm importdisk` failure). For a prebuilt disk, just place it there
+  as `<name>.img` (content format auto-detected); use `prepare = "xz"` /
+  `"tar-qcow2"` only for archives.
+- **TrueNAS installed disk (one-time build)**: TrueNAS publishes only an installer
+  ISO, so the catalog imports an installed disk named after the source ISO
+  (`TrueNAS-SCALE-25.10.3.1.img`). Build it once on the PVE host:
+  1. Create a throwaway VM — OVMF **without** Secure Boot (`pre-enrolled-keys=0`),
+     the installer ISO on `ide2`, and a blank 16 GB disk on `scsi0`:
+     `qm create 82999 --name truenas-build --cores 2 --memory 4096 --machine q35 --bios ovmf --ostype l26 --scsihw virtio-scsi-single --serial0 socket --net0 virtio,bridge=vmbr0`
+     then `qm set 82999 --efidisk0 <storage>:0,efitype=4m,format=raw`,
+     `--scsi0 <storage>:16`, `--ide2 local:iso/TrueNAS-SCALE-<ver>.iso,media=cdrom`,
+     `--boot order=ide2`.
+  2. `qm start 82999` and boot the serial GRUB entry
+     `Start TrueNAS SCALE Installation (115200 baud)`; in the installer choose
+     **Install/Upgrade**, select the disk, confirm, and pick
+     **Configure using Web UI** for authentication.
+  3. After "Installation completed successfully", shut the VM down and export the
+     disk: `qemu-img convert -O qcow2 /dev/pve/vm-82999-disk-1 /var/lib/vz/template/iso/TrueNAS-SCALE-<ver>.img`
+     (adjust the volume path to your disk storage). Destroy the build VM.
+  4. The installed disk keeps the UEFI fallback `/EFI/boot/bootx64.efi`, so a fresh
+     (NVRAM-less) OVMF VM boots it. Terraform VMs then set `secure_boot = false`
+     (the default).
 
 ### NixOS images (opt-in, separate path)
 
@@ -577,6 +630,39 @@ is gitignored; `make tf-lock-restore` restores the correct one for `TF`
 (`.terraform.lock.hcl.terraform` / `.terraform.lock.hcl.opentofu`) and
 `make tf-lock-save` records the active one after `init`.
 
+### Terraform state & drift
+
+- **Identity** is the resource address, not the VMID:
+  `module.node_<node>.proxmox_virtual_environment_vm.this["<vm name>"]`. The
+  `vms` map key is part of the address — renaming or removing a key destroys the
+  old VM and creates a new one (use a `moved` block to rename without rebuild).
+  `vm_id` is a normal attribute (ForceNew → change = replace).
+- **Change detection** = refresh (provider reads PVE) + per-attribute diff against
+  the desired config. A difference is reported as in-place update, or as
+  replace (`-/+`) for `ForceNew` attributes (e.g. `vm_id`, `disk.file_id`).
+  `plan/apply -refresh=false` skips the read and therefore misses drift.
+- **Omitted attributes**: a schema **default** (our `optional(..., default)`)
+  becomes the desired value → out-of-band edits are corrected. An
+  **Optional+Computed** attribute that is not set is "provider decides" →
+  out-of-band edits are preserved. Purely **Computed** attributes are read-only.
+- **`ignore_changes`** is a static list (Terraform rejects conditional lists). We
+  only ignore `machine` — and it only has an effect for **Windows** guests: PVE
+  pins Windows machine types to a versioned string (`pc-q35-<ver>+pveN`) and
+  persists it in the VM config, which would otherwise be a perpetual in-place
+  diff. Linux/other guests keep `q35` (the runtime `+pveN` resolution is not
+  stored), so this ignore is a no-op for them. See
+  `modules/node/main.tf` (the `lifecycle` block) for the full rationale.
+- **Scope**: Terraform manages the PVE-level VM definition (hardware, cloud-init
+  payload). It does **not** manage anything inside the guest (packages, services,
+  users/config created after first boot); the cloud-init snippet only takes effect
+  on first boot.
+- **Manually created VMs are NOT deleted**: Terraform only acts on what is in its
+  state. A VM created in the PVE UI that is absent from both `vms` and state is
+  ignored. Conflicts only arise if a manual VM reuses a `vm_id` declared in
+  `vms` (apply errors). To bring an existing VM under management, `terraform
+  import 'module.node_<node>.proxmox_virtual_environment_vm.this["<name>"]'
+  <node>/<vmid>` and then add it to `vms` with the same `vm_id`.
+
 ## PVE Online Upgrade (minor version, dist-upgrade)
 
 Proxmox minor-version upgrades are performed with `apt dist-upgrade` (never
@@ -629,57 +715,415 @@ The pve role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:
   created only when `host_admin_user` is set (its OS user is created by the
   `users` slice first). The `ansible` OS user deliberately gets NO PVE identity.
 
-## PCIe/GPU passthrough
+## PCIe / USB passthrough
 
-The pve role has an opt-in **passthrough** slice (`--tags passthrough`,
-`pcie_passthrough_enabled` in `host_vars/<host>/main.yml`). BIOS
-prerequisites are detected BEFORE any change:
+The pve role has an opt-in **passthrough** slice. It prepares the PVE host and
+registers PVE resource mappings; VMs then reference a device by mapping
+**name**. Configuration lives in `host_vars/<host>/main.yml`
+(`pcie_passthrough_enabled`, `pcie_passthrough_devices`,
+`vfio_blacklist_drivers`); a complete desensitized device menu is in
+`host_vars/example/main.yml`.
+
+```bash
+make ans-pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # base + passthrough
+# NOTE: do NOT use `--tags passthrough` — the connection-probe tasks are
+# untagged and would be skipped. --skip-tags keeps probe + base + passthrough.
+```
+
+A **reboot is required** (kernel cmdline + vfio early load); the slice does not
+reboot for you.
+
+### Prerequisites (detected; missing => warn + skip, no changes)
 
 - CPU virtualization (`vmx`/`svm` in `/proc/cpuinfo`)
-- IOMMU groups present (`/sys/kernel/iommu_groups`) + `dmesg` shows `DMAR:`
-  (Intel VT-d) or `AMD-Vi`
+- IOMMU groups present (`/sys/kernel/iommu_groups` non-empty)
+- `dmesg` shows `DMAR:` (Intel VT-d) or `AMD-Vi`
 
-If any prerequisite is missing the slice **prints a warning and skips** the
-entire setup (no kernel cmdline / VFIO changes) — enable VT-d/AMD-Vi and
-VT-x/AMD-V in the BIOS and reboot first. When prerequisites pass it appends
-`<intel|amd>_iommu=on` (+`iommu=pt` with `iommu_passthrough_enabled`) to the
-GRUB cmdline, loads `vfio_pci`, binds the declared devices to vfio-pci and
-blacklists `vfio_blacklist_drivers`. A reboot is required for vfio to take effect.
+If any is missing: enable VT-x/AMD-V **and** VT-d/AMD-Vi in the BIOS, reboot,
+then re-run. When they pass, the slice makes these host changes:
 
-Devices are declared once, per host, in `host_vars/<host>/main.yml`:
+| What | Where |
+|------|-------|
+| `intel_iommu=on iommu=pt` (or `amd_iommu=on`) | `GRUB_CMDLINE_LINUX_DEFAULT` + `update-grub` |
+| `vfio`, `vfio_iommu_type1`, `vfio_pci` load early | `/etc/initramfs-tools/modules` + `/etc/modules-load.d/vfio-pci.conf` + `update-initramfs -u -k all` |
+| `options vfio-pci ids=<vendor:device>,...` | `/etc/modprobe.d/vfio-pci.conf` |
+| `blacklist <driver>` per `vfio_blacklist_drivers` | `/etc/modprobe.d/vfio-blacklist.conf` |
+| PVE resource mappings (`name -> device`) | `pvesh create /cluster/mapping/pci` |
+
+> The **initramfs early load** is what makes vfio-pci claim the functions before
+> `nouveau`/`snd_hda_intel`. Without it a function already claimed by
+> `snd_hda_intel` (a GPU's HDMI audio) is never rebound.
+
+### Declaring devices
 
 ```yaml
 pcie_passthrough_devices:
-  - name: gpu            # PVE resource-mapping name (used by Terraform)
-    vendor_device: "10de:2582"
-    pci_address: "0000:01:00.0"
+  - name: gpu            # PVE mapping name, referenced by Terraform
+    vendor_device: "<vendor:device>"   # from `lspci -nn`
+    pci_address: "<BDF>"               # this host's function BDF
   - name: gpu-audio
-    vendor_device: "10de:2291"
-    pci_address: "0000:01:00.1"
+    vendor_device: "<vendor:device>"
+    pci_address: "<BDF>"
   - name: hba
-    vendor_device: "1000:0072"
-    pci_address: "0000:02:00.0"
+    vendor_device: "<vendor:device>"
+    pci_address: "<BDF>"
 ```
 
-For each entry the slice (a) derives the host vfio binding from `vendor_device`
-and (b) creates/updates a **PVE resource mapping** named `name` via `pvesh`
-(`/cluster/mapping/pci`). VMs then reference the **mapping name** (not a raw
-BDF), so a card moving slots only touches this one list:
+Only `name` / `vendor_device` / `pci_address` are required. One mapping per
+PCIe **function** (a GPU = `gpu` + `gpu-audio`); name by role/model, never BDF.
+
+> **Device vs driver — they are not the same thing.**
+> A device can (and should) be passed even when its driver is **shared** with a
+> host device. Example: a GPU's HDMI audio function shares the driver
+> `snd_hda_intel` with the onboard audio, yet it passes fine — `vfio-pci` claims
+> that function by `ids=<vendor:device>`, and the host keeps its onboard audio.
+> Verified live: host `00:1f.3 -> snd_hda_intel`, `01:00.1 -> vfio-pci`, guest
+> sees the passed audio function.
+> What you must **not** do is **blacklist** that shared driver (blacklisting is
+> global and would disable the onboard audio too). The auto-detection skips
+> shared drivers for exactly this reason; do not override it.
+
+### Detection -> PVE resource mapping
+
+For each device the slice reads sysfs (no manual properties):
+
+```
+subsystem-id  <- /sys/bus/pci/devices/<BDF>/subsystem_vendor + subsystem_device
+iommugroup    <- basename(readlink -f /sys/bus/pci/devices/<BDF>/iommu_group)
+```
+
+then registers the mapping (idempotent):
+
+```
+pvesh create /cluster/mapping/pci --id <name> \
+  --map 'id=<vendor:device>,node=<node>,path=<BDF>,subsystem-id=<sv:sd>,iommugroup=<grp>'
+```
+
+`iommugroup` is **mandatory**: PVE rejects a mapping that lacks it when a VM
+starts (`missing expected property 'iommugroup' for device ...`).
+
+### Ansible -> Terraform mapping bridge
+
+VMs never hardcode a BDF. Ansible exports the cluster-wide mapping tables into a
+gitignored JSON vars file that Terraform auto-loads:
+
+```
+pvesh get /cluster/mapping/{pci,usb} --output-format json
+        │  mapping_bridge.yml (on the PVE host)
+        ▼  stdin {"pci":[...], "usb":[...]}
+roles/pve/files/mapping_bridge.py   (control node, stdlib only)
+        ▼
+terraform/passthrough.auto.tfvars.json   { "pci_mappings": {...}, "usb_mappings": {...} }
+        ▼  Terraform auto-loads *.auto.tfvars.json
+var.pci_mappings / var.usb_mappings -> modules/node
+        ▼
+vms.<name>.passthrough = [{ name = "gpu" }, { name = "zigbee", kind = "usb" }]
+```
+
+`mapping_bridge.py` parses PVE's `map` list of `k=v` strings (e.g.
+`id=<vendor:device>,node=<node>,path=<BDF>,subsystem-id=<sv:sd>,iommugroup=<grp>`)
+into structured objects. It is invoked by `mapping_bridge.yml` from **both** the
+base slice (`terraform_bridge`) and the passthrough slice, so the file always
+tracks the current mappings.
+
+**Why Python?** It is not strictly mandatory, but it is the cheapest correct
+option: (a) PVE's `k=v` strings need two-level parsing with optional/oddly-named
+keys (`subsystem-id` has a dash, `iommugroup` does not) — trivial in Python,
+brittle in Jinja; (b) the output must be **strict JSON**, which `json.dump`
+guarantees; (c) it uses **only the standard library** (`json`, `sys`), so there
+is no `requirements.txt` to pin and nothing for Renovate to track — `python3` is
+already a control-node prerequisite (`hash_password.py`). A `jq` one-liner could
+replace it if `jq` were a dependency; staying in Python avoids that.
+
+### Consuming in Terraform
 
 ```hcl
-hostpci = [
-  { device = "hostpci0", mapping = "gpu", pcie = true },
-  { device = "hostpci1", mapping = "gpu-audio", pcie = true },
+passthrough = [
+  { name = "gpu" },                                     # "pci" (default) -> hostpci0
+  { name = "gpu-audio" },                               #                 -> hostpci1
+  { name = "zigbee-dongle", kind = "usb", usb3 = true }, #                 -> usb0
 ]
 ```
 
-> Use `mapping`, not `id`: `hostpci.id` requires the provider to run as root
-> (`api_token` is incompatible), and a raw BDF breaks on HW/HA changes.
+`modules/node` expands these to `hostpciN` / `usb` and validates at plan time
+that each name exists in the right table **and belongs to the VM's node**. The
+raw `hostpci = [...]` list remains as an escape hatch. The per-VM field is
+`vms.<name>.passthrough` (root `variables.tf`, mirrored in
+`modules/node/variables.tf`): `{ name, kind?, pcie?, xvga?, rombar?, usb3? }`.
+`var.pci_mappings` / `var.usb_mappings` are the generated tables, not the
+selector; do not set them.
 
-Targets for this homelab: the **TrueNAS SCALE VM gets the HBA mapping**
-(TrueNAS manages all ZFS — the PVE host runs NO ZFS/ZED by default; the only
-opt-in PVE-host ZFS is a `pbs_datastore_fs: zfs` datastore) and the
-**docker-host VM gets the GPU** (`gpu` + `gpu-audio` mappings).
+### Sharing a device between VMs — don't
+
+A physical PCI/USB device (and its whole IOMMU group) can be owned by **only one
+running VM at a time** — VFIO is single-owner. Two VMs *can* list the same
+mapping name (Terraform won't stop you; a `check` in `modules/node` warns at
+plan time), but the second VM will **fail to start** while the first holds it.
+Best practice:
+
+| Want to share | Do this instead |
+|---------------|-----------------|
+| One GPU across several VMs | **SR-IOV** Virtual Functions (AMD/Intel/Arc) or **vGPU** (NVIDIA, licensed); or run the workload in a single VM and expose it over the network |
+| One NIC across VMs | **SR-IOV VFs** (one VF per VM) |
+| HBA/storage across VMs | don't share the HBA — export storage over the network (NFS/iSCSI/SMB) |
+| USB device across VMs | pass the whole controller to one VM; or USB/IP; hot-plug moves it between stopped/running VMs |
+
+The only legitimate "same mapping in two VMs" case is a deliberate **time-share**
+(only one VM runs at a time); the plan-time `check` allows it but warns. Each
+**mapping name still resolves to exactly one device** — never register two names
+for the same BDF.
+
+Targets for this homelab: the **TrueNAS SCALE VM gets the HBA mapping** (TrueNAS
+manages all ZFS — the PVE host runs NO ZFS/ZED by default; the only opt-in
+PVE-host ZFS is a `pbs_datastore_fs: zfs` datastore) and the **docker host VM
+gets the GPU** (`gpu` + `gpu-audio`).
+
+### `vfio_blacklist_drivers` — auto-detected, with a safety guard
+
+`vfio_blacklist_drivers` writes `/etc/modprobe.d/vfio-blacklist.conf` with one
+`blacklist <driver>` line each. It stops the host's **in-tree driver** from
+claiming a passed-through device (or, for an HBA, from touching its disks)
+before `vfio-pci` binds it.
+
+**It is optional — leave it unset.** The role then **auto-detects** the safe set
+from `pcie_passthrough_devices`:
+
+1. For each declared BDF it finds the owning / would-own driver (the current
+   `/sys/bus/pci/devices/<BDF>/driver`, else the `Kernel modules:` entry from
+   `lspci -nnk -s <BDF>` when `vfio-pci` already owns it).
+2. A candidate driver is kept **only if it exclusively owns passed-through
+   devices**. If it also owns a device you are **not** passing through (boot
+   NVMe/`nvme`, SATA/`ahci`, console GPU/`i915`, management NIC, onboard
+   audio/`snd_hda_intel`, ...) it is **skipped** — blacklisting it is the classic
+   way to render the host unbootable.
+3. The role prints the effective set, the skipped shared drivers, and any
+   passed-through device still on its in-tree driver (i.e. vfio did not claim it
+   — expected before the reboot).
+
+If you set `vfio_blacklist_drivers` explicitly it is used **verbatim**, but the
+same shared-driver check becomes a hard **failure**:
+
+```
+vfio_blacklist_drivers includes snd_hda_intel, which also owns device(s) that
+are NOT being passed through ... Remove it, or set
+vfio_blacklist_allow_host_shared_drivers: true to override at your own risk.
+```
+
+An explicit list is useful only for drivers that are **not currently loaded** and
+therefore cannot be verified (e.g. `nvidia` before the proprietary driver is
+installed, or an AMD driver on a machine whose GPU is currently on vfio).
+
+**When do you actually need a blacklist?** Usually never: `options vfio-pci
+ids=...` plus the **initramfs early load** already claim the devices. Check after
+a reboot — if `lspci -nnk -s <BDF>` still shows the in-tree driver instead of
+`vfio-pci`, blacklist that (exclusive) driver. It is applied at boot, so a reboot
+is required; it cannot unbind an already-loaded running driver.
+
+Owner-driver reference (confirm on *your* host with `lspci -nnk -s <BDF>`):
+
+| Device | Owning driver(s) |
+|--------|---------------------|
+| NVIDIA GPU | `nouveau` (open) / `nvidia` (proprietary) |
+| AMD GPU | `amdgpu` (newer) / `radeon` (older) |
+| Intel iGPU | `i915` |
+| SAS/SATA HBA | `mpt3sas` (LSI/Broadcom), `megaraid_sas` |
+| NVMe | `nvme` |
+| NIC | `ixgbe`, `i40e`, `ice`, `mlx5_core`, `r8169` |
+| GPU HDMI audio | `snd_hda_intel` |
+
+Example audit (a host with an NVIDIA discrete GPU + an LSI HBA, console on the
+Intel iGPU):
+
+| Candidate | Verdict |
+|-----------|---------|
+| `nouveau` | **keep** — exclusively owns the passed GPU (console is `i915`) |
+| `nvidia` | harmless no-op today (not installed); only useful once it exists |
+| `radeon` | pointless — no AMD hardware on this host |
+| `mpt3sas` | **keep** — exclusively owns the passed HBA |
+| `snd_hda_intel` | **must skip** — also owns the onboard audio (`00:1f.3`) |
+
+### Forcing a host-shared device without blacklisting
+
+A host-shared driver (e.g. `snd_hda_intel` owning both a passed-through GPU audio
+function and the onboard audio) must not be blacklisted, but that does **not**
+mean the device can never be passed. Blacklisting is only one blunt tool;
+everything below is **device-scoped** and leaves the driver available to the
+host's other devices:
+
+1. **initramfs early `vfio-pci` load** (already the role default): `vfio-pci`
+   loads from the initramfs with `options vfio-pci ids=<vendor:device>` and
+   claims the function before the in-tree driver probes. This is what normally
+   wins the race.
+2. **Kernel cmdline** equivalent, when `vfio-pci` is built in:
+   `vfio-pci.ids=<vendor:device>` (or `pci-stub.ids=...`).
+3. **Forced device-scoped bind** (runtime, non-persistent):
+   ```bash
+   echo <BDF> > /sys/bus/pci/drivers/<current-driver>/unbind
+   echo <BDF> > /sys/bus/pci/drivers/vfio-pci/bind   # only if vfio-pci is loaded
+   ```
+   Unbinding **one function** does not affect the driver's other devices.
+4. **Persistent device-scoped bind** via `driver_override` (a udev rule matched
+   on the exact vendor:device or BDF):
+   ```
+   # /etc/udev/rules.d/99-vfio-pci-passthrough.rules
+   ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x<vvvv>", ATTR{device}=="0x<dddd>", ATTR{driver_override}="vfio-pci"
+   ```
+5. **Module ordering** with `softdep` instead of blacklisting:
+   `/etc/modprobe.d/vfio-order.conf` → `softdep snd_hda_intel pre: vfio-pci`.
+
+So the answer to "shared driver ⇒ forever un-passable" is **no**: force the
+*specific device* to `vfio-pci`; never blacklist the *host-shared driver*. Only
+if you are willing to lose the host's other users of that driver do you use
+`vfio_blacklist_allow_host_shared_drivers: true` (e.g. give up onboard audio).
+
+### When a device genuinely can't be passed through (last resort)
+
+Two root causes — diagnose which one before acting:
+
+```bash
+# A. IOMMU-group isolation: list the members of the device's group
+readlink -f /sys/bus/pci/devices/<BDF>/iommu_group
+for x in /sys/kernel/iommu_groups/<N>/devices/*; do lspci -nns "$(basename "$x")"; done
+#   Does the bridge/root port support ACS?
+lspci -vvv -s <bridge/port-BDF> | grep -i acs
+
+# B. Driver can't release the function
+modinfo <driver> 2>/dev/null || echo "no module -> likely built-in"
+grep -E "CONFIG_.*=y" /boot/config-$(uname -r) | grep -i <driver>
+```
+
+**Decision order — prefer hardware/topology over kernel hacks:**
+
+1. **Reseat the card into another PCIe slot** whose root port yields a clean
+   IOMMU group. This is the single most effective fix for (A) and costs nothing
+   risky. (Server/consumer root ports differ; the same card can be isolated in
+   one slot and not another.)
+2. **Pass the WHOLE IOMMU group** — acceptable only when *every* member can go to
+   the same VM (e.g. a GPU + its audio + its PCIe bridge). If any member is
+   host-critical, stop.
+3. **Change the mechanism** instead of fighting the group: SR-IOV Virtual
+   Function / vGPU, an independent **USB controller** (USB mappings) instead of a
+   PCI function, or a **network-shared** service (NFS/iSCSI/SMB).
+4. **`pcie_acs_override=downstream,multifunction`** (kernel cmdline) — **LAST
+   RESORT and a security compromise**: it fakes ACS so the IOMMU can split groups
+   that the hardware does not actually isolate, breaking DMA-isolation
+   guarantees. Only on hardware you fully control, never on a shared/hostile-GPU
+   host, and document it. This repo does **not** set it for you.
+5. **Built-in driver (B)**: try device-scoped `driver_override` + a udev rule; if
+   the driver exposes a parameter to skip the device (e.g. a per-card
+   `enable=`/`probe_mask`), use that. Rebuilding PVE kernels is out of scope.
+6. **Give up gracefully**: keep the device on the host and expose its function
+   another way (NFS/iSCSI, a container with `/dev` access, a small service). A
+   device you cannot isolate safely is not worth compromising the whole host.
+
+**Safety rails:** keep IPMI/console access; keep a fallback kernel/GRUB entry;
+back up first; never blacklist the boot disk / management NIC / console; test
+with the target VM stopped; and record *why* the exception exists in
+`host_vars/<host>/main.yml`.
+
+### Automated prechecks (warn by default, fail in strict mode)
+
+The passthrough slice runs two **advisory** prechecks on every run. They change
+nothing on the host; they surface, *before* you try to boot a VM, the exact
+conditions above. Default is a **warning**; add `-e
+pcie_passthrough_strict=true` to make them **fatal** (same warn-first style as
+the BIOS prerequisite gate):
+
+1. **IOMMU-group viability** — for each declared device it enumerates the group;
+   if a member is **not** in `pcie_passthrough_devices`, it warns. Fix: pass the
+   whole group, reseat the card into a slot with a clean group, or drop the
+   device. (This host: GPU + GPU-audio share group 17 and are both declared, so
+   it is clean.)
+2. **Built-in drivers** — reads `/lib/modules/$(uname -r)/modules.builtin`:
+   - if `vfio_pci` is built-in, `options vfio-pci ids=` is **ignored** → use
+     `vfio-pci.ids=<ids>` on the kernel cmdline;
+   - if a candidate in-tree driver is built-in, `blacklist` is **ineffective** →
+     use a device-scoped udev `driver_override` rule (the device may otherwise be
+     unpassable).
+
+If you ignore a warning, the failure still appears later at `qm start` as
+`Error: VM start` (PVE/QEMU "group not viable" / bind failure) — the precheck
+just moves it earlier and tells you why.
+
+### HBA passthrough — manual detection steps
+
+An HBA (SAS/SATA controller) is passed as a **whole card**; once bound to vfio
+the host loses the disks behind it, so verify before you flip it.
+
+1. **Identify the controller**
+   ```bash
+   lspci -nnk | grep -iA3 -E 'sas|raid|scsi|sata'
+   # -> BDF <BDF> ; vendor:device [<vendor:device>] ; "Kernel driver in use: mpt3sas"
+   ```
+2. **Check IOMMU-group isolation** (the group must be safe to hand over):
+   ```bash
+   readlink -f /sys/bus/pci/devices/<BDF>/iommu_group
+   for x in /sys/kernel/iommu_groups/<N>/devices/*; do lspci -nns "$(basename "$x")"; done
+   ```
+   If the group also contains a boot-critical device, pass the **whole group** or
+   (last resort) isolate with ACS override — not recommended.
+3. **Map the disks behind the HBA** and confirm none is the PVE boot disk:
+   ```bash
+   lsblk -S -o NAME,HCTL,SIZE,MODEL   # HCTL maps a disk to its SCSI host
+   lsscsi -H                           # host<N> -> controller
+   ls -l /sys/block/sdX/device         # -> .../hostN/... owning HBA
+   ```
+4. **Ensure the host is not using those disks**: `zpool import` (list only),
+   `cat /proc/mdstat`, `pvs`, `blkid`. The PVE host must NOT import a pool that
+   belongs to the guest.
+5. **Declare + blacklist**, e.g.:
+   ```yaml
+   pcie_passthrough_devices:
+     - name: hba
+       vendor_device: "<vendor:device>"
+       pci_address: "<BDF>"
+   vfio_blacklist_drivers: ["mpt3sas"]
+   ```
+6. **Apply + reboot**, then verify the card moved to vfio:
+   ```bash
+   make ans-pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'
+   ssh <pve> 'lspci -nnk -s 02:00.0 | grep -i "driver in use"'   # expect vfio-pci
+   ```
+7. **Attach in Terraform**: `passthrough = [{ name = "hba" }]` on the TrueNAS VM.
+
+> Data safety: back up before the first attempt and keep a console/IPMI path — a
+> wrong group or blacklist can make the disks (or the host) unreachable.
+
+### USB passthrough
+
+Individual USB devices (dongles, radios, license keys) use PVE's **USB** resource
+mappings — a different table from PCI:
+
+```bash
+lsusb                 # vendor:product
+lsusb -t              # bus-port path (stable per physical port)
+# register (today: manual; the role auto-creates PCI mappings only)
+pvesh create /cluster/mapping/usb --id zigbee \
+  --map 'id=<vendor:product>,node=<node>,path=<bus-port>'
+```
+
+The bridge already exports `/cluster/mapping/usb` into `usb_mappings`, so a VM
+references it the same way:
+
+```hcl
+passthrough = [{ name = "zigbee", kind = "usb", usb3 = true }]
+```
+
+Alternatively `usb { host = "<vendor:product>" }` (vendor:product) works without a
+mapping but is not validated by the bridge; prefer the mapping.
+
+### Common passthrough hardware
+
+| Hardware | Mechanism | Notes |
+|----------|-----------|-------|
+| GPU + GPU audio | PCIe mapping | one mapping per function; HDMI/DP audio separate |
+| SAS/SATA HBA | PCIe mapping | whole card; host loses the disks |
+| Dedicated NVMe | PCIe mapping | often shares its group with the PCIe port |
+| NIC (10/25/40G) | PCIe mapping | one per port; SR-IOV VFs configured differently |
+| USB host card | PCIe mapping | pass the whole xHCI card |
+| Sound / capture / tuner | PCIe mapping | — |
+| Intel iGPU (Quick Sync) | NOT a mapping | `/dev/dri` to containers, or Arc SR-IOV |
+| Single raw disk/partition | NOT a mapping | attach by `/dev/disk/by-id` |
 
 ## NUT (UPS power) — master only
 
@@ -818,8 +1262,9 @@ After the PBS side is ready:
    `backup = { storage = ..., schedule?, keep_daily?, keep_weekly?,
    keep_monthly? }` block on the VM in `terraform/terraform.tfvars`
    (`vms` map). Use `pbs-local` for the local datastore. Defaults: snapshot/zstd,
-   nightly `0 2 * * *`, GFS retention (`keep_daily=7`, `keep_weekly=4`,
-   `keep_monthly=3`). Omit the block → no backup job for that VM.
+   nightly `02:00` (PVE systemd-calendar event, NOT cron), GFS retention
+   (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`). Omit the block → no
+   backup job for that VM.
 
 ## Package mirror (TUNA / USTC / custom)
 

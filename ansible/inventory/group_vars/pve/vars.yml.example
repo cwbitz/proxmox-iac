@@ -11,7 +11,10 @@
 # fresh-run root password lives in the encrypted vault.yml next to this file.
 
 # --- Time & mirror & NTP -----------------------------------------------------
-timezone: Asia/Shanghai  # [OPTIONAL] any tz name, e.g. "UTC"
+# PVE HOST timezone. Defaults to UTC when unset; override here (group-wide) or
+# per host in host_vars/<host>/main.yml. Each VM's timezone is separate
+# (terraform.tfvars `timezone`).
+timezone: UTC  # [OPTIONAL] any IANA tz name, e.g. "Asia/Shanghai"
 
 # Package mirror for the PVE host (Debian apt) AND every VM template image.
 # Enabled when package_mirror_provider (tuna|ustc) or package_mirror_base_url is set; both empty

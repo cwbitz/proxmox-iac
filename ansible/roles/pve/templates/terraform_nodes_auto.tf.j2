@@ -44,9 +44,12 @@ module "{{ prof.alias }}" {
   admin_pass         = var.admin_pass
   root_pass          = var.root_pass
   vm_defaults        = var.vm_defaults
+  vm_backup_defaults = var.vm_backup_defaults
   timezone           = var.timezone
   ntp_servers        = var.ntp_servers
   vm_mirror_root     = var.vm_mirror_root
+  pci_mappings       = var.pci_mappings
+  usb_mappings       = var.usb_mappings
 }
 
 {% endfor %}

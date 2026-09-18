@@ -59,6 +59,7 @@ proxmox-iac/
 │   ├── requirements.yml       # collections
 │   └── ansible.cfg
 ├── docs/                      # runbooks / 设计文档
+├── mise.toml                  # 固定的控制机工具链（mise）
 ├── Makefile                   # 统一调度
 ├── README.md / README-zh.md
 ```
@@ -66,10 +67,14 @@ proxmox-iac/
 ## 快速开始
 
 ```bash
-# 0) 清单：从示例创建本地 hosts.yml，填入你的 PVE 主机名与 IP
+# 0) 控制机工具链：mise（https://mise.jdx.dev）在 mise.toml 中固定
+#    python + ansible-core + terraform/opentofu。一次性安装：
+mise install
+
+# 1) 清单：从示例创建本地 hosts.yml，填入你的 PVE 主机名与 IP
 cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
 
-# 1) PVE 主机：复制 host_vars 示例，填密钥路径（改名为你的主机）
+# 2) PVE 主机：复制 host_vars 示例，填密钥路径（改名为你的主机）
 cp ansible/inventory/host_vars/example/main.yml \
    ansible/inventory/host_vars/pve-node-1/main.yml
 cp ansible/inventory/host_vars/example/vault.yml.example \
@@ -77,15 +82,15 @@ cp ansible/inventory/host_vars/example/vault.yml.example \
 #    加密该 per-host vault：
 #    make ans-vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
-# 2) 凭据
+# 3) 凭据
 cp terraform/terraform.tfvars.example \
    terraform/terraform.tfvars   # 填 token / 密钥 / 地址
 
-make ans-deps        # 安装 collections + sshpass（控制机前置）
+make ans-deps        # 安装 collections + 控制机前置（sshpass、passlib）
 make ans-vault-init  # 一次性: 生成 vault 口令（记得备份）
 make agent-setup     # ssh-agent = Keychain 3（自动安装）；写入 ~/.bashrc
 
-# 3) PVE day-0（新机自动以 root 连接，否则用 ansible 用户）:
+# 4) PVE day-0（新机自动以 root 连接，否则用 ansible 用户）:
 #    一次性填入 root 凭据：
 make ans-vault-edit                  # 在 group_vars/pve/vault.yml 加 vault_host_root_pass
 #    由 Keychain 提供 ssh-agent；先把 PVE 密钥载入其中：
@@ -94,7 +99,7 @@ make host-bootstrap
 #    会创建 terraform@pve API token 并写入
 #    terraform/ansible.auto.tfvars（gitignored，Terraform 自动加载）
 
-# 4) VM 生命周期（Terraform）：创建 VM + 备份任务
+# 5) VM 生命周期（Terraform）：创建 VM + 备份任务
 make vm-fleet
 ```
 
@@ -107,7 +112,8 @@ make vm-fleet
 > 三个用户使用固定 UID（默认 admin=1000、ansible=1001、terraform=1002）。
 > 每台主机用户配置写在 `ansible/inventory/host_vars/<host>/main.yml`
 > （见 `example/` 模板）。`-e ansible_user=root -e ansible_password=...`
-> 仍是支持的备选方式。`sshpass` 是控制机前置（`make ans-deps`）。
+> 仍是支持的备选方式。控制机工具链（`python` + `ansible-core`）固定在
+> `mise.toml`（`mise install`）；`sshpass` + `passlib` 由 `make ans-deps` 安装。
 
 ## Makefile 目标
 

@@ -1,9 +1,9 @@
 ---
 # Dispatcher for the PVE host slices. Run subsets with `--tags`:
-#   --tags base            : users, sshd, repo, nag, monitoring, rbac, network,
-#                            terraform_bridge
-#   --tags <slice>         : one of users|sshd|repo|nag|monitoring|rbac|network|
-#                            terraform_bridge|upgrade|nut|pbs|passthrough
+#   --tags base            : time, users, sshd, repo, nag, monitoring, rbac,
+#                            network, terraform_bridge
+#   --tags <slice>         : one of time|users|sshd|repo|nag|monitoring|rbac|
+#                            network|terraform_bridge|upgrade|nut|pbs|passthrough
 # Without --tags the whole role runs. Reserved (not implemented): cluster /
 # ceph / ha / watchdog.
 #
@@ -14,6 +14,10 @@
 - name: Include fresh-run preflight (root credential check)
   ansible.builtin.import_tasks: preflight.yml
   tags: [preflight]
+
+- name: Set the PVE host timezone (default UTC; group/per-host override)
+  ansible.builtin.import_tasks: time.yml
+  tags: [base, time]
 
 - name: Provision standard users (ansible / terraform / admin)
   ansible.builtin.import_tasks: users.yml

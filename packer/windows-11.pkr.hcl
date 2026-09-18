@@ -10,8 +10,8 @@
 #     -var 'windows_iso_checksum=sha256:...' \
 #     packer/windows-11.pkr.hcl
 #
-# Result: output/windows-11-golden.qcow2, to be placed on the PVE host's iso
-# storage as `windows-11-golden.img` (catalog entry `windows-11`), or published
+# Result: output/Win11_25H2_English_x64_v2.qcow2, to be placed on the PVE host's iso
+# storage as `Win11_25H2_English_x64_v2.img` (catalog entry `windows-11`), or published
 # at a URL and consumed via `prepare = "vhdx-qcow2"`.
 
 packer {
@@ -54,7 +54,7 @@ source "qemu" "windows-11" {
   iso_urls         = [var.windows_iso_url, var.virtio_win_iso_url]
   iso_checksum     = var.windows_iso_checksum
   output_directory = var.output_dir
-  vm_name          = "windows-11-golden.qcow2"
+  vm_name          = "Win11_25H2_English_x64_v2.qcow2"
   format           = "qcow2"
 
   accelerator = "kvm"

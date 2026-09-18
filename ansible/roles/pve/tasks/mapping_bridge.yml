@@ -1,0 +1,38 @@
+---
+# Generate the Terraform resource-mapping bridge from the PVE cluster-wide
+# resource-mapping tables (PCI + USB). Read-only and idempotent, so it is safe
+# to run any time. Invoked by:
+#   * terraform_bridge.yml (base slice)  -> always refresh the bridge;
+#   * passthrough.yml (passthrough slice)-> refresh right after mappings are
+#     created/updated.
+# Writes terraform/passthrough.auto.tfvars.json (gitignored), which Terraform
+# auto-loads into var.pci_mappings / var.usb_mappings. VMs then reference a
+# passed-through device by NAME and never hardcode a BDF.
+
+- name: Query the PVE PCI resource mappings (cluster-wide)
+  ansible.builtin.command: pvesh get /cluster/mapping/pci --output-format json
+  changed_when: false
+  register: pve_pci_mappings_raw
+  run_once: true
+
+- name: Query the PVE USB resource mappings (cluster-wide)
+  ansible.builtin.command: pvesh get /cluster/mapping/usb --output-format json
+  changed_when: false
+  failed_when: false # endpoint absent on older PVE -> treat as no mappings
+  register: pve_usb_mappings_raw
+  run_once: true
+
+- name: Render the Terraform resource-mapping bridge (control node)
+  ansible.builtin.command:
+    cmd: "python3 {{ role_path }}/files/mapping_bridge.py {{ terraform_mappings_auto_tfvars_file }}"
+    stdin: >-
+      {{
+        {
+          'pci': (pve_pci_mappings_raw.stdout | default('[]', true) | from_json),
+          'usb': (pve_usb_mappings_raw.stdout | default('[]', true) | from_json)
+        } | to_json
+      }}
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: true
