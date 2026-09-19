@@ -7,7 +7,7 @@
     name: sudo
     state: present
 
-- name: Ensure per-host user secrets (host_admin_pass / host_ansible_pass)
+- name: Ensure per-host user secrets (host_admin_password / host_ansible_password)
   ansible.builtin.include_tasks: ensure_secrets.yml
   vars:
     ensure_secrets_component: users
@@ -15,20 +15,35 @@
     ensure_secrets_vault_file: >-
       {{ project_ansible_dir }}/inventory/host_vars/{{ inventory_hostname }}/vault.yml
     ensure_secrets_list:
-      - var: host_admin_pass
+      - var: host_admin_password
         type: hex
         length: 24
-      - var: host_ansible_pass
+      - var: host_ansible_password
         type: hex
         length: 24
 
-- name: Assert the ansible public key file is configured
+- name: Assert the ansible public key is configured when sshd hardening is enabled
   ansible.builtin.assert:
     that:
       - host_ansible_ssh_pubkey_file | default('') | string | length > 0
     fail_msg: >-
-      Set host_ansible_ssh_pubkey_file to the path of the 'ansible' user's public key
-      on the control node.
+      host_ansible_ssh_pubkey_file is unset, but sshd hardening is enabled and
+      sets 'PasswordAuthentication no' — the 'ansible' user would become
+      unreachable over SSH. Set host_ansible_ssh_pubkey_file to the path of the
+      'ansible' public key, or (not recommended) disable
+      host_sshd_hardening_enabled to keep password login.
+  when: host_sshd_hardening_enabled | default(true) | bool
+
+- name: Warn when the ansible public key is optional and unset (password-only)
+  ansible.builtin.debug:
+    msg: >-
+      host_ansible_ssh_pubkey_file is unset and sshd hardening is disabled, so
+      password authentication stays enabled: the 'ansible' user logs in with its
+      generated password only (host_ansible_password). Setting a key is
+      recommended.
+  when:
+    - not (host_sshd_hardening_enabled | default(true) | bool)
+    - host_ansible_ssh_pubkey_file | default('') | string | length == 0
 
 - name: Create the ansible automation user
   ansible.builtin.user:
@@ -37,14 +52,15 @@
     shell: /bin/bash
     create_home: true
     home: /home/ansible
-    password: "{{ host_ansible_pass | password_hash('sha512', 65534 | random(seed=inventory_hostname + host_ansible_pass) | string) }}"
+    password: "{{ host_ansible_password | password_hash('sha512', 65534 | random(seed=inventory_hostname + host_ansible_password) | string) }}"
   no_log: true
 
-- name: Install the ansible user's public key
+- name: Install the ansible user's public key (when configured)
   ansible.posix.authorized_key:
     user: ansible
     key: "{{ lookup('file', host_ansible_ssh_pubkey_file) }}"
     state: present
+  when: host_ansible_ssh_pubkey_file | default('') | string | length > 0
 
 - name: Grant the ansible user passwordless sudo
   ansible.builtin.copy:
@@ -149,7 +165,7 @@
         home: "/home/{{ host_admin_user }}"
         groups: "{{ host_admin_groups | default('sudo') }}"
         append: true
-        password: "{{ host_admin_pass | password_hash('sha512', 65534 | random(seed=inventory_hostname + host_admin_pass) | string) }}"
+        password: "{{ host_admin_password | password_hash('sha512', 65534 | random(seed=inventory_hostname + host_admin_password) | string) }}"
       no_log: true
 
     - name: Install the admin user's public key

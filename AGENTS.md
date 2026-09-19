@@ -111,7 +111,11 @@ whenever a new converged convention is decided.
   one. Rationale: one authoritative
   source for operator settings, no duplicated default values.
 - **Standard users (Ansible side, PVE host)**: the `ansible` automation user
-  (always, key-only, NOPASSWD sudo), the `terraform` SSH user (key-only,
+  (always, NOPASSWD sudo; its public key is REQUIRED while
+  `host_sshd_hardening_enabled` is true — hardening sets
+  `PasswordAuthentication no`, so without a key the user would be unreachable;
+  with hardening off the key is optional and password login is the fallback),
+  the `terraform` SSH user (key-only,
   NOPASSWD sudo, for the bpg provider node access — NEVER root), an
   `admin` user (password sudo) when `host_admin_user` is set, and a **root
   SSH key** (`host_root_ssh_pubkey_file`, key-only root). Root key login is
@@ -134,7 +138,7 @@ whenever a new converged convention is decided.
   keys and referenced from `main.yml` via `{{ vault_* }}`; non-sensitive
   settings (`host_admin_groups`, UIDs, `host_sshd_hardening_enabled`) stay inline.
   Role defaults must NOT hardcode user paths/values. VMs are configured
-  identically via Terraform `admin_user` / `admin_pass` shared defaults + the
+  identically via Terraform `admin_user` / `admin_password` shared defaults + the
   `vm_defaults` object + per-VM overrides in the `vms` map — no
   `host_vars/<vm>/main.yml`.
 - **Reusable secrets (`roles/pve/tasks/ensure_secrets.yml`)**: parameterized
@@ -143,21 +147,21 @@ whenever a new converged convention is decided.
   with openssl on the control node, never rotates existing values, and prints
   generated secrets at run end. **Vault-key naming (MANDATORY)**: every
   project/group vault key is prefixed `vault_`; per-host generated OS-user
-  passwords use `host_<user>_pass`. Vault keys are therefore `host_admin_pass` /
-  `host_ansible_pass` (per-host, auto-generated), `vault_host_admin_user` /
+  passwords use `host_<user>_password`. Vault keys are therefore `host_admin_password` /
+  `host_ansible_password` (per-host, auto-generated), `vault_host_admin_user` /
   `vault_host_ansible_ssh_pubkey_file` / `vault_host_admin_ssh_pubkey_file` /
   `vault_host_root_ssh_pubkey_file` / `vault_host_terraform_ssh_pubkey_file`
   (per-host, operator-set),
-  `vault_host_root_pass` / `vault_nixos_flake_ref` (pve/group vault,
-  operator-set), `vault_pbs_backup_pass` / `vault_nut_slave_pass` /
-  `vault_nut_admin_pass` (pve/group vault, auto-generated). The `vault_*` name is
+  `vault_host_root_password` / `vault_nixos_flake_ref` (pve/group vault,
+  operator-set), `vault_pbs_backup_password` / `vault_nut_slave_password` /
+  `vault_nut_admin_password` (pve/group vault, auto-generated). The `vault_*` name is
   echoed verbatim into `ensure_secrets_list` and all task/template references so
-  a secret's provenance is unambiguous. (`vault_host_root_pass` is operator-set
-  group-vault data, NOT a per-host generated `host_<user>_pass`.)
+  a secret's provenance is unambiguous. (`vault_host_root_password` is operator-set
+  group-vault data, NOT a per-host generated `host_<user>_password`.)
 - **Connection selection (per-host probe)**: `pve.yml` starts with a localhost
   play that probes EVERY host in `groups['pve']` and picks a working credential
-  per host, in order: `root` password (`vault_host_root_pass`), `root` key via
-  the Keychain ssh-agent, `ansible` password (`host_ansible_pass`), then
+  per host, in order: `root` password (`vault_host_root_password`), `root` key via
+  the Keychain ssh-agent, `ansible` password (`host_ansible_password`), then
   `ansible` key via the Keychain ssh-agent. All key probes use `BatchMode`;
   root/ansible KEY auth always goes through the agent, so there is no key-path
   variable. `make ssh-agent-load`
@@ -230,7 +234,7 @@ whenever a new converged convention is decided.
   "import"` (uncompressed qcow2 -> `disk.import_from`) or `method = "iso"`
   (`disk.file_id`, with `prepare = "xz"` | `"tar-qcow2"` done on the host, or
   `"none"` for a prebuilt NixOS image). Shared cloud-init user defaults are the
-  top-level `admin_user` / `admin_pass` / `root_pass` (all `sensitive`; empty =
+  top-level `admin_user` / `admin_password` / `root_password` (all `sensitive`; empty =
   no admin user / no root password) and the `vm_defaults` object (`admin_groups`
   / `shell` / `admin_ssh_pubkey_file` / `root_ssh_pubkey_file` /
   `permit_root_login` / `sshd_hardening_enabled` / `dns` / `console`). Each
@@ -238,8 +242,8 @@ whenever a new converged convention is decided.
   for admin, `root_ssh_pubkey_file` for root) — there is NO admin->root fallback;
   a missing key is not installed and a `check` warns when hardening (key-only
   login) is enabled without it.
-  Each VM may override any of them per-VM (`admin_user` / `admin_pass` /
-  `root_pass` / `admin_groups` / `shell` / `admin_ssh_pubkey_file` /
+  Each VM may override any of them per-VM (`admin_user` / `admin_password` /
+  `root_password` / `admin_groups` / `shell` / `admin_ssh_pubkey_file` /
   `root_ssh_pubkey_file` / `permit_root_login` / `sshd_hardening_enabled` /
   `dns`). `admin_groups` / `shell` default per OS family (sudo/wheel;
   `/bin/sh` for FreeBSD). The node module renders a per-OS-family cloud-init
@@ -291,18 +295,28 @@ whenever a new converged convention is decided.
   (custom user-data overrides the PVE-injected local-hostname). `ip_config`/
   `dns` stay inline on
   the VM resource. The snippet creates the `admin` user (`admin_user` /
-  `admin_pass`, empty => no admin user) AND root (`root_pass` + the resolved
+  `admin_password`, empty => no admin user) AND root (`root_password` + the resolved
   root key), with `disable_root: false`, and sets `ssh_pwauthentication` off via
   the same key-only sshd hardening. The root SSH login policy is
   `vm_defaults.permit_root_login` / per-VM `permit_root_login`
   (`prohibit-password` default | `no`); with `no`, root's authorized key is not
-  written (root password, if any, stays console-only). `admin_user`/`admin_pass`/
-  `root_pass` and
+  written (root password, if any, stays console-only). `admin_user`/`admin_password`/
+  `root_password` and
   the root/admin keys are Terraform-only and fully decoupled from the PVE host's
   `host_admin_user` / `host_root_ssh_pubkey_file`. sshd hardening is applied only
   when the VM has at least one authorized key (admin or root) AND the VM's
   effective `sshd_hardening_enabled` is true. This is the ONLY
   place VM users/hardening are configured — never in an image build.
+  - **Per-instance `user_data_extra`**: `vms.<name>.user_data_extra` (optional
+    string) appends an extra cloud-init document for ONE VM (e.g. a
+    passed-through GPU's guest driver) without touching the shared per-family
+    template. It is merged with the base via a MIME multipart — cloud-init's
+    NATIVE merge, NOT string concatenation — so list-valued keys (`runcmd` /
+    `write_files` / `packages`) concatenate after the base and the base stays
+    the single source for users/groups/keys/hardening. Empty => the base doc is
+    passed verbatim (no wrapper, no diff). Cloud-init families only
+    (debian/rhel/suse/arch/kali/nixos); `none` / `freebsd` (nuageinit) /
+    `windows` (cloudbase-init) are rejected by a plan-time validation.
 - **Automation paths** are named end-to-end flows, one Make target each
   (`host-bootstrap`, `vm-fleet`, `deploy-all`), documented in
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
@@ -404,16 +418,16 @@ whenever a new converged convention is decided.
   `pve` role's **nut** slice (netserver). NUT slaves are **self-managed** on
   their own devices (HAOS integration, TrueNAS UI/API, manual RPi config) and
   connect to the master over TCP 3493 with the low-privilege `slave` account
-  defined in `upsd.users`. The shared `vault_nut_slave_pass` is auto-generated,
+  defined in `upsd.users`. The shared `vault_nut_slave_password` is auto-generated,
   stored in the encrypted vault, and printed at the end of the run so operators
   can distribute it to slaves.
 - **Secrets**: all `vault*.yml` files are **gitignored** (NOT committed) —
   secrets stay local-only on the control node; only the `*.example` templates
   (`host_vars/example/vault.yml.example`) are committed. The vault password
-  stays OUTSIDE the repo at `~/.config/projects/proxmox-iac/vault_pass`.
+  stays OUTSIDE the repo at `~/.config/projects/proxmox-iac/vault_password`.
   Auto-generated secrets (e.g. NUT passwords) are written by the role on the
   controller, accumulated in a `generated_secrets` fact, and printed in a
-  unified summary at the end of the run. `vault_pbs_backup_pass` stays
+  unified summary at the end of the run. `vault_pbs_backup_password` stays
   Ansible-generated (vault) — Terraform's backup jobs reference storage IDs
   only, so **no shared secret layer is extracted**; if a future PBS storage
   migration to Terraform needs the password, extract a shared secret
@@ -443,7 +457,7 @@ whenever a new converged convention is decided.
     All plaintext/PBKDF2/OpenBao transitions are verified (see
     `docs/runbooks.md`).
     **Terraform** has no client-side encryption and relies on a remote backend
-    with encryption at rest. `admin_user`/`admin_pass`/`root_pass` stay
+    with encryption at rest. `admin_user`/`admin_password`/`root_password` stay
     `sensitive` (display redaction only). **Passwords are hashed before reaching
     the cloud-init snippet**: `modules/node/scripts/hash_password.py` computes a
     deterministic-salt SHA-512 crypt hash at plan time (needs `python3` +
@@ -495,16 +509,19 @@ whenever a new converged convention is decided.
   `pbs_datastore_format_force` extends it to wipe an already-correct device.
   It refuses to format a mounted device and is meant as a one-shot `-e` flag
   rather than a persisted host var.
-  - The dedicated **`backup@pbs`** user (`pbs_user`, `DatastoreBackup`
-    ACL = `pbs_role` on the datastore) is created by the pve role; its
-    password is auto-generated into `group_vars/pve/vault.yml`
-    (`vault_pbs_backup_pass`) and printed at run end.
+  - The dedicated **`backup@pbs`** user (`pbs_user`, `DatastorePowerUser`
+    ACL = `pbs_role` on the datastore) is created by the pve role. The role
+    MUST include `Datastore.Prune` (PowerUser prunes OWNED backups), because
+    the Terraform backup job's `prune-backups` step fails the whole job when
+    the storage identity lacks it (`DatastoreBackup` only allows backup/
+    restore). Its password is auto-generated into `group_vars/pve/vault.yml`
+    (`vault_pbs_backup_password`) and printed at run end.
   - **PVE-side storage registration is Ansible** (pve role pbs slice): the
     local PBS datastore is registered AUTOMATICALLY as PVE storage id
     `pbs_local_storage_id` (`pbs-local`), fingerprint read from the local
     PBS cert — no operator config needed. Only local PBS is supported (no
     remote repos). Credentials: `pbs_user` (`backup@pbs`) + vault
-    `vault_pbs_backup_pass`; no tfvars mirroring.
+    `vault_pbs_backup_password`; no tfvars mirroring.
   - **Per-VM backup jobs are created by TERRAFORM** (`proxmox_backup_job`):
     each VM declares `backup = { storage, schedule?, keep_daily?,
     keep_weekly?, keep_monthly? }` in the `vms` map of `terraform.tfvars`.
@@ -606,13 +623,6 @@ whenever a new converged convention is decided.
   files, config/secrets) is deployed by the external project
   `ansible-docker-stack-deployer` — NOT by adding per-container Terraform
   resources.
-- **user_data_extra (per-VM cloud-init fragment)**: v1 builds the base
-  user-data as a Terraform object (`yamlencode`) in `terraform/modules/node`
-  (`admin_groups` only). If instance-level one-offs are
-  later needed (e.g. a VM that installs packages at first boot), implement it
-  via cloud-init's NATIVE merge (`#cloud-config-archive` / MIME multi-part),
-  NOT string concatenation. Keep the base object as the single
-  source for users/groups/keys/hardening.
 - **NetBox sync (Direction A — one-way from tfvars)**: decision made. Keep
   `terraform.tfvars` as the single source of truth (IPAM). When a NetBox
   instance exists (future, running inside the container stack), Terraform
@@ -636,12 +646,12 @@ whenever a new converged convention is decided.
     rewrites. Decide when NetBox sync is implemented.
 - **PBS provider migration (TODO)**: evaluate moving PBS-side object
   management from Ansible CLI to a community PBS provider (`yavasura/pbs`):
-  migrate **`pbs_user` (`backup@pbs`) + `pbs_acl` (DatastoreBackup)**
+  migrate **`pbs_user` (`backup@pbs`) + `pbs_acl` (DatastorePowerUser)**
   first (non-destructive), optionally `pbs_datastore` registration. Keep
   OS-level work (datastore device mount/fstab, systemd services) and the
   PVE-side storage registration in Ansible. **The vault→Terraform password
   flow must be solved FIRST** (extract a shared secret generation layer) before
-  any Terraform-side PBS resource that needs `vault_pbs_backup_pass`. Adopt only
+  any Terraform-side PBS resource that needs `vault_pbs_backup_password`. Adopt only
   after the NetBox two-pass Terraform flow works.
 - **ZFS-backed PBS datastore (supported via `pbs_datastore_fs: zfs`)**: the
   datastore path must be an operator-created, **pre-mounted ZFS dataset** (no

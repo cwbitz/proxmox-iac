@@ -36,7 +36,7 @@ ntp_servers:
 # vault_* keys and referenced from main.yml as {{ vault_* }}.
 
 # --- Fresh-run root credentials (auto probe) -----------------------------------
-# [REQUIRED] for the fresh run on a fresh host: vault_host_root_pass must be
+# [REQUIRED] for the fresh run on a fresh host: vault_host_root_password must be
 # filled in the encrypted group_vars/pve/vault.yml (`make ans-vault-edit`).
 # After sshd hardening root PASSWORD login stops working (one-shot); a root KEY
 # still works. KEY auth (root and ansible) goes through the SSH agent — load the

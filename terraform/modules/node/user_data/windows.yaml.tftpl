@@ -21,7 +21,7 @@ ntp:
 users:
   - name: ${admin_user}
     groups: ${admin_groups_json}
-    passwd: "${admin_pass}"
+    passwd: "${admin_password}"
 %{ if admin_ssh_key != "" }
     ssh_authorized_keys:
       - ${admin_ssh_key}

@@ -7,15 +7,15 @@
     ensure_secrets_component: nut
     ensure_secrets_vault_file: "{{ group_vault_file }}"
     ensure_secrets_list:
-      - { var: vault_nut_slave_pass, type: hex, length: 24 }
-      - { var: vault_nut_admin_pass, type: hex, length: 24 }
+      - { var: vault_nut_slave_password, type: hex, length: 24 }
+      - { var: vault_nut_admin_password, type: hex, length: 24 }
 
-- name: Remind distributing vault_nut_slave_pass to self-managed slaves
+- name: Remind distributing vault_nut_slave_password to self-managed slaves
   delegate_to: localhost
   run_once: true
   ansible.builtin.debug:
     msg: >-
-      Distribute vault_nut_slave_pass to every self-managed NUT slave (HAOS,
+      Distribute vault_nut_slave_password to every self-managed NUT slave (HAOS,
       TrueNAS, RPi) so they can authenticate to this master's 'slave' account.
 
 # --- Software ----------------------------------------------------------------

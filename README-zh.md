@@ -32,7 +32,7 @@ make deploy-all
   （`vms` map）；PVE 宿主静态写在 `ansible/inventory/hosts.yml`。Terraform 不渲染清单。
 - **cloud-init user-data 片段**：用户在创建 VM 时以 `#cloud-config` 对象（`yamlencode`，
   位于 `terraform/modules/node`）注入（用户名/密码/组/公钥/sshd 加固）；
-  支持顶层 `admin_user` / `admin_pass` / `root_pass` 共享默认值 + `vm_defaults`
+  支持顶层 `admin_user` / `admin_password` / `root_password` 共享默认值 + `vm_defaults`
   对象 + `vms` map 内逐台覆盖（root 为密钥-only，root 公钥默认取 admin 公钥）。
 - **VM 基础镜像（Terraform 原生导入）**：由 Terraform 下载官方 cloud 镜像并直接
   导入为 VM 磁盘（镜像目录 `terraform/images.tf` 的 `vm_images`）——无 PVE 模板、无
@@ -92,7 +92,7 @@ make agent-setup     # ssh-agent = Keychain 3（自动安装）；写入 ~/.bash
 
 # 4) PVE day-0（新机自动以 root 连接，否则用 ansible 用户）:
 #    一次性填入 root 凭据：
-make ans-vault-edit                  # 在 group_vars/pve/vault.yml 加 vault_host_root_pass
+make ans-vault-edit                  # 在 group_vars/pve/vault.yml 加 vault_host_root_password
 #    由 Keychain 提供 ssh-agent；先把 PVE 密钥载入其中：
 make ssh-agent-load
 make host-bootstrap
@@ -105,7 +105,7 @@ make vm-fleet
 
 > localhost 探测 play 会**逐台**选择连接用户：先试 `root`（先密码，再经 Keychain ssh-agent 的
 > root 密钥），再试 `ansible` 自动化用户（先密码后 agent 密钥）；全部失败则明确报错。
-> `vault_host_root_pass` 位于 `group_vars/pve/vault.yml`；密钥认证（root 与 ansible）
+> `vault_host_root_password` 位于 `group_vars/pve/vault.yml`；密钥认证（root 与 ansible）
 > 统一走 Keychain ssh-agent（由 `make ssh-agent-load` 载入）。随后创建标准用户——`ansible`（密钥-only、NOPASSWD sudo）、
 > `terraform`（密钥-only、NOPASSWD sudo，供 provider 使用）、以及可选管理员用户
 > （`host_admin_user`）——并仅在 sshd 有效值不同时加固。

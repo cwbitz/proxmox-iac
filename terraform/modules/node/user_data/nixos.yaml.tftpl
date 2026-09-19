@@ -10,14 +10,14 @@ users:
     shell: ${shell}
     sudo: "ALL=(ALL) ALL"
     lock_passwd: false
-    hashed_passwd: "${admin_pass_hash}"
+    hashed_passwd: "${admin_password_hash}"
 %{ if admin_ssh_key != "" }
     ssh_authorized_keys:
       - ${admin_ssh_key}
 %{ endif }
   - name: root
     lock_passwd: false
-    hashed_passwd: "${root_pass_hash}"
+    hashed_passwd: "${root_password_hash}"
 %{ if root_login_allowed && root_ssh_key != "" }
     ssh_authorized_keys:
       - ${root_ssh_key}

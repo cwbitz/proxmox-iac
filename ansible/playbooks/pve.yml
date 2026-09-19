@@ -22,16 +22,16 @@
         addr="{{ hostvars[item].ansible_host | default(item) }}"
         opts="{{ probe_ssh_opts }}"
         result="none"
-        if [ -n "${ROOT_PASS:-}" ] && \
-           SSHPASS="$ROOT_PASS" sshpass -e ssh $opts \
+        if [ -n "${ROOT_PASSWORD:-}" ] && \
+           SSHPASS="$ROOT_PASSWORD" sshpass -e ssh $opts \
              -o PreferredAuthentications=password -o PubkeyAuthentication=no \
              "root@$addr" true 2>/dev/null; then
           result="root:password"
         elif ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
              "root@$addr" true 2>/dev/null; then
           result="root:key"
-        elif [ -n "${ANS_PASS:-}" ] && \
-             SSHPASS="$ANS_PASS" sshpass -e ssh $opts \
+        elif [ -n "${ANS_PASSWORD:-}" ] && \
+             SSHPASS="$ANS_PASSWORD" sshpass -e ssh $opts \
                -o PreferredAuthentications=password -o PubkeyAuthentication=no \
                "ansible@$addr" true 2>/dev/null; then
           result="ansible:password"
@@ -44,8 +44,8 @@
       loop_control:
         label: "{{ item }}"
       environment:
-        ROOT_PASS: "{{ hostvars[item].vault_host_root_pass | default('') }}"
-        ANS_PASS: "{{ hostvars[item].host_ansible_pass | default('') }}"
+        ROOT_PASSWORD: "{{ hostvars[item].vault_host_root_password | default('') }}"
+        ANS_PASSWORD: "{{ hostvars[item].host_ansible_password | default('') }}"
       changed_when: false
       failed_when: false
       no_log: true
@@ -60,7 +60,7 @@
           Host '{{ item.item }}': no working SSH credential. Tried 'root'
           (password, then SSH-agent key) and the 'ansible' user (password, then
           SSH-agent key). Load the keys into the SSH agent (`ssh-add`) or set
-          vault_host_root_pass in group_vars/pve/vault.yml
+          vault_host_root_password in group_vars/pve/vault.yml
           (`make ans-vault-edit`), then re-run.
         success_msg: "{{ item.item }}: connecting as {{ item.stdout | trim }}"
       loop: "{{ pve_probe.results }}"
@@ -72,9 +72,9 @@
         name: "{{ item.item }}"
         ansible_user: "{{ 'root' if (item.stdout | trim).startswith('root:') else 'ansible' }}"
         ansible_password: >-
-          {{ (hostvars[item.item].vault_host_root_pass | default(''))
+          {{ (hostvars[item.item].vault_host_root_password | default(''))
              if (item.stdout | trim) == 'root:password'
-             else (hostvars[item.item].host_ansible_pass | default(''))
+             else (hostvars[item.item].host_ansible_password | default(''))
                   if (item.stdout | trim) == 'ansible:password'
                   else omit }}
         ansible_ssh_common_args: >-

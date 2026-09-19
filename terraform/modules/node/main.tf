@@ -15,7 +15,7 @@ locals {
   vm_admin = {
     for name, vm in var.vms : name => {
       admin_user            = vm.admin_user != null ? vm.admin_user : var.admin_user
-      admin_pass            = vm.admin_pass != null ? vm.admin_pass : var.admin_pass
+      admin_password        = vm.admin_password != null ? vm.admin_password : var.admin_password
       admin_groups          = local.vm_admin_groups[name]
       shell                 = local.vm_shell[name]
       admin_ssh_pubkey_file = vm.admin_ssh_pubkey_file != null ? vm.admin_ssh_pubkey_file : (var.vm_defaults.admin_ssh_pubkey_file != null ? var.vm_defaults.admin_ssh_pubkey_file : "")
@@ -107,13 +107,13 @@ locals {
     for name, admin in local.vm_admin : name => admin.admin_ssh_pubkey_file != "" ? trimspace(file(admin.admin_ssh_pubkey_file)) : ""
   }
 
-  # Effective root identity per VM: per-VM `root_pass` / `root_ssh_pubkey_file`
-  # > shared `root_pass` / `vm_defaults.root_ssh_pubkey_file` > "" (NO fallback
+  # Effective root identity per VM: per-VM `root_password` / `root_ssh_pubkey_file`
+  # > shared `root_password` / `vm_defaults.root_ssh_pubkey_file` > "" (NO fallback
   # to the admin key). Each identity only uses the key the operator explicitly
   # gave it; a missing key is simply not installed (and warned about below).
   vm_root = {
     for name, vm in var.vms : name => {
-      root_pass = vm.root_pass != null ? vm.root_pass : var.root_pass
+      root_password = vm.root_password != null ? vm.root_password : var.root_password
       root_ssh_pubkey_file = (
         vm.root_ssh_pubkey_file != null
         ? vm.root_ssh_pubkey_file
@@ -309,10 +309,10 @@ locals {
   # Passwords are hashed (SHA-512 crypt) via a deterministic per-VM salt so the
   # cloud-init snippet carries ONLY the hash, never the plaintext. Empty
   # password => empty hash. See `data.external.*_password` below.
-  vm_admin_pass_hash = {
+  vm_admin_password_hash = {
     for name, vm in var.vms : name => try(data.external.admin_password[name].result.hash, "")
   }
-  vm_root_pass_hash = {
+  vm_root_password_hash = {
     for name, vm in var.vms : name => try(data.external.root_password[name].result.hash, "")
   }
 
@@ -320,30 +320,70 @@ locals {
   # first-boot customization that used to be baked into the PVE template
   # (timezone, mirror, packages, qemu-guest-agent, machine-id) plus the
   # users/keys/sshd-hardening that Terraform always injected.
-  user_data = {
+  # Rendered base cloud-init user-data (one per OS family; "" for os = "none").
+  user_data_base = {
     for name, admin in local.vm_admin : name => (
       local.vm_os[name] == "none" ? "" : templatefile(
         "${path.module}/user_data/${local.vm_os[name]}.yaml.tftpl",
         {
-          hostname           = name
-          timezone           = var.timezone
-          ntp_servers        = var.ntp_servers
-          mirror_root        = trimsuffix(var.vm_mirror_root, "/")
-          packages           = local.vm_packages[name]
-          admin_user         = admin.admin_user
-          admin_pass         = admin.admin_pass
-          admin_pass_hash    = local.vm_admin_pass_hash[name]
-          admin_groups       = join(", ", admin.admin_groups)
-          admin_groups_json  = jsonencode(admin.admin_groups)
-          shell              = admin.shell
-          root_pass          = local.vm_root[name].root_pass
-          root_pass_hash     = local.vm_root_pass_hash[name]
-          admin_ssh_key      = local.vm_ssh_pubkey[name]
-          root_ssh_key       = local.vm_root_key[name]
-          root_login_allowed = local.vm_root_login_allowed[name]
-          permit_root_login  = local.vm_permit_root_login[name]
-          hardening          = local.vm_has_key[name] && local.vm_harden[name]
+          hostname            = name
+          timezone            = var.timezone
+          ntp_servers         = var.ntp_servers
+          mirror_root         = trimsuffix(var.vm_mirror_root, "/")
+          packages            = local.vm_packages[name]
+          admin_user          = admin.admin_user
+          admin_password      = admin.admin_password
+          admin_password_hash = local.vm_admin_password_hash[name]
+          admin_groups        = join(", ", admin.admin_groups)
+          admin_groups_json   = jsonencode(admin.admin_groups)
+          shell               = admin.shell
+          root_password       = local.vm_root[name].root_password
+          root_password_hash  = local.vm_root_password_hash[name]
+          admin_ssh_key       = local.vm_ssh_pubkey[name]
+          root_ssh_key        = local.vm_root_key[name]
+          root_login_allowed  = local.vm_root_login_allowed[name]
+          permit_root_login   = local.vm_permit_root_login[name]
+          hardening           = local.vm_has_key[name] && local.vm_harden[name]
         }
+      )
+    )
+  }
+
+  # Per-VM extra cloud-init document (nullable). Merged with the base via a MIME
+  # multipart — cloud-init's NATIVE merge (NOT string concatenation): each part
+  # is a `text/cloud-config` doc and cloud-init CONCATENATES list-valued keys
+  # (runcmd / write_files / packages) in part order, so the base stays the single
+  # source for users/groups/keys/hardening. Empty => the base doc is passed
+  # verbatim (no wrapper, no diff for VMs that do not use it). Only cloud-init
+  # families support this (validated in the `vms` variable).
+  vm_user_data_extra = {
+    for name, vm in var.vms : name => trimspace(vm.user_data_extra != null ? vm.user_data_extra : "")
+  }
+
+  user_data = {
+    for name, admin in local.vm_admin : name => (
+      local.vm_os[name] == "none" ? "" : (
+        local.vm_user_data_extra[name] == "" ? local.user_data_base[name] : join("\n", [
+          "Content-Type: multipart/mixed; boundary=\"===============proxmox-iac==\"",
+          "MIME-Version: 1.0",
+          "",
+          "--===============proxmox-iac==",
+          "Content-Type: text/cloud-config; charset=\"us-ascii\"",
+          "MIME-Version: 1.0",
+          "Content-Transfer-Encoding: 7bit",
+          "Content-Disposition: attachment; filename=\"base.yaml\"",
+          "",
+          local.user_data_base[name],
+          "--===============proxmox-iac==",
+          "Content-Type: text/cloud-config; charset=\"us-ascii\"",
+          "MIME-Version: 1.0",
+          "Content-Transfer-Encoding: 7bit",
+          "Content-Disposition: attachment; filename=\"extra.yaml\"",
+          "",
+          local.vm_user_data_extra[name],
+          "--===============proxmox-iac==--",
+          "",
+        ])
       )
     )
   }
@@ -397,7 +437,7 @@ data "external" "admin_password" {
 
   program = ["python3", "${path.module}/scripts/hash_password.py"]
   query = {
-    password = local.vm_admin[each.key].admin_pass
+    password = local.vm_admin[each.key].admin_password
     salt     = substr(sha256(each.key), 0, 16)
   }
 }
@@ -407,7 +447,7 @@ data "external" "root_password" {
 
   program = ["python3", "${path.module}/scripts/hash_password.py"]
   query = {
-    password = local.vm_root[each.key].root_pass
+    password = local.vm_root[each.key].root_password
     salt     = substr(sha256(each.key), 0, 16)
   }
 }

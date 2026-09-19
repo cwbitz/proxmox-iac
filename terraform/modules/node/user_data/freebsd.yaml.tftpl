@@ -12,14 +12,14 @@ users:
     shell: ${shell}
     lock_passwd: false
     # nuageinit uses the encrypted-password key `passwd` (hash, not plaintext).
-    passwd: "${admin_pass_hash}"
+    passwd: "${admin_password_hash}"
 %{ if admin_ssh_key != "" }
     ssh_authorized_keys:
       - ${admin_ssh_key}
 %{ endif }
   - name: root
     lock_passwd: false
-    passwd: "${root_pass_hash}"
+    passwd: "${root_password_hash}"
 %{ if root_login_allowed && root_ssh_key != "" }
     ssh_authorized_keys:
       - ${root_ssh_key}

@@ -63,15 +63,15 @@ variable "admin_user" {
   default     = ""
 }
 
-variable "admin_pass" {
-  description = "[OPTIONAL] Shared cloud-init admin password (password sudo) for the in-VM user. Empty => no admin password. Per-VM override: vms.<name>.admin_pass"
+variable "admin_password" {
+  description = "[OPTIONAL] Shared cloud-init admin password (password sudo) for the in-VM user. Empty => no admin password. Per-VM override: vms.<name>.admin_password"
   type        = string
   sensitive   = true
   default     = ""
 }
 
-variable "root_pass" {
-  description = "[OPTIONAL] Shared cloud-init root password (console/sudo) set inside each VM. Empty => no root password. Per-VM override: vms.<name>.root_pass. Root SSH PASSWORD login stays disabled by the sshd hardening (key-only root)."
+variable "root_password" {
+  description = "[OPTIONAL] Shared cloud-init root password (console/sudo) set inside each VM. Empty => no root password. Per-VM override: vms.<name>.root_password. Root SSH PASSWORD login stays disabled by the sshd hardening (key-only root)."
   type        = string
   sensitive   = true
   default     = ""
@@ -238,13 +238,19 @@ variable "vms" {
     # Optional package list override for the first-boot bootstrap (a per-family
     # default is used otherwise). Ignored by the freebsd/nixos families.
     packages = optional(list(string))
+    # Optional extra cloud-init document for THIS VM only (per-instance, NOT the
+    # shared family template). Merged with the base user-data via a MIME
+    # multipart (cloud-init native merge) — use it for one-offs such as a
+    # passed-through GPU's guest driver. Only cloud-init families support it
+    # (debian/rhel/suse/arch/kali/nixos); validated by the node module.
+    user_data_extra = optional(string)
     # Per-VM cloud-init user overrides (unset => shared default; [] / "" override).
     admin_user             = optional(string)
-    admin_pass             = optional(string)
+    admin_password         = optional(string)
     admin_groups           = optional(list(string))
     shell                  = optional(string)
     admin_ssh_pubkey_file  = optional(string)
-    root_pass              = optional(string)
+    root_password          = optional(string)
     root_ssh_pubkey_file   = optional(string)
     permit_root_login      = optional(string)
     sshd_hardening_enabled = optional(bool)

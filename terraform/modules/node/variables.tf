@@ -125,14 +125,19 @@ variable "vms" {
       rombar = optional(bool, true)
       usb3   = optional(bool, false)
     })), [])
-    image                  = string
-    packages               = optional(list(string))
+    image    = string
+    packages = optional(list(string))
+    # Optional extra cloud-init document for THIS VM only (per-instance, NOT the
+    # shared family template). Merged with the base user-data via a MIME
+    # multipart (cloud-init's native merge) — use it for one-offs such as a
+    # passed-through GPU's guest driver. Only cloud-init families support it.
+    user_data_extra        = optional(string)
     admin_user             = optional(string)
-    admin_pass             = optional(string)
+    admin_password         = optional(string)
     admin_groups           = optional(list(string))
     shell                  = optional(string)
     admin_ssh_pubkey_file  = optional(string)
-    root_pass              = optional(string)
+    root_password          = optional(string)
     root_ssh_pubkey_file   = optional(string)
     permit_root_login      = optional(string)
     sshd_hardening_enabled = optional(bool)
@@ -151,6 +156,14 @@ variable "vms" {
       compress     = optional(string, "zstd")
     }), null)
   }))
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      vm.user_data_extra == null || trimspace(vm.user_data_extra) == "" ||
+      contains(["debian", "rhel", "suse", "arch", "kali", "nixos"], var.images[vm.image].os)
+    ])
+    error_message = "vms.<name>.user_data_extra is only supported for cloud-init OS families (debian/rhel/suse/arch/kali/nixos); it cannot be used with `none` (no cloud-init), `freebsd` (nuageinit) or `windows` (cloudbase-init)."
+  }
 }
 
 # Fleet-wide PBS backup default (mirrors the root variable).
@@ -206,14 +219,14 @@ variable "admin_user" {
   sensitive   = true
 }
 
-variable "admin_pass" {
-  description = "Shared cloud-init admin password (per-VM override: vms.<name>.admin_pass). Empty => no admin password."
+variable "admin_password" {
+  description = "Shared cloud-init admin password (per-VM override: vms.<name>.admin_password). Empty => no admin password."
   type        = string
   sensitive   = true
 }
 
-variable "root_pass" {
-  description = "Shared cloud-init root password (per-VM override: vms.<name>.root_pass). Empty => no root password. Root SSH password login stays disabled by the sshd hardening."
+variable "root_password" {
+  description = "Shared cloud-init root password (per-VM override: vms.<name>.root_password). Empty => no root password. Root SSH password login stays disabled by the sshd hardening."
   type        = string
   sensitive   = true
   default     = ""

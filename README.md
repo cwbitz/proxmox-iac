@@ -35,7 +35,7 @@ Core design decisions:
   Terraform.
 - **cloud-init user-data snippet**: users/groups/password/ssh-key/sshd-hardening
   are injected at VM creation as a `#cloud-config` object (`yamlencode`) in
-  `terraform/modules/node`; top-level `admin_user` / `admin_pass` / `root_pass`
+  `terraform/modules/node`; top-level `admin_user` / `admin_password` / `root_password`
   shared defaults + the `vm_defaults` object + per-VM overrides in the
   `vms` map (root is key-only; the root key defaults to the admin key).
 - **VM base images (Terraform image import)**: Terraform downloads the official
@@ -100,7 +100,7 @@ make agent-setup     # ssh-agent = Keychain 3 (auto-installed); wire it into ~/.
 
 # 4) PVE day-0 (auto-connects as root on a fresh host, 'ansible' otherwise):
 #    fill root credentials ONCE:
-make ans-vault-edit                  # add vault_host_root_pass to group_vars/pve/vault.yml
+make ans-vault-edit                  # add vault_host_root_password to group_vars/pve/vault.yml
 #    Keychain provides the ssh-agent; load the PVE keys into it:
 make ssh-agent-load
 make host-bootstrap
@@ -114,7 +114,7 @@ make vm-fleet
 > A localhost probe picks the connection user **per host**, trying `root` first
 > (password, then the root key via the Keychain ssh-agent) and then the `ansible`
 > automation user (password then agent key); a host with no working credential
-> fails loudly. `vault_host_root_pass` lives in `group_vars/pve/vault.yml`; KEY
+> fails loudly. `vault_host_root_password` lives in `group_vars/pve/vault.yml`; KEY
 > auth (root and ansible) uses the Keychain ssh-agent. It
 > creates the standard users — `ansible` (key-only, NOPASSWD sudo), `terraform`
 > (key-only, NOPASSWD sudo, for the provider), and an optional `admin` user

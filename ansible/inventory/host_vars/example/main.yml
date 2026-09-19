@@ -8,7 +8,7 @@
 # edit/encrypt with:
 #   make ans-vault-edit FILE=ansible/inventory/host_vars/<host>/vault.yml
 # (vault.yml is gitignored; only the *.example templates are committed.)
-# host_admin_pass / host_ansible_pass are auto-generated there by the role.
+# host_admin_password / host_ansible_password are auto-generated there by the role.
 # Non-sensitive settings stay inline below.
 
 # --- Standard users ----------------------------------------------------------
@@ -28,7 +28,7 @@ host_terraform_uid: 1002
 # the vault:
 #   vault_host_root_ssh_pubkey_file      = root key (key-only root) [REQUIRED]
 #   vault_host_admin_ssh_pubkey_file     = your key (admin user)    [REQUIRED if host_admin_user is set]
-#   vault_host_ansible_ssh_pubkey_file   = automation key           [REQUIRED]
+#   vault_host_ansible_ssh_pubkey_file   = automation key           [REQUIRED while sshd hardening is on]
 #   vault_host_terraform_ssh_pubkey_file = provider key (terraform) [OPTIONAL]
 host_admin_ssh_pubkey_file: "{{ vault_host_admin_ssh_pubkey_file }}"
 host_root_ssh_pubkey_file: "{{ vault_host_root_ssh_pubkey_file | default('') }}"

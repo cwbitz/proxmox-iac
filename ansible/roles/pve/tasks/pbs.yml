@@ -163,13 +163,13 @@
   when: pbs_configured
   become: true
   block:
-    - name: Ensure vault_pbs_backup_pass exists in the project vault
+    - name: Ensure vault_pbs_backup_password exists in the project vault
       ansible.builtin.include_tasks: ensure_secrets.yml
       vars:
         ensure_secrets_component: pbs
         ensure_secrets_vault_file: "{{ group_vault_file }}"
         ensure_secrets_list:
-          - { var: vault_pbs_backup_pass, type: hex, length: 24 }
+          - { var: vault_pbs_backup_password, type: hex, length: 24 }
 
     - name: Assert ZFS datastore prerequisites
       when: pbs_datastore_fs == 'zfs'
@@ -238,7 +238,7 @@
     - name: Create the dedicated PBS backup user
       ansible.builtin.command: >-
         proxmox-backup-manager user create {{ pbs_user }}
-        --password {{ vault_pbs_backup_pass }}
+        --password {{ vault_pbs_backup_password }}
       no_log: true
       changed_when: true
       when: >-
@@ -295,7 +295,7 @@
     --server {{ item.server }}
     --datastore {{ item.datastore }}
     --username {{ pbs_user }}
-    --password {{ vault_pbs_backup_pass }}
+    --password {{ vault_pbs_backup_password }}
     --fingerprint {{ item.fingerprint }}
     --content backup
   no_log: true

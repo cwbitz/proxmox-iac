@@ -15,13 +15,16 @@
 #     Suggested minimums below are from the 2026-09 smoke test.
 #   * node_name MUST be a key of the pve-role-generated `nodes` map.
 #   * omit ip_cidr + gateway for DHCP; set both for a static address.
-#   * passwords (admin_pass / root_pass) are hashed by Terraform; the snippet
+#   * passwords (admin_password / root_password) are hashed by Terraform; the snippet
 #     stores only the SHA-512 crypt hash.
 #   * `packages` overrides the per-OS-family default bootstrap package list.
 #     The family default is the 8 base tools (wget/curl/sudo/vim/htop/rsync/
 #     qemu-guest-agent/ca-certificates) PLUS a container engine: `docker.io`
 #     (Debian/Ubuntu/Kali), `docker` (SUSE/Arch/FreeBSD), or `podman-docker`
 #     (RHEL family). Examples below list it explicitly for copy-paste clarity.
+#   * `user_data_extra` adds a per-INSTANCE cloud-init document (cloud-init
+#     families only), merged with the base via a MIME multipart — e.g. a
+#     passed-through GPU's guest driver. See terraform.tfvars.example.
 #   * hardware knobs default to: machine_type="q35", cpu_type="host",
 #     bios="seabios", nic_model="virtio", scsihw="virtio-scsi-pci",
 #     disk_discard=true, disk_iothread=false, disk_ssd=false. Override per OS
@@ -35,8 +38,8 @@
 # ntp_servers        = []               # e.g. ["ntp.aliyun.com"]
 # vm_mirror_root     = "https://mirrors.tuna.tsinghua.edu.cn"  # apt/pacman only
 # admin_user = "admin"                  # sensitive; empty => no admin user
-# admin_pass = "CHANGE_ME_STRONG_PASSWORD"
-# root_pass  = "CHANGE_ME_STRONG_PASSWORD"
+# admin_password = "CHANGE_ME_STRONG_PASSWORD"
+# root_password  = "CHANGE_ME_STRONG_PASSWORD"
 # vm_defaults = {
 #   admin_groups           = ["sudo"]   # omit => per-OS family default
 #   shell                  = "/bin/bash" # omit => per-OS family default

@@ -42,8 +42,8 @@ vm_mirror_root = "https://mirrors.tuna.tsinghua.edu.cn"  # [OPTIONAL] apt/pacman
 # cloud-init snippet (which stores only the hash); the plaintext stays in this
 # gitignored file and in the state.
 admin_user = "admin"                       # [OPTIONAL] empty => no admin user
-admin_pass = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] empty => no admin password
-root_pass  = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] in-VM root password (console/sudo); empty => none
+admin_password = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] empty => no admin password
+root_password  = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] in-VM root password (console/sudo); empty => none
 
 # Fleet-wide defaults merged into each VM when the per-VM field is unset.
 vm_defaults = {
@@ -76,10 +76,11 @@ vm_defaults = {
 # must be a key of the generated `nodes` map. `image` is REQUIRED (a key of the
 # `vm_images` catalog in images.tf). Disk storage resolution:
 #   vms.<name>.disk_storage_id  >  nodes.<node_name>.storage_id  (both empty = error)
-# Per-VM overrides (OPTIONAL): admin_user / admin_pass / admin_groups / shell /
+# Per-VM overrides (OPTIONAL): admin_user / admin_password / admin_groups / shell /
 # admin_ssh_pubkey_file / root_ssh_pubkey_file / sshd_hardening_enabled / dns /
 # machine_type / cpu_type / bios / tpm / secure_boot / nic_model / scsihw /
-# disk_discard / disk_iothread / disk_ssd / hostpci / disk_storage_id / packages.
+# disk_discard / disk_iothread / disk_ssd / hostpci / disk_storage_id / packages /
+# user_data_extra.
 # Per-VM backup (OPTIONAL): backup = { storage, schedule?, keep_*, mode, compress }
 # (storage is a PVE storage id such as "pbs-local" — distinct from the PBS
 # datastore). Alternatively set `backup_enabled = true` to use vm_backup_defaults.
@@ -122,6 +123,26 @@ vms = {
     # hostpci = [
     #   { device = "hostpci0", mapping = "gpu", pcie = true },
     # ]
+    # Per-INSTANCE extra cloud-init document (cloud-init families only). Merged
+    # with the base user-data via a MIME multipart (cloud-init's native merge),
+    # so `runcmd` / `write_files` / `packages` are CONCATENATED after the base.
+    # Use it for one-offs such as installing the guest driver for a passed-through
+    # GPU (kept OUT of the shared per-OS family template). A reboot may be
+    # required before the driver is active; container-runtime wiring
+    # (`nvidia-ctk runtime configure`) belongs to the docker-stack deployer.
+    # user_data_extra = <<-EOF
+    #   #cloud-config
+    #   runcmd:
+    #     - |
+    #       set -e
+    #       for f in /etc/apt/sources.list.d/*.sources; do
+    #         [ -e "$f" ] || continue
+    #         sed -i -E 's/^Components:.*/Components: main contrib non-free non-free-firmware/' "$f"
+    #       done
+    #       apt-get update
+    #       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    #         linux-headers-amd64 nvidia-driver
+    # EOF
   }
 
   # Compressed/archive images are prepared on the PVE host and imported via
