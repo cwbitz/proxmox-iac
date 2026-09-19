@@ -202,10 +202,13 @@ pbs_services:
   - proxmox-backup-proxy
   - proxmox-backup-daily-update.timer
 
-# Internal: least-privilege PBS user for storage registration
-# (DatastoreBackup = backup/restore only).
+# Internal: least-privilege PBS user for storage registration. The role MUST
+# include Datastore.Prune/Datastore.Modify, otherwise the PVE backup job's
+# `prune-backups` step fails the whole job (the backup itself succeeds).
+# DatastorePowerUser = backup/restore/prune of OWNED backups (DatastoreBackup
+# lacks prune).
 pbs_user: backup@pbs
-pbs_role: DatastoreBackup
+pbs_role: DatastorePowerUser
 
 # --- Prebuilt VM images (NixOS) -----------------------------------------------
 # Internal: iso-content directory on the PVE host where `make ans-nixos-templates`
