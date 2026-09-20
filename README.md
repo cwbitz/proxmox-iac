@@ -66,7 +66,7 @@ proxmox-iac/
 │   ├── requirements.yml       # collections
 │   └── ansible.cfg
 ├── docs/                      # runbooks / design docs
-├── mise.toml                  # pinned control-node toolchain (mise)
+├── .tool-versions              # pinned control-node toolchain (asdf/mise)
 ├── Makefile                   # unified orchestration
 ├── README.md / README-zh.md
 ```
@@ -74,9 +74,9 @@ proxmox-iac/
 ## Quick Start
 
 ```bash
-# 0) Control-node toolchain: mise (https://mise.jdx.dev) pins python +
-#    ansible-core + terraform/opentofu in mise.toml. Install them once:
-mise install
+# 0) Control-node toolchain: asdf/mise pin python + ansible-core +
+#    terraform/opentofu in .tool-versions. Install them once:
+mise install           # or: asdf install
 
 # 1) Inventory: create the local hosts.yml from the example and set your
 #    PVE host name + IP (a matching host_vars/<host>/ dir is required too).
@@ -123,8 +123,9 @@ make vm-fleet
 > default). Per-host user values are set in
 > `ansible/inventory/host_vars/<host>/main.yml`. `-e ansible_user=root
 > -e ansible_password=...` remains a supported alternative. The control-node
-> toolchain (`python` + `ansible-core`) is pinned in `mise.toml` (`mise install`);
-> `sshpass` + `passlib` are installed by `make ans-deps`.
+> toolchain (`python` + `ansible-core`) is pinned in `.tool-versions`
+> (`mise install` or `asdf install`); `sshpass` + `passlib` are installed by
+> `make ans-deps`.
 
 ## Makefile Targets
 

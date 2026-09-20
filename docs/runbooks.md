@@ -3,9 +3,9 @@
 ## 0. First-Time Bootstrap (Day 0)
 
 ```bash
-# 0) Control-node toolchain (mise, pinned in mise.toml): python + ansible-core
-#    + terraform/opentofu
-mise install           # then `mise current` in the repo shows the active tools
+# 0) Control-node toolchain (asdf/mise, pinned in .tool-versions):
+#    python + ansible-core + terraform/opentofu
+mise install           # or: asdf install; `mise current` shows the active tools
 
 # 1) Prepare keys and credentials on the control node
 #    - ~/.ssh/id_ed25519_ci.pub  (ansible automation user)
@@ -113,6 +113,93 @@ make ans-pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # applies the host tz
 # group override: group_vars/pve/vars.yml    -> timezone: UTC
 # per-host override: host_vars/<host>/main.yml -> timezone: Europe/Berlin
 ```
+
+## Mirrors (global, all VM guests)
+
+Global Terraform variables in `terraform.tfvars` exposed to every VM's first-boot
+cloud-init (per-OS family; empty => official sources):
+
+- **`vm_mirror_root`** — OS distro package mirror ROOT (apt/pacman/suse), e.g.
+  `https://mirrors.tuna.tsinghua.edu.cn` (TUNA; reachable and stable **from the
+  guests** in this environment). Debian 13+ is handled robustly: the host-swap
+  rewrites the deb822 sources **and** the Debian template explicitly writes
+  `/etc/apt/mirrors/{debian,debian-security}.list` (the `mirror+file://`
+  indirection files can be (re)created by the image after other cloud-init
+  stages, which is why a bare `sed` is not enough).
+- **`vm_image_mirror_root`** — base-image download mirror ROOT. **Leave empty**
+  (default): public mirrors host **package repos, not cloud images** (USTC
+  returns `200` with 0 bytes for image paths), so every `vm_images` entry carries
+  an explicit `url`. The `mirror_path` mechanism exists for a mirror that really
+  hosts images.
+- **`vm_rhel_mirror_root`** — RHEL-family mirror ROOT (Rocky / Fedora /
+  CentOS Stream); empty => falls back to `vm_mirror_root`. Per distro the guest
+  script comments `mirrorlist=`/`metalink=`, uncomments the upstream `#baseurl=`,
+  swaps its host and fixes the path prefixes (Fedora `/pub/fedora/linux`/`download.example`,
+  CentOS Stream `/$contentdir`). Coverage in this environment: **TUNA has fedora
+  ✅ but not rocky ❌**; CentOS Stream uses `metalink=` (no baseurl) and is left
+  on its official CDN.
+- **`vm_rhel_mirror_roots`** — per-distro overrides (keys:
+  `rocky`/`fedora`/`centos`; `""` keeps that distro official). Plan A sets
+  `{ rocky = "https://mirrors.ustc.edu.cn" }` because TUNA lacks rocky.
+- **`vm_freebsd_pkg_mirror`** — FreeBSD `pkg(8)` reflector ROOT (without the
+  `<ABI>/<branch>` suffix), e.g. `https://mirrors.ustc.edu.cn/freebsd-pkg`
+  (TUNA lacks it); empty => `pkg.FreeBSD.org`. Written to
+  `/usr/local/etc/pkg/repos/FreeBSD.conf`.
+- **`vm_docker_registry_mirrors`** — Docker Hub registry mirrors for every VM
+  that runs a container engine. Docker families get
+  `/etc/docker/daemon.json` (`registry-mirrors`); the **RHEL family** runs
+  **podman** (`podman-docker`, no Docker Engine), so it gets a podman drop-in
+  `/etc/containers/registries.conf.d/99-mirror.conf`
+  (`[[registry]] location="docker.io"` + one `[[registry.mirror]]` per entry).
+  Tested from a China-based guest (RTX host, Debian 13):
+
+  | mirror | result |
+  |---|---|
+  | `https://docker.1ms.run` | ~6–7 MB/s, stable (chosen) |
+  | `https://hub.rat.dev` | 302 → `docker.1ms.run` (same backend) |
+  | `https://docker.1panel.live` | works but slow; intermittent TLS timeout |
+  | `https://dockerproxy.net` | works but slow |
+  | `https://docker.sparkcr.cn` | 524 origin timeout (unusable here) |
+
+  `nvidia-ctk runtime configure` merges the NVIDIA runtime into the same
+  `daemon.json`, preserving these mirrors.
+- **`vm_github_mirror`** — optional GitHub proxy ROOT (e.g. `https://ghproxy.net`).
+  When set, all VMs get `/etc/gitconfig` with
+  `[url "<root>/https://github.com/"] insteadOf = https://github.com/`.
+
+## GPU passthrough guest driver setup (USER-MAINTAINED)
+
+This project does **NOT** install or initialize GPU drivers in guests. NVIDIA /
+AMD / Intel driver install and init differ too much across OSes and hardware
+models, so that is delegated to the operator: pass the device through with
+`vms.<name>.passthrough = [{ name = "gpu" }, ...]` and add your own commands to
+`vms.<name>.extra_runcmd` (appended to the base template's `runcmd` inside the
+same cloud-config document).
+
+### Verified on real hardware
+**NVIDIA RTX 3050 [10de:2582] on Debian 13** — the recipe in
+`terraform/terraform.tfvars` (`docker-1.extra_runcmd`) was real-machine
+tested: enable non-free, install the driver (auto-selected via `nvidia-detect`)
++ `nvidia-smi` + `nvidia-container-toolkit`, then
+`nvidia-ctk runtime configure --runtime=docker`. A **reboot is required** before
+the driver is active. Containers then use:
+
+```bash
+docker run --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
+```
+
+The `--gpus all` shorthand FAILS on this host with
+`nvidia-container-cli: initialization error: driver rpc error` (a toolkit +
+cgroup-v2 quirk of Debian's Docker 26.1.5; `no-cgroups = true` and CDI did not
+help).
+
+### Illustrative only
+AMD (in-tree `amdgpu` + firmware/(optional) ROCm; containers use
+`--device=/dev/kfd --device=/dev/dri`) and Intel (in-tree `i915`/`xe` +
+media/OpenCL; containers use `--device=/dev/dri`) examples elsewhere in the repo
+are **for demonstration only**; other OS/vendor/model combinations must be
+configured and debugged by the operator. The container stack itself is deployed
+by the external `ansible-docker-stack-deployer`.
 
 ## Add a New VM
 
@@ -369,7 +456,6 @@ Notes:
 | `debian-13-generic` | debian | import | yes |
 | `ubuntu-26.04-genericcloud` | debian | import | yes |
 | `rocky-10-genericcloud` | rhel | import | yes |
-| `almalinux-10-genericcloud` | rhel | import | yes |
 | `fedora-44-generic` | rhel | import | yes |
 | `centos-10-genericcloud` | rhel | import | yes |
 | `opensuse-16.0` | suse | import | yes |
@@ -385,7 +471,7 @@ Notes:
 
 - **CentOS**: the catalog uses **CentOS Stream 10** (the actively maintained
   upstream of RHEL). Classic CentOS Linux (the RHEL rebuild) is EOL and is NOT
-  supported. CentOS Stream uses the `rhel` family like Rocky/Alma/Fedora.
+  supported. CentOS Stream uses the `rhel` family like Rocky/Fedora.
 - **FreeBSD** uses `nuageinit` (not cloud-init): the node module supplies a v2
   network-config, writes the sshd hardening from `runcmd`, installs the base
   packages with `pkg` and enables `qemu-guest-agent`, so it behaves like the
@@ -1306,7 +1392,7 @@ they are configured by the `pve` role.
 
 ## Vault (ansible-vault)
 
-- Vault password: `~/.config/projects/proxmox-iac/vault_password` (**outside the
+- Vault password: `~/.config/projects/proxmox-iac/ansible_vault_password` (**outside the
   repo**, chmod 600); decryption is automatic via
   `ANSIBLE_VAULT_PASSWORD_FILE` (exported by the Makefile).
 - Vault files are **gitignored (NOT committed)** — secrets stay local-only:
@@ -1316,7 +1402,7 @@ they are configured by the `pve` role.
 
 ```bash
 make ans-vault-init   # generate the 256-bit vault password (once)
-# BACK UP the password: cat ~/.config/projects/proxmox-iac/vault_password
+# BACK UP the password: cat ~/.config/projects/proxmox-iac/ansible_vault_password
 make ans-vault-view FILE=ansible/inventory/group_vars/pve/vault.yml
 ```
 

@@ -27,12 +27,40 @@ users:
 
 runcmd:
   - cp /usr/share/zoneinfo/${timezone} /etc/localtime
+%{ if freebsd_pkg_mirror != "" }
+  # Point pkg(8) at the mirror reflector (a /usr/local/etc override wins over
+  # the built-in /etc/pkg/FreeBSD.conf). $${ABI} stays literal for pkg.
+  - |
+    mkdir -p /usr/local/etc/pkg/repos
+    printf '%s\n' \
+      'FreeBSD: {' \
+      '  url: "pkg+${freebsd_pkg_mirror}/$${ABI}/quarterly",' \
+      '  mirror_type: "srv",' \
+      '  signature_type: "fingerprints",' \
+      '  fingerprints: "/usr/share/keys/pkg",' \
+      '  enabled: yes' \
+      '}' > /usr/local/etc/pkg/repos/FreeBSD.conf
+%{ endif }
 %{ if length(packages) > 0 }
   # FreeBSD has no systemd/cloud-init package module here; install explicitly.
+  # Fetch the repo metadata first (the pkg-mirror override may need an explicit
+  # update before the index is usable).
+  - env ASSUME_ALWAYS_YES=yes pkg update -f
   - env ASSUME_ALWAYS_YES=yes pkg install -y ${join(" ", packages)}
   - sysrc qemu_guest_agent_enable="YES"
   - service qemu-guest-agent start
   - sh -c 'mkdir -p /usr/local/etc/sudoers.d; printf "%%wheel ALL=(ALL) ALL\n" > /usr/local/etc/sudoers.d/00-wheel; chmod 440 /usr/local/etc/sudoers.d/00-wheel'
+%{ endif }
+%{ if length(docker_registry_mirrors) > 0 }
+  # Docker Hub registry mirrors (nuageinit has no write_files-with-parents).
+  - |
+    mkdir -p /etc/docker
+    printf '%s\n' '{"registry-mirrors": ${jsonencode(docker_registry_mirrors)}}' > /etc/docker/daemon.json
+%{ endif }
+%{ if github_mirror != "" }
+  # GitHub proxy for git clones/fetches (global vm_github_mirror).
+  - |
+    printf '%s\n' '[url "${github_mirror}/https://github.com/"]' '  insteadOf = https://github.com/' > /etc/gitconfig
 %{ endif }
 %{ if hardening }
   - sh -c 'mkdir -p /etc/ssh/sshd_config.d; printf "PasswordAuthentication no\nPermitRootLogin ${permit_root_login}\n" > /etc/ssh/sshd_config.d/99-security-hardening.conf; grep -q "sshd_config.d" /etc/ssh/sshd_config || echo "Include /etc/ssh/sshd_config.d/*.conf" >> /etc/ssh/sshd_config'

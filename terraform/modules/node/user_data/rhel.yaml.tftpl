@@ -1,5 +1,5 @@
 #cloud-config
-# RHEL family first-boot bootstrap (dnf + systemd): Rocky / AlmaLinux / Fedora /
+# RHEL family first-boot bootstrap (dnf + systemd): Rocky / Fedora /
 # CentOS Stream. EPEL provides tools absent from the base repos (e.g. htop);
 # vim is vim-enhanced. CentOS Stream may lack sudo -> install in bootcmd.
 hostname: ${hostname}
@@ -25,12 +25,35 @@ users:
       - ${root_ssh_key}
 %{ endif }
 
-%{ if hardening }
+%{ if hardening || length(docker_registry_mirrors) > 0 || github_mirror != "" }
 write_files:
+%{ if hardening }
   - path: /etc/ssh/sshd_config.d/99-security-hardening.conf
     content: |
       PasswordAuthentication no
       PermitRootLogin ${permit_root_login}
+%{ endif }
+%{ if length(docker_registry_mirrors) > 0 }
+  # RHEL family runs the container engine via podman (the family installs
+  # `podman-docker`, NOT Docker Engine), so registry mirrors go to podman's
+  # registries.conf drop-in — a Docker daemon.json would be inert here.
+  - path: /etc/containers/registries.conf.d/99-mirror.conf
+    content: |
+      # Managed by proxmox-iac (global vm_docker_registry_mirrors).
+      [[registry]]
+      location = "docker.io"
+%{ for m in docker_registry_mirrors }
+      [[registry.mirror]]
+      location = "${trimsuffix(replace(replace(m, "https://", ""), "http://", ""), "/")}"
+%{ endfor }
+%{ endif }
+%{ if github_mirror != "" }
+  # GitHub proxy for git clones/fetches (global vm_github_mirror).
+  - path: /etc/gitconfig
+    content: |
+      [url "${github_mirror}/https://github.com/"]
+        insteadOf = https://github.com/
+%{ endif }
 %{ endif }
 
 bootcmd:
@@ -39,6 +62,47 @@ bootcmd:
   - [cloud-init-per, once, ensure-growpart, sh, -c, 'command -v growpart >/dev/null 2>&1 || dnf -y install cloud-utils-growpart || true']
 
 runcmd:
+%{ if rhel_mirror_root != "" || length(rhel_mirror_roots) > 0 }
+  - |
+    # Point dnf at the RHEL-family mirror (Rocky / Fedora / CentOS Stream).
+    # Per distro: comment mirrorlist/metalink, uncomment the upstream #baseurl
+    # and swap its host to the mirror root, fixing the distro-specific prefixes
+    # (Fedora /pub/fedora/linux, CentOS Stream /$contentdir). Unknown distros are
+    # left untouched; if the chosen mirror does not carry the project, keep the
+    # official repos instead.
+    set -e
+    [ -f /etc/os-release ] && . /etc/os-release || true
+    case "$${ID:-}" in
+      rocky|fedora|centos) : ;;
+      *) exit 0 ;;
+    esac
+    root='${rhel_mirror_root}'
+    case "$${ID:-}" in
+%{ for d, r in rhel_mirror_roots }
+      ${d}) root='${r}' ;;
+%{ endfor }
+    esac
+    [ -n "$${root}" ] || exit 0
+    for f in /etc/yum.repos.d/*.repo; do
+      [ -e "$f" ] || continue
+      sed -i -E \
+        -e "s#https?://(dl\.rockylinux\.org|mirrors\.rockylinux\.org)#$${root}#g" \
+        -e "s#https?://(download|mirrors|dl)\.fedoraproject\.org/pub/fedora/linux#$${root}/fedora#g" \
+        -e "s#https?://(download|mirrors|dl)\.fedoraproject\.org/pub/fedora#$${root}/fedora#g" \
+        -e "s#https?://download\.example/pub/fedora/linux#$${root}/fedora#g" \
+        -e "s#https?://download\.example/pub/fedora#$${root}/fedora#g" \
+        -e "s#https?://mirror\.stream\.centos\.org/[^/]+/#$${root}/centos-stream/#g" \
+        -e "s#https?://mirror\.stream\.centos\.org#$${root}/centos-stream#g" \
+        "$f"
+      if grep -qE '^#?baseurl=' "$f"; then
+        sed -i -E -e 's/^mirrorlist=/#mirrorlist=/' -e 's/^metalink=/#metalink=/' -e 's/^#baseurl=/baseurl=/' "$f"
+      fi
+    done
+    # Rocky: upstream `$contentdir` is "pub/rocky" (for dl.rockylinux.org), but
+    # mirrors (USTC) serve Rocky under /rocky — point the dnf var at the layout.
+    [ "$${ID:-}" = rocky ] && echo rocky > /etc/dnf/vars/contentdir 2>/dev/null || true
+    dnf -y clean all || true
+%{ endif }
   - dnf -y install epel-release || true
   - dnf -y install ${join(" ", packages)}
   - systemctl enable --now qemu-guest-agent
@@ -52,3 +116,5 @@ runcmd:
   - systemctl restart sshd
 %{ endif }
   - rm -f /var/log/*.log
+
+${extra_runcmd_yaml}

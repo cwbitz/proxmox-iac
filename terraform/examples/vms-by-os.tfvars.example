@@ -158,21 +158,6 @@ vms = {
   }
 
   # ==========================================================================
-  # AlmaLinux 10 (family: rhel | method: import | min disk 10 GB)
-  # ==========================================================================
-  almalinux-01 = {
-    vm_id        = 1004
-    node_name    = "pve-node-1"
-    image        = "almalinux-10-genericcloud"
-    cores        = 2
-    memory_mb    = 2048
-    disk_size_gb = 12
-    tags         = ["almalinux"]
-    on_boot      = false
-    packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
-  }
-
-  # ==========================================================================
   # Fedora 44 (family: rhel | method: import | min disk 6 GB)
   # ==========================================================================
   fedora-01 = {

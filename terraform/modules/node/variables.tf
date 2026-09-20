@@ -57,19 +57,29 @@ variable "usb_mappings" {
 variable "images" {
   description = "The VM image catalog (root `vm_images`)."
   type = map(object({
-    os           = string
-    method       = string
-    prepare      = optional(string, "none")
-    url          = optional(string)
-    file_name    = string
-    archive_name = optional(string)
-    ostype       = optional(string, "l26")
+    os      = string
+    method  = string
+    prepare = optional(string, "none")
+    url     = optional(string)
+    # Path under `vm_image_mirror_root` used when `url` is not set.
+    mirror_path        = optional(string)
+    file_name          = string
+    archive_name       = optional(string)
+    ostype             = optional(string, "l26")
+    checksum           = optional(string)
+    checksum_algorithm = optional(string, "sha256")
   }))
 }
 
 variable "image_storage_id" {
   description = "PVE storage for cached downloads and preprocessed/prebuilt disks (Import + Iso content)."
   type        = string
+}
+
+variable "vm_image_mirror_root" {
+  description = "Base-image download mirror ROOT; catalog entries use `<root><mirror_path>` unless they set an explicit `url`. Empty => entries must set `url`."
+  type        = string
+  default     = ""
 }
 
 variable "vms" {
@@ -92,8 +102,10 @@ variable "vms" {
     nic_model       = optional(string, "virtio")
     tags            = optional(list(string), [])
     on_boot         = optional(bool, false)
-    startup_order   = optional(number, 0)
-    agent_enabled   = optional(bool, true)
+    # Reconcile the VM power state on apply (false keeps it stopped).
+    started       = optional(bool, true)
+    startup_order = optional(number, 0)
+    agent_enabled = optional(bool, true)
     console = optional(object({
       xtermjs = optional(bool)
       spice   = optional(bool)
@@ -127,11 +139,9 @@ variable "vms" {
     })), [])
     image    = string
     packages = optional(list(string))
-    # Optional extra cloud-init document for THIS VM only (per-instance, NOT the
-    # shared family template). Merged with the base user-data via a MIME
-    # multipart (cloud-init's native merge) — use it for one-offs such as a
-    # passed-through GPU's guest driver. Only cloud-init families support it.
-    user_data_extra        = optional(string)
+    # Extra first-boot commands appended to the base runcmd (single document).
+    # GPU driver setup is user-maintained (add your own commands here).
+    extra_runcmd           = optional(list(string), [])
     admin_user             = optional(string)
     admin_password         = optional(string)
     admin_groups           = optional(list(string))
@@ -159,10 +169,10 @@ variable "vms" {
   validation {
     condition = alltrue([
       for name, vm in var.vms :
-      vm.user_data_extra == null || trimspace(vm.user_data_extra) == "" ||
+      length(vm.extra_runcmd) == 0 ||
       contains(["debian", "rhel", "suse", "arch", "kali", "nixos"], var.images[vm.image].os)
     ])
-    error_message = "vms.<name>.user_data_extra is only supported for cloud-init OS families (debian/rhel/suse/arch/kali/nixos); it cannot be used with `none` (no cloud-init), `freebsd` (nuageinit) or `windows` (cloudbase-init)."
+    error_message = "vms.<name>.extra_runcmd is only supported for cloud-init OS families (debian/rhel/suse/arch/kali/nixos); it cannot be used with `none`, `freebsd` (nuageinit) or `windows` (cloudbase-init)."
   }
 }
 
@@ -204,8 +214,38 @@ variable "ntp_servers" {
 }
 
 variable "vm_mirror_root" {
-  description = "Package mirror ROOT for apt/pacman guests. Empty => official repositories."
+  description = "Package mirror ROOT for apt/pacman/suse guests. Empty => official repositories."
   type        = string
+}
+
+variable "vm_docker_registry_mirrors" {
+  description = "Docker Hub registry mirrors for the guest /etc/docker/daemon.json. Empty => Docker Hub directly."
+  type        = list(string)
+  default     = []
+}
+
+variable "vm_github_mirror" {
+  description = "GitHub proxy ROOT for git url.insteadOf in /etc/gitconfig. Empty => none."
+  type        = string
+  default     = ""
+}
+
+variable "vm_rhel_mirror_root" {
+  description = "RHEL-family mirror ROOT (Rocky/Fedora/CentOS Stream). Empty => falls back to vm_mirror_root."
+  type        = string
+  default     = ""
+}
+
+variable "vm_rhel_mirror_roots" {
+  description = "Per-distro RHEL-family mirror ROOT overrides (rocky/fedora/centos). \"\" keeps that distro official."
+  type        = map(string)
+  default     = {}
+}
+
+variable "vm_freebsd_pkg_mirror" {
+  description = "FreeBSD pkg repository reflector ROOT (without <ABI>/<branch>). Empty => pkg.FreeBSD.org."
+  type        = string
+  default     = ""
 }
 
 # --- Shared VM admin identity (per-VM overrides live in `vms`) ----------------

@@ -59,7 +59,7 @@ proxmox-iac/
 │   ├── requirements.yml       # collections
 │   └── ansible.cfg
 ├── docs/                      # runbooks / 设计文档
-├── mise.toml                  # 固定的控制机工具链（mise）
+├── .tool-versions              # 固定的控制机工具链（asdf/mise）
 ├── Makefile                   # 统一调度
 ├── README.md / README-zh.md
 ```
@@ -67,9 +67,9 @@ proxmox-iac/
 ## 快速开始
 
 ```bash
-# 0) 控制机工具链：mise（https://mise.jdx.dev）在 mise.toml 中固定
+# 0) 控制机工具链：asdf/mise 在 .tool-versions 中固定
 #    python + ansible-core + terraform/opentofu。一次性安装：
-mise install
+mise install           # 或：asdf install
 
 # 1) 清单：从示例创建本地 hosts.yml，填入你的 PVE 主机名与 IP
 cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
@@ -113,7 +113,8 @@ make vm-fleet
 > 每台主机用户配置写在 `ansible/inventory/host_vars/<host>/main.yml`
 > （见 `example/` 模板）。`-e ansible_user=root -e ansible_password=...`
 > 仍是支持的备选方式。控制机工具链（`python` + `ansible-core`）固定在
-> `mise.toml`（`mise install`）；`sshpass` + `passlib` 由 `make ans-deps` 安装。
+> `.tool-versions`（`mise install` 或 `asdf install`）；`sshpass` + `passlib`
+> 由 `make ans-deps` 安装。
 
 ## Makefile 目标
 

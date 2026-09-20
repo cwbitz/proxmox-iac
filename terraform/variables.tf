@@ -42,7 +42,43 @@ variable "ntp_servers" {
 }
 
 variable "vm_mirror_root" {
-  description = "[OPTIONAL] Package mirror ROOT for apt/pacman-based guests (e.g. https://mirrors.tuna.tsinghua.edu.cn). Empty => keep the official repositories. RHEL/SUSE/FreeBSD keep their official repos (mirror paths are not reliably mapped)."
+  description = "[OPTIONAL] Package mirror ROOT for apt/pacman/suse guests (e.g. https://mirrors.ustc.edu.cn). Empty => keep the official repositories. RHEL/FreeBSD keep their official repos (their mirror paths are not reliably mapped from a single root)."
+  type        = string
+  default     = ""
+}
+
+variable "vm_image_mirror_root" {
+  description = "[OPTIONAL] Base-image download mirror ROOT. Each `vm_images` entry is fetched from `<root><mirror_path>` unless it sets its own `url`. Empty (default) => each entry must provide its own `url`. Most public mirrors host package repos, NOT cloud images, so entries generally carry explicit urls."
+  type        = string
+  default     = ""
+}
+
+variable "vm_docker_registry_mirrors" {
+  description = "[OPTIONAL] Docker Hub registry mirrors written to the guest's /etc/docker/daemon.json (registry-mirrors), for every VM that runs Docker. Empty => pull from Docker Hub directly. Example: [\"https://docker.1ms.run\"]."
+  type        = list(string)
+  default     = []
+}
+
+variable "vm_github_mirror" {
+  description = "[OPTIONAL] GitHub proxy ROOT (e.g. https://ghproxy.net). When set, guests get /etc/gitconfig [url \"<root>/https://github.com/\"] insteadOf https://github.com/, so git clones/fetches go through the proxy. Empty => no rewrite."
+  type        = string
+  default     = ""
+}
+
+variable "vm_rhel_mirror_root" {
+  description = "[OPTIONAL] RHEL-family package mirror ROOT (Rocky / Fedora / CentOS Stream), e.g. https://mirrors.ustc.edu.cn. Empty => falls back to vm_mirror_root. The guest script uncomments each repo's upstream baseurl, swaps its host to this root and fixes distro-specific path prefixes (Fedora /pub/fedora/linux, CentOS Stream /$contentdir)."
+  type        = string
+  default     = ""
+}
+
+variable "vm_rhel_mirror_roots" {
+  description = "[OPTIONAL] Per-distro overrides for the RHEL-family mirror ROOT (keys: rocky, fedora, centos). Takes precedence over vm_rhel_mirror_root for that distro; a \"\" value keeps that distro on its official repos."
+  type        = map(string)
+  default     = {}
+}
+
+variable "vm_freebsd_pkg_mirror" {
+  description = "[OPTIONAL] FreeBSD pkg(8) repository REFLECTOR ROOT without the '<ABI>/<branch>' suffix, e.g. https://mirrors.ustc.edu.cn/freebsd-pkg. Empty => keep pkg.FreeBSD.org. The guest writes a /usr/local/etc/pkg/repos/FreeBSD.conf override."
   type        = string
   default     = ""
 }
@@ -174,9 +210,12 @@ variable "vms" {
     vlan_id       = optional(number)
     # NIC model: virtio (best, needs guest drivers) | e1000e | e1000 | rtl8139 |
     # vmxnet3. Use e1000e for guests whose image lacks virtio-net drivers.
-    nic_model     = optional(string, "virtio")
-    tags          = optional(list(string), [])
-    on_boot       = optional(bool, false)
+    nic_model = optional(string, "virtio")
+    tags      = optional(list(string), [])
+    on_boot   = optional(bool, false)
+    # Whether the VM is powered on after apply (and reconciled by the provider).
+    # Set false to keep a defined-but-stopped VM (e.g. a spare / maintenance).
+    started       = optional(bool, true)
     startup_order = optional(number, 0)
     # Whether the VM runs the QEMU guest agent. true => the provider waits for
     # the agent (IP reporting / graceful shutdown). Set false only for guests
@@ -238,12 +277,16 @@ variable "vms" {
     # Optional package list override for the first-boot bootstrap (a per-family
     # default is used otherwise). Ignored by the freebsd/nixos families.
     packages = optional(list(string))
-    # Optional extra cloud-init document for THIS VM only (per-instance, NOT the
-    # shared family template). Merged with the base user-data via a MIME
-    # multipart (cloud-init native merge) — use it for one-offs such as a
-    # passed-through GPU's guest driver. Only cloud-init families support it
-    # (debian/rhel/suse/arch/kali/nixos); validated by the node module.
-    user_data_extra = optional(string)
+    # Optional extra first-boot commands for THIS VM, appended to the base
+    # template's `runcmd` inside the SAME cloud-config document. (Do NOT use a
+    # separate cloud-init document/MIME part: cloud-init's cross-document merge
+    # treats `runcmd` as last-wins and would DROP the base's runcmd.) Cloud-init
+    # families only (debian/rhel/suse/arch/kali/nixos).
+    #
+    # NOTE: GPU driver installation/initialization is NOT maintained by this
+    # project — vendors/OSes/hardware models differ too much. Add your own
+    # commands here (the RTX 3050-on-Debian recipe is documented as tested).
+    extra_runcmd = optional(list(string), [])
     # Per-VM cloud-init user overrides (unset => shared default; [] / "" override).
     admin_user             = optional(string)
     admin_password         = optional(string)

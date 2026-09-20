@@ -35,3 +35,5 @@ runcmd:
 %{ if hardening }
   - systemctl restart sshd
 %{ endif }
+
+${extra_runcmd_yaml}

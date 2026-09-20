@@ -38,16 +38,22 @@ module "{{ prof.alias }}" {
 
   images             = var.vm_images
   image_storage_id   = var.image_storage_id
+  vm_image_mirror_root = var.vm_image_mirror_root
   snippet_storage_id = var.snippet_storage_id
   ssh_user           = var.ssh_user
   admin_user         = var.admin_user
-  admin_password         = var.admin_password
-  root_password          = var.root_password
+  admin_password     = var.admin_password
+  root_password      = var.root_password
   vm_defaults        = var.vm_defaults
   vm_backup_defaults = var.vm_backup_defaults
   timezone           = var.timezone
   ntp_servers        = var.ntp_servers
   vm_mirror_root     = var.vm_mirror_root
+  vm_docker_registry_mirrors = var.vm_docker_registry_mirrors
+  vm_github_mirror   = var.vm_github_mirror
+  vm_rhel_mirror_root = var.vm_rhel_mirror_root
+  vm_rhel_mirror_roots = var.vm_rhel_mirror_roots
+  vm_freebsd_pkg_mirror = var.vm_freebsd_pkg_mirror
   pci_mappings       = var.pci_mappings
   usb_mappings       = var.usb_mappings
 }

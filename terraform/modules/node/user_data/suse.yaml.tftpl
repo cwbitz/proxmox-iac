@@ -25,12 +25,27 @@ users:
       - ${root_ssh_key}
 %{ endif }
 
-%{ if hardening }
+%{ if hardening || length(docker_registry_mirrors) > 0 || github_mirror != "" }
 write_files:
+%{ if hardening }
   - path: /etc/ssh/sshd_config.d/99-security-hardening.conf
     content: |
       PasswordAuthentication no
       PermitRootLogin ${permit_root_login}
+%{ endif }
+%{ if length(docker_registry_mirrors) > 0 }
+  # Docker Hub registry mirrors (global vm_docker_registry_mirrors).
+  - path: /etc/docker/daemon.json
+    content: |
+      {"registry-mirrors": ${jsonencode(docker_registry_mirrors)}}
+%{ endif }
+%{ if github_mirror != "" }
+  # GitHub proxy for git clones/fetches (global vm_github_mirror).
+  - path: /etc/gitconfig
+    content: |
+      [url "${github_mirror}/https://github.com/"]
+        insteadOf = https://github.com/
+%{ endif }
 %{ endif }
 
 bootcmd:
@@ -38,7 +53,7 @@ bootcmd:
 
 runcmd:
 %{ if mirror_root != "" }
-  - sed -i 's|https\?://\(cdn\|download\)\.opensuse\.org|${mirror_root}/opensuse|g' /etc/zypp/repos.d/*.repo || true
+  - sed -i -E 's#https?://(cdn|download)\.opensuse\.org#${mirror_root}/opensuse#g' /etc/zypp/repos.d/*.repo || true
 %{ endif }
   - zypper --non-interactive install -y ${join(" ", packages)}
   - systemctl enable --now qemu-guest-agent
@@ -52,3 +67,5 @@ runcmd:
   - systemctl restart sshd
 %{ endif }
   - rm -f /var/log/*.log
+
+${extra_runcmd_yaml}

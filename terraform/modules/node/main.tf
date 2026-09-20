@@ -26,6 +26,19 @@ locals {
   vm_image = { for name, vm in var.vms : name => var.images[vm.image] }
   vm_os    = { for name, vm in var.vms : name => var.images[vm.image].os }
 
+  # Effective image download URL: an explicit catalog `url` wins; otherwise the
+  # global `vm_image_mirror_root` + the entry's `mirror_path`; "" for prebuilt
+  # images that are not downloaded (method="iso", prepare="none").
+  image_url = {
+    for k, img in var.images : k => (
+      try(img.url, null) != null && try(img.url, "") != ""
+      ? img.url
+      : (try(img.mirror_path, null) != null && try(img.mirror_path, "") != ""
+        ? "${trimsuffix(var.vm_image_mirror_root, "/")}${img.mirror_path}"
+      : "")
+    )
+  }
+
   # Per-family defaults (groups / shell / base packages). A per-VM `packages`
   # override or a fleet-wide `vm_defaults.admin_groups` / `shell` win.
   os_family = {
@@ -55,9 +68,10 @@ locals {
       packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
     }
     freebsd = {
-      groups   = ["wheel"]
-      shell    = "/bin/sh"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca_root_nss", "docker"]
+      groups = ["wheel"]
+      shell  = "/bin/sh"
+      # FreeBSD has no `docker` package; podman is the available engine.
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca_root_nss", "podman"]
     }
     nixos = {
       groups   = ["wheel"]
@@ -326,66 +340,60 @@ locals {
       local.vm_os[name] == "none" ? "" : templatefile(
         "${path.module}/user_data/${local.vm_os[name]}.yaml.tftpl",
         {
-          hostname            = name
-          timezone            = var.timezone
-          ntp_servers         = var.ntp_servers
-          mirror_root         = trimsuffix(var.vm_mirror_root, "/")
-          packages            = local.vm_packages[name]
-          admin_user          = admin.admin_user
-          admin_password      = admin.admin_password
-          admin_password_hash = local.vm_admin_password_hash[name]
-          admin_groups        = join(", ", admin.admin_groups)
-          admin_groups_json   = jsonencode(admin.admin_groups)
-          shell               = admin.shell
-          root_password       = local.vm_root[name].root_password
-          root_password_hash  = local.vm_root_password_hash[name]
-          admin_ssh_key       = local.vm_ssh_pubkey[name]
-          root_ssh_key        = local.vm_root_key[name]
-          root_login_allowed  = local.vm_root_login_allowed[name]
-          permit_root_login   = local.vm_permit_root_login[name]
-          hardening           = local.vm_has_key[name] && local.vm_harden[name]
+          hostname                = name
+          timezone                = var.timezone
+          ntp_servers             = var.ntp_servers
+          mirror_root             = trimsuffix(var.vm_mirror_root, "/")
+          docker_registry_mirrors = var.vm_docker_registry_mirrors
+          github_mirror           = trimsuffix(var.vm_github_mirror, "/")
+          rhel_mirror_root        = local.vm_rhel_mirror_root
+          rhel_mirror_roots       = var.vm_rhel_mirror_roots
+          freebsd_pkg_mirror      = local.vm_freebsd_pkg_mirror
+          packages                = local.vm_packages[name]
+          admin_user              = admin.admin_user
+          admin_password          = admin.admin_password
+          admin_password_hash     = local.vm_admin_password_hash[name]
+          admin_groups            = join(", ", admin.admin_groups)
+          admin_groups_json       = jsonencode(admin.admin_groups)
+          shell                   = admin.shell
+          root_password           = local.vm_root[name].root_password
+          root_password_hash      = local.vm_root_password_hash[name]
+          admin_ssh_key           = local.vm_ssh_pubkey[name]
+          root_ssh_key            = local.vm_root_key[name]
+          root_login_allowed      = local.vm_root_login_allowed[name]
+          permit_root_login       = local.vm_permit_root_login[name]
+          hardening               = local.vm_has_key[name] && local.vm_harden[name]
+          extra_runcmd_yaml       = local.vm_extra_runcmd_yaml[name]
         }
       )
     )
   }
 
-  # Per-VM extra cloud-init document (nullable). Merged with the base via a MIME
-  # multipart — cloud-init's NATIVE merge (NOT string concatenation): each part
-  # is a `text/cloud-config` doc and cloud-init CONCATENATES list-valued keys
-  # (runcmd / write_files / packages) in part order, so the base stays the single
-  # source for users/groups/keys/hardening. Empty => the base doc is passed
-  # verbatim (no wrapper, no diff for VMs that do not use it). Only cloud-init
-  # families support this (validated in the `vms` variable).
-  vm_user_data_extra = {
-    for name, vm in var.vms : name => trimspace(vm.user_data_extra != null ? vm.user_data_extra : "")
+  # Per-host RHEL / FreeBSD mirror roots (fall back to vm_mirror_root for RHEL).
+  vm_rhel_mirror_root = (
+    var.vm_rhel_mirror_root != "" ? trimsuffix(var.vm_rhel_mirror_root, "/") : trimsuffix(var.vm_mirror_root, "/")
+  )
+  vm_freebsd_pkg_mirror = trimsuffix(var.vm_freebsd_pkg_mirror, "/")
+
+  # Per-VM extra first-boot commands (`vms.<name>.extra_runcmd`, user-maintained —
+  # e.g. GPU driver setup). Appended to the BASE template's runcmd inside the SAME
+  # cloud-config document — NOT as separate MIME parts (cloud-init's cross-document
+  # merge treats `runcmd` as last-wins and would drop the base's).
+  vm_extra_runcmd = {
+    for name, vm in var.vms : name => try(vm.extra_runcmd, [])
   }
 
+  # Render those commands as YAML block-scalar list items, indented to sit under
+  # the base template's `runcmd:` (2 spaces for `-`, 4 for the body).
+  vm_extra_runcmd_yaml = {
+    for name, cmds in local.vm_extra_runcmd : name => join("\n", [
+      for c in cmds : "  - |\n${join("\n", [for line in split("\n", chomp(c)) : "    ${line}"])}"
+    ])
+  }
+
+  # Final user-data = the single base document (with the extra runcmd appended).
   user_data = {
-    for name, admin in local.vm_admin : name => (
-      local.vm_os[name] == "none" ? "" : (
-        local.vm_user_data_extra[name] == "" ? local.user_data_base[name] : join("\n", [
-          "Content-Type: multipart/mixed; boundary=\"===============proxmox-iac==\"",
-          "MIME-Version: 1.0",
-          "",
-          "--===============proxmox-iac==",
-          "Content-Type: text/cloud-config; charset=\"us-ascii\"",
-          "MIME-Version: 1.0",
-          "Content-Transfer-Encoding: 7bit",
-          "Content-Disposition: attachment; filename=\"base.yaml\"",
-          "",
-          local.user_data_base[name],
-          "--===============proxmox-iac==",
-          "Content-Type: text/cloud-config; charset=\"us-ascii\"",
-          "MIME-Version: 1.0",
-          "Content-Transfer-Encoding: 7bit",
-          "Content-Disposition: attachment; filename=\"extra.yaml\"",
-          "",
-          local.vm_user_data_extra[name],
-          "--===============proxmox-iac==--",
-          "",
-        ])
-      )
-    )
+    for name, admin in local.vm_admin : name => local.user_data_base[name]
   }
 }
 
@@ -508,9 +516,14 @@ resource "proxmox_virtual_environment_download_file" "image_import" {
   content_type   = "import"
   datastore_id   = var.image_storage_id
   node_name      = var.node_hostname
-  url            = each.value.url
+  url            = local.image_url[each.key]
   file_name      = each.value.file_name
   upload_timeout = 1800
+  # NOTE: the provider marks `checksum`/`checksum_algorithm` as ForceNew, so
+  # setting them here would DESTROY+re-download every already-present image on
+  # the first apply (and import cannot populate them). Integrity is therefore
+  # verified host-side by `terraform_data.image_verify` (no replacement), while
+  # the built-in `overwrite` size check still detects upstream updates.
 
   depends_on = [terraform_data.image_precheck]
 }
@@ -530,10 +543,11 @@ resource "terraform_data" "image_prepare" {
   # Re-run when the image definition changes.
   triggers_replace = [
     each.key,
-    try(each.value.url, ""),
+    try(local.image_url[each.key], ""),
     each.value.prepare,
     each.value.file_name,
     try(each.value.archive_name, ""),
+    try(each.value.checksum, ""),
   ]
 
   provisioner "local-exec" {
@@ -547,13 +561,49 @@ resource "terraform_data" "image_prepare" {
       iso_dir="$iso_root/template/iso"
       ssh $ssh_opts ${var.ssh_user}@${var.node.host} \
         "sudo -n bash -c 'set -e; cd \"$iso_dir\"; \
-         rm -f \"${each.value.file_name}\" \"${each.value.archive_name}\" disk.raw; \
-         curl -fL --retry 3 --retry-delay 5 --connect-timeout 15 -o \"${each.value.archive_name}\" \"${each.value.url}\"; \
-         %{if each.value.prepare == "xz"}xz -dc \"${each.value.archive_name}\" > \"${each.value.file_name}\"; \
-         %{endif}%{if each.value.prepare == "tar-qcow2"}tar -xf \"${each.value.archive_name}\"; qemu-img convert -f raw -O qcow2 disk.raw \"${each.value.file_name}\"; rm -f disk.raw; \
-         %{endif}rm -f \"${each.value.archive_name}\" disk.raw; \
+         rm -f \"${each.value.file_name}\" \"${each.value.archive_name}\" disk.raw disk.qcow2; \
+         curl -fL --retry 3 --retry-delay 5 --connect-timeout 15 -o \"${each.value.archive_name}\" \"${local.image_url[each.key]}\"; \
+         %{if try(each.value.checksum, "") != ""}echo ${each.value.checksum}  ${each.value.archive_name} | sha256sum -c -; %{endif}\
+         %{if each.value.prepare == "xz"}xz -dc \"${each.value.archive_name}\" > disk.qcow2; qemu-img convert -f qcow2 -O raw disk.qcow2 \"${each.value.file_name}\"; rm -f disk.qcow2; \
+         %{endif}%{if each.value.prepare == "tar-qcow2"}tar -xf \"${each.value.archive_name}\"; mv -f disk.raw \"${each.value.file_name}\"; \
+         %{endif}rm -f \"${each.value.archive_name}\" disk.raw disk.qcow2; \
          qemu-img info \"${each.value.file_name}\" >/dev/null'"
       echo "prepared ${each.value.file_name} on ${var.node_hostname} (archive removed)"
+    EOT
+  }
+}
+
+# --- Image integrity verification ---------------------------------------------
+# Host-side checksum check for downloaded `import` images: sha256 of the file on
+# the datastore vs the catalog checksum; fails on mismatch. Used INSTEAD of the
+# provider `checksum` attribute, which is ForceNew and would destroy+re-download
+# every already-present image (import cannot populate it either). Runs on create
+# and whenever the catalog checksum changes; it never replaces the file.
+resource "terraform_data" "image_verify" {
+  for_each = {
+    for k, img in local.import_images : k => img
+    if try(img.checksum, null) != null && img.checksum != ""
+  }
+
+  depends_on = [proxmox_virtual_environment_download_file.image_import]
+
+  triggers_replace = [
+    each.key,
+    try(local.image_url[each.key], ""),
+    try(each.value.checksum, ""),
+  ]
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      ssh_opts="-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new"
+      dir=$(ssh $ssh_opts ${var.ssh_user}@${var.node.host} \
+        "sudo -n pvesh get /storage/${var.image_storage_id} --output-format json" \
+        | python3 -c 'import sys,json;print(json.load(sys.stdin)["path"])')
+      printf '%s  %s\n' '${each.value.checksum}' "$dir/import/${each.value.file_name}" \
+        | ssh $ssh_opts ${var.ssh_user}@${var.node.host} "sudo -n sha256sum -c -"
+      echo "verified ${each.value.file_name} (sha256) on ${var.node_hostname}"
     EOT
   }
 }
@@ -619,6 +669,7 @@ resource "proxmox_virtual_environment_vm" "this" {
   vm_id           = each.value.vm_id
   tags            = concat(["vm_base"], each.value.tags)
   on_boot         = each.value.on_boot
+  started         = each.value.started
   bios            = each.value.bios
   machine         = each.value.machine_type
   scsi_hardware   = each.value.scsihw

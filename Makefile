@@ -47,7 +47,7 @@ ANS_PLAY := ansible-playbook
 INV      := $(ANS_DIR)/inventory/hosts.yml
 VARS_FILE := $(ANS_DIR)/inventory/group_vars/pve/vars.yml
 
-VAULT_PASSWORD := $(HOME)/.config/projects/proxmox-iac/vault_password
+ANSIBLE_VAULT_PASSWORD := $(HOME)/.config/projects/proxmox-iac/ansible_vault_password
 VAULT_FILE ?= $(ANS_DIR)/inventory/group_vars/pve/vault.yml
 
 # ------------------------------------------------ SSH agent (Keychain 3) ----
@@ -70,7 +70,7 @@ KEYCHAIN_AGENT   := eval "$$($(KEYCHAIN_BIN) agent start --eval --quiet 2>/dev/n
 
 export ANSIBLE_HOST_KEY_CHECKING = False
 export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
-export ANSIBLE_VAULT_PASSWORD_FILE := $(VAULT_PASSWORD)
+export ANSIBLE_VAULT_PASSWORD_FILE := $(ANSIBLE_VAULT_PASSWORD)
 
 .PHONY: help tf-backend encryption tf-lock-restore tf-lock-save state-key tf-init tf-fmt tf-plan tf-apply tf-destroy \
         check-deps check-ansible-collections install-sshpass-local install-passlib-local check-ssh-agent check-keychain \
@@ -359,15 +359,15 @@ ans-nixos-templates: check-nix-deps check-ansible-collections check-keychain ## 
 # ------------------------------------------------------------- Vault ----
 
 ans-vault-init: ## One-time: generate vault password (idempotent)
-	@mkdir -p $(dir $(VAULT_PASSWORD))
-	@if [ ! -s $(VAULT_PASSWORD) ]; then \
-		openssl rand -base64 32 > $(VAULT_PASSWORD); \
-		chmod 600 $(VAULT_PASSWORD); \
-		echo "vault password generated: $(VAULT_PASSWORD) (BACK IT UP in a password manager)"; \
+	@mkdir -p $(dir $(ANSIBLE_VAULT_PASSWORD))
+	@if [ ! -s $(ANSIBLE_VAULT_PASSWORD) ]; then \
+		openssl rand -base64 32 > $(ANSIBLE_VAULT_PASSWORD); \
+		chmod 600 $(ANSIBLE_VAULT_PASSWORD); \
+		echo "vault password generated: $(ANSIBLE_VAULT_PASSWORD) (BACK IT UP in a password manager)"; \
 	else \
-		echo "vault password exists: $(VAULT_PASSWORD)"; \
+		echo "vault password exists: $(ANSIBLE_VAULT_PASSWORD)"; \
 	fi
-	@test "$$(wc -c < $(VAULT_PASSWORD))" -ge 44 || { echo "ERROR: vault password too weak"; exit 1; }
+	@test "$$(wc -c < $(ANSIBLE_VAULT_PASSWORD))" -ge 44 || { echo "ERROR: vault password too weak"; exit 1; }
 
 ans-vault-edit: ## Edit a vault file (vi); pass FILE=<path> (default pve vault)
 	@ansible-vault edit $(VAULT_FILE)

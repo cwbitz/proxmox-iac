@@ -32,8 +32,28 @@ image_storage_id   = "local"       # [OPTIONAL] PVE storage with 'Import' + 'Iso
 # --- VM guest-wide settings (cloud-init first boot) ---------------------------
 timezone       = "Asia/Shanghai"   # [OPTIONAL] timezone set inside each VM
 ntp_servers    = []                # [OPTIONAL] e.g. ["ntp.aliyun.com"]; empty => image default
-vm_mirror_root = "https://mirrors.tuna.tsinghua.edu.cn"  # [OPTIONAL] apt/pacman mirror ROOT; empty => official
-# RHEL/SUSE/FreeBSD keep their official repositories (mirror paths not mapped).
+# [OPTIONAL] OS distro package mirror ROOT (apt/pacman/suse). TUNA is reachable
+# and stable from the guests (Debian/Kali/Arch/openSUSE).
+vm_mirror_root = "https://mirrors.tuna.tsinghua.edu.cn"
+# [OPTIONAL] Base-image download mirror ROOT. Empty => every `vm_images` entry
+# must carry its own `url` (public mirrors host package repos, NOT cloud images).
+# vm_image_mirror_root = "https://mirrors.ustc.edu.cn"
+# [OPTIONAL] Docker Hub registry mirrors (all VMs running Docker). Written to
+# /etc/docker/daemon.json `registry-mirrors`. Empty => pull from Docker Hub.
+# Tested fastest here: https://docker.1ms.run (see docs/runbooks.md -> Mirrors).
+vm_docker_registry_mirrors = ["https://docker.1ms.run"]
+# [OPTIONAL] GitHub proxy ROOT. When set, all VMs get /etc/gitconfig with
+# [url "<root>/https://github.com/"] insteadOf = https://github.com/.
+# vm_github_mirror = "https://ghproxy.net"
+# [OPTIONAL] RHEL-family mirror ROOT (Rocky / Fedora / CentOS Stream). Empty =>
+# falls back to vm_mirror_root. (TUNA has fedora; CentOS Stream uses metalink.)
+vm_rhel_mirror_root = "https://mirrors.tuna.tsinghua.edu.cn"
+# [OPTIONAL] Per-distro overrides (keys: rocky/fedora/centos). A "" value keeps
+# that distro on its official repos. TUNA lacks rocky -> USTC.
+vm_rhel_mirror_roots = { rocky = "https://mirrors.ustc.edu.cn" }
+# [OPTIONAL] FreeBSD pkg(8) reflector ROOT (without "<ABI>/<branch>"). TUNA
+# lacks freebsd-pkg -> USTC.
+vm_freebsd_pkg_mirror = "https://mirrors.ustc.edu.cn/freebsd-pkg"
 
 # --- Shared VM admin identity (all VMs; per-VM overrides in the vms map) ------
 # Credentials of the user cloud-init creates INSIDE each VM. This is a
@@ -80,7 +100,7 @@ vm_defaults = {
 # admin_ssh_pubkey_file / root_ssh_pubkey_file / sshd_hardening_enabled / dns /
 # machine_type / cpu_type / bios / tpm / secure_boot / nic_model / scsihw /
 # disk_discard / disk_iothread / disk_ssd / hostpci / disk_storage_id / packages /
-# user_data_extra.
+# extra_runcmd.
 # Per-VM backup (OPTIONAL): backup = { storage, schedule?, keep_*, mode, compress }
 # (storage is a PVE storage id such as "pbs-local" — distinct from the PBS
 # datastore). Alternatively set `backup_enabled = true` to use vm_backup_defaults.
@@ -123,26 +143,19 @@ vms = {
     # hostpci = [
     #   { device = "hostpci0", mapping = "gpu", pcie = true },
     # ]
-    # Per-INSTANCE extra cloud-init document (cloud-init families only). Merged
-    # with the base user-data via a MIME multipart (cloud-init's native merge),
-    # so `runcmd` / `write_files` / `packages` are CONCATENATED after the base.
-    # Use it for one-offs such as installing the guest driver for a passed-through
-    # GPU (kept OUT of the shared per-OS family template). A reboot may be
-    # required before the driver is active; container-runtime wiring
-    # (`nvidia-ctk runtime configure`) belongs to the docker-stack deployer.
-    # user_data_extra = <<-EOF
-    #   #cloud-config
-    #   runcmd:
-    #     - |
-    #       set -e
-    #       for f in /etc/apt/sources.list.d/*.sources; do
-    #         [ -e "$f" ] || continue
-    #         sed -i -E 's/^Components:.*/Components: main contrib non-free non-free-firmware/' "$f"
-    #       done
-    #       apt-get update
-    #       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    #         linux-headers-amd64 nvidia-driver
-    # EOF
+    # Per-INSTANCE extra first-boot commands, appended to the base template's
+    # runcmd inside the SAME cloud-config document (cloud-init families only;
+    # a list of shell snippets).
+    #
+    # GPU driver install/init is USER-MAINTAINED: this project does NOT ship
+    # per-OS/per-vendor drivers (they differ too much across OSes and hardware).
+    # Put your own commands here. The only combo verified on real hardware is an
+    # NVIDIA RTX 3050 [10de:2582] on Debian (see terraform.tfvars for the tested
+    # recipe). AMD/Intel and other OS/vendor combinations in these examples are
+    # ILLUSTRATIVE ONLY — configure and debug them yourself.
+    # extra_runcmd = [
+    #   "echo one-off for this VM only",
+    # ]
   }
 
   # Compressed/archive images are prepared on the PVE host and imported via

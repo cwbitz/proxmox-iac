@@ -176,12 +176,15 @@ whenever a new converged convention is decided.
   Password auth is non-interactive via `sshpass`; `deploy-all` is idempotent and
   re-runnable. `hosts.yml` is local-only (gitignored, like `host_vars/`); the
   committed template is `inventory/hosts.yml.example`.
-  The **control-node toolchain is pinned in `mise.toml`** (mise, not asdf):
-  `mise install` provisions `python` + `ansible-core` + **`terraform` +
-  `opentofu`** (+ optional `pypi:ansible-lint` / `pypi:yamllint`), and shell
-  activation selects them inside the repo. All CI jobs that need these tools
+  The **control-node toolchain is pinned in `.tool-versions`** (standard asdf
+  format, read natively by BOTH asdf and mise — the SINGLE source of truth for
+  local + CI): `mise install` (or `asdf install`) provisions `python` +
+  `ansible-core` (mise's pypi backend, an isolated venv) + **`terraform` +
+  `opentofu`**, and shell activation selects them inside the repo; the lint
+  tools (`ansible-lint` / `yamllint`) are deliberately NOT pinned (installed via
+  pip/pipx by `make check-deps` / CI). All CI jobs that need these tools
   (`ansible`, `terraform`, `lockfile-*`) install the SAME pinned toolchain via
-  `jdx/mise-action`, so local == CI; the `mise` manager is enabled in
+  `jdx/mise-action`, so local == CI; the `asdf` manager is enabled in
   `renovate.json` so the pinned versions are auto-updated. `sshpass` and
   `passlib` are control-node prerequisites (`make
   check-deps` / `ans-deps`, rootless auto-installed: sshpass into `~/.local/bin`,
@@ -307,16 +310,24 @@ whenever a new converged convention is decided.
   when the VM has at least one authorized key (admin or root) AND the VM's
   effective `sshd_hardening_enabled` is true. This is the ONLY
   place VM users/hardening are configured — never in an image build.
-  - **Per-instance `user_data_extra`**: `vms.<name>.user_data_extra` (optional
-    string) appends an extra cloud-init document for ONE VM (e.g. a
-    passed-through GPU's guest driver) without touching the shared per-family
-    template. It is merged with the base via a MIME multipart — cloud-init's
-    NATIVE merge, NOT string concatenation — so list-valued keys (`runcmd` /
-    `write_files` / `packages`) concatenate after the base and the base stays
-    the single source for users/groups/keys/hardening. Empty => the base doc is
-    passed verbatim (no wrapper, no diff). Cloud-init families only
-    (debian/rhel/suse/arch/kali/nixos); `none` / `freebsd` (nuageinit) /
-    `windows` (cloudbase-init) are rejected by a plan-time validation.
+  - **Per-instance `extra_runcmd`**: `vms.<name>.extra_runcmd` (optional
+    `list(string)`) appends extra first-boot shell commands to the base
+    template's `runcmd` **inside the same cloud-config document** (the base
+    templates have an `${extra_runcmd_yaml}` hook). It MUST NOT be a separate
+    cloud-init document/MIME part: cloud-init's cross-document merge treats
+    `runcmd` as **last-wins**, so a second part silently DROPS the base's
+    `runcmd` (mirror write / package install / guest agent) — verified on a live
+    VM. Cloud-init families only (debian/rhel/suse/arch/kali/nixos); `none` /
+    `freebsd` (nuageinit) / `windows` (cloudbase-init) are rejected by a
+    plan-time validation. **GPU driver install/initialization is USER-MAINTAINED
+    — this project does NOT ship it**: vendors (NVIDIA/AMD/Intel) and hardware
+    models differ too much across OSes to maintain. Put your own commands in
+    `extra_runcmd`. The only combination verified on real hardware is an NVIDIA
+    RTX 3050 [10de:2582] on Debian (driver + nvidia-smi + nvidia-container-toolkit
+    + `nvidia-ctk runtime configure`; reboot required; containers use
+    `--runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all`, as the `--gpus all`
+    shorthand hits a toolkit/cgroup-v2 quirk on Debian's Docker). AMD/Intel and
+    other OS/vendor examples are illustrative only.
 - **Automation paths** are named end-to-end flows, one Make target each
   (`host-bootstrap`, `vm-fleet`, `deploy-all`), documented in
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
@@ -424,7 +435,7 @@ whenever a new converged convention is decided.
 - **Secrets**: all `vault*.yml` files are **gitignored** (NOT committed) —
   secrets stay local-only on the control node; only the `*.example` templates
   (`host_vars/example/vault.yml.example`) are committed. The vault password
-  stays OUTSIDE the repo at `~/.config/projects/proxmox-iac/vault_password`.
+  stays OUTSIDE the repo at `~/.config/projects/proxmox-iac/ansible_vault_password`.
   Auto-generated secrets (e.g. NUT passwords) are written by the role on the
   controller, accumulated in a `generated_secrets` fact, and printed in a
   unified summary at the end of the run. `vault_pbs_backup_password` stays
@@ -481,8 +492,27 @@ whenever a new converged convention is decided.
   is a known preset OR `package_mirror_base_url` is set; both empty => official
   repositories are kept as-is (`package_mirror_base_url` takes precedence over
   `package_mirror_provider`). VM guests get their own mirror from the Terraform
-  variable `vm_mirror_root` (apt/pacman families; RHEL/SUSE/FreeBSD keep their
-  official repositories).
+  variable `vm_mirror_root` (apt/pacman/suse families; Debian writes
+  `/etc/apt/mirrors/*.list` explicitly so the override survives the image
+  recreating them). The RHEL family and FreeBSD are covered by two optional
+  knobs: `vm_rhel_mirror_root` (Rocky/Fedora/CentOS Stream —
+  uncomments each repo's upstream `#baseurl`, swaps its host to the root and
+  fixes the distro-specific path prefixes: Fedora `/pub/fedora/linux`, CentOS
+  Stream `/$contentdir`) + `vm_rhel_mirror_roots` (per-distro overrides, keys
+  rocky/fedora/centos), and
+  `vm_freebsd_pkg_mirror` (pkg(8) reflector ROOT; written to
+  `/usr/local/etc/pkg/repos/FreeBSD.conf`). All default empty (official); note
+  TUNA does not mirror `rocky`/`freebsd-pkg`.
+  Two GLOBAL knobs apply to EVERY VM: `vm_docker_registry_mirrors` (list) and
+  `vm_github_mirror` (optional proxy ROOT). The Docker mirrors are written per
+  engine: Docker families get `/etc/docker/daemon.json` `registry-mirrors`; the
+  RHEL family (which installs `podman-docker`, not Docker Engine) gets a podman
+  `/etc/containers/registries.conf.d/99-mirror.conf` drop-in instead. The GitHub
+  mirror is written to `/etc/gitconfig` `url.insteadOf`. All default to empty
+  (official). Base-image downloads are variabilized by `vm_image_mirror_root` +
+  per-entry `mirror_path`, but it defaults **empty** because public mirrors host
+  package repos, NOT cloud images (USTC returns 200 with 0 bytes for image paths)
+  — so catalog entries carry explicit `url`s.
 - **PVE apt sources**: repository configuration (enterprise removal + all
   Proxmox enterprise sources incl. ceph, then no-subscription enable) is owned
   by the **`pve` role's base slice**. The no-subscription repo is served over
@@ -530,7 +560,7 @@ whenever a new converged convention is decided.
 - **VM images (Terraform image import — NO Ansible templates)**: Terraform owns
   the whole image lifecycle. The catalog is `vm_images` in
   `terraform/images.tf`; each VM selects one via `vms.<name>.image`. Supported
-  OSes: Debian / Ubuntu / Rocky / AlmaLinux / Fedora / CentOS Stream / openSUSE /
+  OSes: Debian / Ubuntu / Rocky / Fedora / CentOS Stream / openSUSE /
   Arch / Kali / FreeBSD, plus NixOS (separate builder). `method = "import"`
   downloads an uncompressed qcow2 and imports it via `disk.import_from`; `method
   = "iso"` imports via `disk.file_id` and optionally prepares the archive on the

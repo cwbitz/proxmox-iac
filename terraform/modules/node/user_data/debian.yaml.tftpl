@@ -25,12 +25,27 @@ users:
       - ${root_ssh_key}
 %{ endif }
 
-%{ if hardening }
+%{ if hardening || length(docker_registry_mirrors) > 0 || github_mirror != "" }
 write_files:
+%{ if hardening }
   - path: /etc/ssh/sshd_config.d/99-security-hardening.conf
     content: |
       PasswordAuthentication no
       PermitRootLogin ${permit_root_login}
+%{ endif }
+%{ if length(docker_registry_mirrors) > 0 }
+  # Docker Hub registry mirrors (global vm_docker_registry_mirrors).
+  - path: /etc/docker/daemon.json
+    content: |
+      {"registry-mirrors": ${jsonencode(docker_registry_mirrors)}}
+%{ endif }
+%{ if github_mirror != "" }
+  # GitHub proxy for git clones/fetches (global vm_github_mirror).
+  - path: /etc/gitconfig
+    content: |
+      [url "${github_mirror}/https://github.com/"]
+        insteadOf = https://github.com/
+%{ endif }
 %{ endif }
 
 bootcmd:
@@ -40,11 +55,19 @@ bootcmd:
 
 runcmd:
 %{ if mirror_root != "" }
-  # Debian 13 (and Kali) use a mirror+file:// indirection
-  # (/etc/apt/mirrors/*.list) in addition to the classic sources files.
-  - sed -i 's|https\?://deb\.debian\.org|${mirror_root}|g; s|https\?://security\.debian\.org|${mirror_root}|g; s|https\?://\([a-z0-9.-]*\.\)*archive\.ubuntu\.com|${mirror_root}|g; s|https\?://security\.ubuntu\.com|${mirror_root}|g; s|https\?://ports\.ubuntu\.com|${mirror_root}|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources /etc/apt/mirrors/*.list 2>/dev/null || true
-  # Drop deb-src so `apt-get update` does not fail on mirrors without sources.
-  - "sed -i 's|Types: deb deb-src|Types: deb|g' /etc/apt/sources.list.d/*.sources 2>/dev/null || true"
+  - |
+    # Point the Debian/Ubuntu apt sources at the mirror. The host-swap covers
+    # classic sources and any existing /etc/apt/mirrors/*.list; the explicit
+    # write below then guarantees the Debian 13+ mirror+file:// indirection
+    # files carry the mirror even if the image (re)creates them after the swap.
+    set -e
+    sed -i 's|https\?://deb\.debian\.org|${mirror_root}|g; s|https\?://security\.debian\.org|${mirror_root}|g; s|https\?://\([a-z0-9.-]*\.\)*archive\.ubuntu\.com|${mirror_root}|g; s|https\?://security\.ubuntu\.com|${mirror_root}|g; s|https\?://ports\.ubuntu\.com|${mirror_root}|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources /etc/apt/mirrors/*.list 2>/dev/null || true
+    sed -i 's|Types: deb deb-src|Types: deb|g' /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+    if grep -q '^ID=debian' /etc/os-release 2>/dev/null; then
+      mkdir -p /etc/apt/mirrors
+      printf '%s\n' '${mirror_root}/debian' > /etc/apt/mirrors/debian.list
+      printf '%s\n' '${mirror_root}/debian-security' > /etc/apt/mirrors/debian-security.list
+    fi
 %{ endif }
   - apt-get update
   - DEBIAN_FRONTEND=noninteractive apt-get install -y ${join(" ", packages)}
@@ -59,3 +82,5 @@ runcmd:
   - systemctl restart sshd || systemctl restart ssh
 %{ endif }
   - rm -f /var/log/*.log
+
+${extra_runcmd_yaml}
