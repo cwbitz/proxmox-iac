@@ -71,8 +71,8 @@ venv/
 .mypy_cache/
 .ruff_cache/
 
-# ===== mise =====
-# Per-machine tool overrides; the committed project config is `mise.toml`.
+# ===== tool managers (asdf/mise) =====
+# Per-machine tool overrides; the committed project config is `.tool-versions`.
 .mise.local.toml
 mise.local.toml
 # mise's own state/cache (if ever placed in-repo instead of ~/.local/share/mise)

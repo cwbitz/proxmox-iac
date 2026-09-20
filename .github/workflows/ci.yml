@@ -15,7 +15,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Setup mise (terraform + opentofu from mise.toml)
+      - name: Setup mise (terraform + opentofu from .tool-versions)
         uses: jdx/mise-action@v2
         with:
           install: true
@@ -33,9 +33,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      # Single source of truth for the control-node toolchain: `mise.toml`
+      # Single source of truth for the control-node toolchain: `.tool-versions`
       # pins python + ansible-core, so local and CI use the SAME versions.
-      - name: Setup mise (python + ansible-core from mise.toml)
+      - name: Setup mise (python + ansible-core from .tool-versions)
         uses: jdx/mise-action@v2
         with:
           install: true
@@ -92,7 +92,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }}
-      - name: Setup mise (terraform + opentofu from mise.toml)
+      - name: Setup mise (terraform + opentofu from .tool-versions)
         uses: jdx/mise-action@v2
         with:
           install: true
@@ -121,7 +121,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }}
-      - name: Setup mise (terraform + opentofu from mise.toml)
+      - name: Setup mise (terraform + opentofu from .tool-versions)
         uses: jdx/mise-action@v2
         with:
           install: true

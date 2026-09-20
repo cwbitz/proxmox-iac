@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "enabledManagers": ["terraform", "ansible", "github-actions", "mise", "regex"],
+  "enabledManagers": ["terraform", "ansible", "github-actions", "asdf", "regex"],
   "labels": ["dependencies"],
   "rangeStrategy": "auto",
   "minimumReleaseAge": "3 days",
@@ -9,6 +9,15 @@
   "prHourlyLimit": 2,
   "schedule": ["before 7am on monday"],
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": ".tool-versions: ansible-core has no asdf plugin (mise pypi backend), so track it via PyPI",
+      "managerFilePatterns": ["/^\\.tool-versions$/"],
+      "matchStrings": ["^ansible-core (?<currentValue>\\S+)$"],
+      "datasourceTemplate": "pypi",
+      "packageNameTemplate": "ansible-core",
+      "versioningTemplate": "semver"
+    },
     {
       "customType": "regex",
       "description": "Keychain 3 pin (version + sha256) via GitHub release attachments",
