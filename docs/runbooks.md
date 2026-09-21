@@ -71,7 +71,8 @@ make host-bootstrap
 The PVE host keeps its user-facing variables in TWO files:
 
 - `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
-  operator maintains: non-sensitive settings inline (`host_admin_groups`, UIDs,
+  operator maintains: non-sensitive settings inline (`host_admin_groups`, the
+  UID:GID scheme (admin 5000:5000, ansible 6000:6000, terraform 6001:6001),
   `host_sshd_hardening_enabled`) plus `{{ vault_* }}` references for the sensitive
   ones (`host_admin_user`, `host_ansible_ssh_pubkey_file`,
   `host_root_ssh_pubkey_file`, `host_admin_ssh_pubkey_file`,

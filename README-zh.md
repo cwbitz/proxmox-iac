@@ -109,7 +109,9 @@ make vm-fleet
 > 统一走 Keychain ssh-agent（由 `make ssh-agent-load` 载入）。随后创建标准用户——`ansible`（密钥-only、NOPASSWD sudo）、
 > `terraform`（密钥-only、NOPASSWD sudo，供 provider 使用）、以及可选管理员用户
 > （`host_admin_user`）——并仅在 sshd 有效值不同时加固。
-> 三个用户使用固定 UID（默认 admin=1000、ansible=1001、terraform=1002）。
+> 三个用户使用固定的 UID:GID 方案（默认 admin=5000:5000、ansible=6000:6000、
+> terraform=6001:6001）：5000:5000 为共享数据身份（管理员用户，PVE 主机与各 VM 内
+> uid:gid 一致，共享数据归属稳定），6000..6499 预留给服务/自动化账号（仅主机）。
 > 每台主机用户配置写在 `ansible/inventory/host_vars/<host>/main.yml`
 > （见 `example/` 模板）。`-e ansible_user=root -e ansible_password=...`
 > 仍是支持的备选方式。控制机工具链（`python` + `ansible-core`）固定在

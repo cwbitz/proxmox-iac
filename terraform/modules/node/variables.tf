@@ -145,6 +145,8 @@ variable "vms" {
     admin_user             = optional(string)
     admin_password         = optional(string)
     admin_groups           = optional(list(string))
+    admin_uid              = optional(number)
+    admin_gid              = optional(number)
     shell                  = optional(string)
     admin_ssh_pubkey_file  = optional(string)
     root_password          = optional(string)
@@ -263,6 +265,18 @@ variable "admin_password" {
   description = "Shared cloud-init admin password (per-VM override: vms.<name>.admin_password). Empty => no admin password."
   type        = string
   sensitive   = true
+}
+
+variable "admin_uid" {
+  description = "Fixed UID for the in-VM admin user (shared data identity; matches the PVE host admin UID). Per-VM override: vms.<name>.admin_uid."
+  type        = number
+  default     = 5000
+}
+
+variable "admin_gid" {
+  description = "Fixed primary GID for the in-VM admin user (matches admin_uid). Per-VM override: vms.<name>.admin_gid."
+  type        = number
+  default     = 5000
 }
 
 variable "root_password" {

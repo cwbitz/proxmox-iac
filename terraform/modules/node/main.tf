@@ -17,6 +17,8 @@ locals {
       admin_user            = vm.admin_user != null ? vm.admin_user : var.admin_user
       admin_password        = vm.admin_password != null ? vm.admin_password : var.admin_password
       admin_groups          = local.vm_admin_groups[name]
+      admin_uid             = vm.admin_uid != null ? vm.admin_uid : var.admin_uid
+      admin_gid             = vm.admin_gid != null ? vm.admin_gid : var.admin_gid
       shell                 = local.vm_shell[name]
       admin_ssh_pubkey_file = vm.admin_ssh_pubkey_file != null ? vm.admin_ssh_pubkey_file : (var.vm_defaults.admin_ssh_pubkey_file != null ? var.vm_defaults.admin_ssh_pubkey_file : "")
     }
@@ -352,6 +354,8 @@ locals {
           packages                = local.vm_packages[name]
           admin_user              = admin.admin_user
           admin_password          = admin.admin_password
+          admin_uid               = admin.admin_uid
+          admin_gid               = admin.admin_gid
           admin_password_hash     = local.vm_admin_password_hash[name]
           admin_groups            = join(", ", admin.admin_groups)
           admin_groups_json       = jsonencode(admin.admin_groups)

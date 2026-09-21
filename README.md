@@ -119,8 +119,12 @@ make vm-fleet
 > creates the standard users — `ansible` (key-only, NOPASSWD sudo), `terraform`
 > (key-only, NOPASSWD sudo, for the provider), and an optional `admin` user
 > (`host_admin_user`) — and hardens sshd only when the effective value differs.
-> All three use fixed UIDs (admin=1000, ansible=1001, terraform=1002 by
-> default). Per-host user values are set in
+> All three use the fixed UID:GID allocation scheme (defaults
+> admin=5000:5000, ansible=6000:6000, terraform=6001:6001): 5000:5000 is the
+> shared data identity (the admin user — the SAME uid:gid on the PVE host and
+> inside every VM, so shared data keeps consistent ownership), and 6000..6499 is
+> reserved for service/automation accounts (host-only). Per-host user values are
+> set in
 > `ansible/inventory/host_vars/<host>/main.yml`. `-e ansible_user=root
 > -e ansible_password=...` remains a supported alternative. The control-node
 > toolchain (`python` + `ansible-core`) is pinned in `.tool-versions`

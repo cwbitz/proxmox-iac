@@ -112,10 +112,19 @@ remove_old_kernels: true
 # host_sshd_hardening_enabled) are operator settings in host_vars/<host>/main.yml; the
 # tasks default them (empty => user skipped, hardening on), so no defaults are
 # declared here.
-# [OPTIONAL] Fixed UIDs (defaults: admin=1000, ansible=1001, terraform=1002).
-host_admin_uid: 1000
-host_ansible_uid: 1001
-host_terraform_uid: 1002
+# [OPTIONAL] Fixed UID:GID allocation scheme (project convention):
+#   - 5000:5000   shared data identity (host_admin_user, e.g. operator) — the SAME
+#                 numeric identity on the PVE host and on every VM, so shared
+#                 data (e.g. NFS exports) keeps consistent ownership.
+#   - 6000..6499  service / automation accounts (host-only):
+#                 ansible=6000, terraform=6001.
+# GID defaults to the matching UID (each user gets a same-named primary group).
+host_admin_uid: 5000
+host_admin_gid: 5000
+host_ansible_uid: 6000
+host_ansible_gid: 6000
+host_terraform_uid: 6001
+host_terraform_gid: 6001
 
 # --- PVE RBAC (base slice) ----------------------------------------------------
 # Internal: ALL PVE-side RBAC is owned by Ansible (the `rbac` slice): the

@@ -123,11 +123,16 @@ whenever a new converged convention is decided.
   `no`; overridable per host in `host_vars/<host>/main.yml`): with `no`, root
   SSH is disabled, the root key is NOT installed, and a configured root key
   triggers a warning (root stays reachable via console/sudo). The
-  ansible/terraform/admin users use **fixed explicit UIDs** (defaults:
-  `host_admin_uid`=1000, `host_ansible_uid`=1001,
-  `host_terraform_uid`=1002; overridable per host) so ownership stays stable across
-  rebuilds/hosts and the human user never collides with the automation users
-  (root is always UID 0).
+  ansible/terraform/admin users use the **UID:GID allocation scheme** (fixed
+  numeric identities, kept explicit in `host_vars/<host>/main.yml`, defaults
+  `host_admin_uid`/`host_admin_gid`=5000, `host_ansible_uid`/`host_ansible_gid`=6000,
+  `host_terraform_uid`/`host_terraform_gid`=6001): 5000:5000 is the **shared data
+  identity** (the human admin user) — the SAME uid:gid on the PVE host and inside
+  every VM (Terraform `admin_uid`/`admin_gid`, default 5000) so shared data (e.g.
+  NFS exports) keeps consistent ownership — and 6000..6499 is reserved for
+  service/automation accounts (host-only). Each user gets a same-named primary
+  group with the matching GID, so ownership stays stable across rebuilds/hosts and
+  the human user never collides with the automation users (root is always UID 0).
   User-facing
   per-host values (`host_admin_user`, `host_ansible_ssh_pubkey_file`,
   `host_root_ssh_pubkey_file`, `host_admin_ssh_pubkey_file`,
@@ -238,7 +243,9 @@ whenever a new converged convention is decided.
   (`disk.file_id`, with `prepare = "xz"` | `"tar-qcow2"` done on the host, or
   `"none"` for a prebuilt NixOS image). Shared cloud-init user defaults are the
   top-level `admin_user` / `admin_password` / `root_password` (all `sensitive`; empty =
-  no admin user / no root password) and the `vm_defaults` object (`admin_groups`
+  no admin user / no root password), the fixed `admin_uid` / `admin_gid`
+  (default 5000:5000 — the shared data identity, matching the host
+  `host_admin_uid`/`host_admin_gid`) and the `vm_defaults` object (`admin_groups`
   / `shell` / `admin_ssh_pubkey_file` / `root_ssh_pubkey_file` /
   `permit_root_login` / `sshd_hardening_enabled` / `dns` / `console`). Each
   identity uses ONLY its own explicitly configured key (`admin_ssh_pubkey_file`
@@ -246,9 +253,9 @@ whenever a new converged convention is decided.
   a missing key is not installed and a `check` warns when hardening (key-only
   login) is enabled without it.
   Each VM may override any of them per-VM (`admin_user` / `admin_password` /
-  `root_password` / `admin_groups` / `shell` / `admin_ssh_pubkey_file` /
-  `root_ssh_pubkey_file` / `permit_root_login` / `sshd_hardening_enabled` /
-  `dns`). `admin_groups` / `shell` default per OS family (sudo/wheel;
+  `root_password` / `admin_uid` / `admin_gid` / `admin_groups` / `shell` /
+  `admin_ssh_pubkey_file` / `root_ssh_pubkey_file` / `permit_root_login` /
+  `sshd_hardening_enabled` / `dns`). `admin_groups` / `shell` default per OS family (sudo/wheel;
   `/bin/sh` for FreeBSD). The node module renders a per-OS-family cloud-init
   user-data (`modules/node/user_data/<os>.yaml.tftpl`) that carries the whole
   first-boot bootstrap (timezone / NTP / mirror / packages / qemu-guest-agent /

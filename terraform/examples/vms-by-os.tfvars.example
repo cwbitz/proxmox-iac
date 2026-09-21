@@ -40,6 +40,9 @@
 # admin_user = "admin"                  # sensitive; empty => no admin user
 # admin_password = "CHANGE_ME_STRONG_PASSWORD"
 # root_password  = "CHANGE_ME_STRONG_PASSWORD"
+# admin_uid = 5000                      # shared data identity; keep == host_admin_uid
+# admin_gid = 5000                      # its primary GID (must match admin_uid);
+#                                       # per-VM override: vms.<name>.admin_uid/admin_gid
 # vm_defaults = {
 #   admin_groups           = ["sudo"]   # omit => per-OS family default
 #   shell                  = "/bin/bash" # omit => per-OS family default

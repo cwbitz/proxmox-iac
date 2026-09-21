@@ -19,11 +19,17 @@
 #   leave vault_host_admin_user empty to skip it.
 host_admin_user: "{{ vault_host_admin_user }}"
 host_admin_groups: "sudo"
-# [OPTIONAL] Fixed UIDs (defaults: admin=1000, ansible=1001, terraform=1002);
-# kept explicit per host so ownership stays stable across rebuilds.
-host_admin_uid: 1000
-host_ansible_uid: 1001
-host_terraform_uid: 1002
+# [OPTIONAL] Fixed UID:GID allocation scheme (defaults below), kept explicit per
+# host so ownership stays stable across rebuilds. The admin user is the "shared
+# data identity": use the SAME uid:gid on the PVE host and inside every VM
+# (Terraform `admin_uid` / `admin_gid`) so shared data (e.g. NFS) has consistent
+# ownership. Service/automation accounts use 6000..6499 (host-only).
+host_admin_uid: 5000
+host_admin_gid: 5000
+host_ansible_uid: 6000
+host_ansible_gid: 6000
+host_terraform_uid: 6001
+host_terraform_gid: 6001
 # Public key FILES on the control node (private keys stay with you); values in
 # the vault:
 #   vault_host_root_ssh_pubkey_file      = root key (key-only root) [REQUIRED]

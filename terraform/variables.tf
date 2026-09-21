@@ -106,6 +106,22 @@ variable "admin_password" {
   default     = ""
 }
 
+# Fixed UID:GID allocation scheme (project convention). The admin user is the
+# "shared data identity": the SAME numeric identity on the PVE host
+# (host_admin_uid/gid) and inside every VM, so shared data (e.g. NFS exports)
+# has consistent ownership. Per-VM override: vms.<name>.admin_uid / admin_gid.
+variable "admin_uid" {
+  description = "[OPTIONAL] Fixed UID for the in-VM admin user (shared data identity; matches the PVE host admin UID). Per-VM override: vms.<name>.admin_uid"
+  type        = number
+  default     = 5000
+}
+
+variable "admin_gid" {
+  description = "[OPTIONAL] Fixed primary GID for the in-VM admin user (matches admin_uid; useradd gives the same-named group this GID). Per-VM override: vms.<name>.admin_gid"
+  type        = number
+  default     = 5000
+}
+
 variable "root_password" {
   description = "[OPTIONAL] Shared cloud-init root password (console/sudo) set inside each VM. Empty => no root password. Per-VM override: vms.<name>.root_password. Root SSH PASSWORD login stays disabled by the sshd hardening (key-only root)."
   type        = string
@@ -291,6 +307,8 @@ variable "vms" {
     admin_user             = optional(string)
     admin_password         = optional(string)
     admin_groups           = optional(list(string))
+    admin_uid              = optional(number)
+    admin_gid              = optional(number)
     shell                  = optional(string)
     admin_ssh_pubkey_file  = optional(string)
     root_password          = optional(string)

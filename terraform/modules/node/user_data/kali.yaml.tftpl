@@ -8,6 +8,7 @@ disable_root: false
 users:
   - name: ${admin_user}
     groups: [${admin_groups}]
+    uid: ${admin_uid}
     shell: ${shell}
     sudo: "ALL=(ALL) ALL"
     lock_passwd: false

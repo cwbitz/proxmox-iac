@@ -65,6 +65,14 @@ admin_user = "admin"                       # [OPTIONAL] empty => no admin user
 admin_password = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] empty => no admin password
 root_password  = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] in-VM root password (console/sudo); empty => none
 
+# Fixed UID:GID for the in-VM admin user. Default 5000:5000 = the "shared data
+# identity": the SAME numeric identity on the PVE host (host_admin_uid/gid) and
+# inside every VM, so shared data (e.g. NFS exports) keeps consistent ownership.
+# cloud-init sets the user's uid; useradd gives the same-named group the same gid.
+# Per-VM override: vms.<name>.admin_uid / admin_gid.
+admin_uid = 5000                           # [OPTIONAL]
+admin_gid = 5000                           # [OPTIONAL]
+
 # Fleet-wide defaults merged into each VM when the per-VM field is unset.
 vm_defaults = {
   admin_groups           = ["sudo"]                            # [OPTIONAL]
@@ -96,7 +104,8 @@ vm_defaults = {
 # must be a key of the generated `nodes` map. `image` is REQUIRED (a key of the
 # `vm_images` catalog in images.tf). Disk storage resolution:
 #   vms.<name>.disk_storage_id  >  nodes.<node_name>.storage_id  (both empty = error)
-# Per-VM overrides (OPTIONAL): admin_user / admin_password / admin_groups / shell /
+# Per-VM overrides (OPTIONAL): admin_user / admin_password / admin_uid / admin_gid /
+# admin_groups / shell /
 # admin_ssh_pubkey_file / root_ssh_pubkey_file / sshd_hardening_enabled / dns /
 # machine_type / cpu_type / bios / tpm / secure_boot / nic_model / scsihw /
 # disk_discard / disk_iothread / disk_ssd / hostpci / disk_storage_id / packages /

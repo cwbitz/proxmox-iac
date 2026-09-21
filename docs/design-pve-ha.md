@@ -50,7 +50,8 @@ These are independent axes and are deliberately phased (below).
   group; adding `pve-node-2` is an append. The Ansible role already runs
   per-host; per-host values are already factored into
   `host_vars/<host>/main.yml` + the per-host encrypted `vault.yml`
-  (`ansible`/`terraform`/`admin` users, fixed UIDs, sshd hardening toggle).
+  (`ansible`/`terraform`/`admin` users, the fixed 5000:5000 / 6000:6000 /
+  6001:6001 UID:GID scheme, sshd hardening toggle).
 - **Terraform per-node placement**: the pve role generates `nodes` (per-node
   `host` / `storage_id`) into `terraform/inventory.auto.tfvars`; each VM picks
   its node via the REQUIRED `node_name` and imports the image selected by
