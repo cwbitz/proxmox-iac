@@ -47,37 +47,42 @@ locals {
     debian = {
       groups   = ["sudo"]
       shell    = "/bin/bash"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io", "docker-compose", "docker-buildx"]
     }
     rhel = {
       groups   = ["wheel"]
       shell    = "/bin/bash"
-      packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
+      packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker", "podman-compose", "buildah"]
     }
     suse = {
       groups   = ["wheel"]
       shell    = "/bin/bash"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker", "docker-compose", "docker-buildx"]
     }
     arch = {
       groups   = ["wheel"]
       shell    = "/bin/bash"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker", "docker-compose", "docker-buildx"]
     }
     kali = {
       groups   = ["sudo"]
       shell    = "/bin/bash"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io", "docker-compose", "docker-buildx"]
     }
     freebsd = {
       groups = ["wheel"]
       shell  = "/bin/sh"
       # FreeBSD has no `docker` package; podman is the available engine.
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca_root_nss", "podman"]
+      # `podman-compose` ships as a Python-flavored port (py3XX-podman-compose),
+      # so install it by origin to keep the name release-independent; podman has
+      # no buildx, `buildah` is the image builder.
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca_root_nss", "podman", "buildah", "sysutils/podman-compose"]
     }
     nixos = {
-      groups   = ["wheel"]
-      shell    = "/bin/bash"
+      groups = ["wheel"]
+      shell  = "/bin/bash"
+      # Declarative packages live in the flake (ansible/nix-flake): the image
+      # bakes virtualisation.docker (with buildx/compose) + the base tools.
       packages = []
     }
     windows = {
