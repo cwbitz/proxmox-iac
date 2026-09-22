@@ -181,9 +181,8 @@ same cloud-config document).
 **NVIDIA RTX 3050 [10de:2582] on Debian 13** — the recipe in
 `terraform/terraform.tfvars` (`docker-1.extra_runcmd`) was real-machine
 tested: enable non-free, install the driver (auto-selected via `nvidia-detect`)
-+ `nvidia-smi` + `nvidia-container-toolkit`, then
-`nvidia-ctk runtime configure --runtime=docker`. A **reboot is required** before
-the driver is active. Containers then use:
++ `nvidia-smi` + `nvidia-container-toolkit`, then register the Docker runtime.
+A **reboot is required** before the driver is active. Containers then use:
 
 ```bash
 docker run --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
@@ -193,6 +192,39 @@ The `--gpus all` shorthand FAILS on this host with
 `nvidia-container-cli: initialization error: driver rpc error` (a toolkit +
 cgroup-v2 quirk of Debian's Docker 26.1.5; `no-cgroups = true` and CDI did not
 help).
+
+#### Durable Docker runtime registration
+A plain one-shot `nvidia-ctk runtime configure --runtime=docker` in
+`extra_runcmd` is **not** reliable on this host, for two independent reasons:
+
+- It runs inside the same `runcmd` block as the base package install; an
+  unrelated apt/dpkg error (e.g. `docker-buildx` vs `docker-buildx-plugin`)
+  aborts the block with `set -e` **before** the registration line runs.
+- The external `ansible-docker-stack-deployer` owns `/etc/docker/daemon.json`
+  and rewrites it (with `live-restore`, log-driver, metrics, ...), dropping the
+  `runtimes.nvidia` entry added at first boot.
+
+The verified recipe therefore installs a small idempotent script plus a systemd
+boot oneshot and path unit:
+
+- `/usr/local/sbin/nvidia-docker-runtime-configure` — exits immediately when
+  `daemon.json` already declares the `nvidia` runtime (so it never rewrites an
+  unchanged file, which would otherwise feed the path unit in a loop); else runs
+  `nvidia-ctk runtime configure --runtime=docker` and
+  `systemctl reload docker` (reload re-reads `runtimes`; `live-restore` keeps
+  containers up if a restart is needed).
+- `nvidia-docker-runtime.service` — `Type=oneshot`, `ConditionPathExists=/usr/bin/nvidia-ctk`,
+  `After=docker.service cloud-final.service` (the `cloud-final` ordering matters:
+  on images whose `/etc/machine-id` is truncated, cloud-init re-runs at boot and
+  rewrites `/etc/docker/daemon.json`); enabled at boot.
+- `nvidia-docker-runtime.path` — `PathChanged=/etc/docker/daemon.json`;
+  re-applies the registration whenever anything (e.g. the stack deployer)
+  rewrites the file.
+
+Because the path unit watches the file, the runtime is restored automatically
+after a deployer rewrite without waiting for a reboot. The units are written with
+`printf` (no shell heredoc): Terraform indents every `extra_runcmd` line, so an
+unquoted heredoc terminator would never match.
 
 ### Illustrative only
 AMD (in-tree `amdgpu` + firmware/(optional) ROCm; containers use

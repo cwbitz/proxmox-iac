@@ -159,9 +159,12 @@ vms = {
     # GPU driver install/init is USER-MAINTAINED: this project does NOT ship
     # per-OS/per-vendor drivers (they differ too much across OSes and hardware).
     # Put your own commands here. The only combo verified on real hardware is an
-    # NVIDIA RTX 3050 [10de:2582] on Debian (see terraform.tfvars for the tested
-    # recipe). AMD/Intel and other OS/vendor combinations in these examples are
-    # ILLUSTRATIVE ONLY — configure and debug them yourself.
+    # NVIDIA RTX 3050 [10de:2582] on Debian; the tested recipe (see
+    # terraform.tfvars) also registers the Docker nvidia runtime durably with a
+    # systemd path+oneshot pair, so it survives reboots and daemon.json rewrites
+    # (docs/runbooks.md -> GPU passthrough). AMD/Intel and other OS/vendor
+    # combinations in these examples are ILLUSTRATIVE ONLY — configure and debug
+    # them yourself.
     # extra_runcmd = [
     #   "echo one-off for this VM only",
     # ]

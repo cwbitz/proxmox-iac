@@ -334,9 +334,13 @@ whenever a new converged convention is decided.
     models differ too much across OSes to maintain. Put your own commands in
     `extra_runcmd`. The only combination verified on real hardware is an NVIDIA
     RTX 3050 [10de:2582] on Debian (driver + nvidia-smi + nvidia-container-toolkit
-    + `nvidia-ctk runtime configure`; reboot required; containers use
+    + a durable Docker runtime registration; reboot required; containers use
     `--runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all`, as the `--gpus all`
-    shorthand hits a toolkit/cgroup-v2 quirk on Debian's Docker). AMD/Intel and
+    shorthand hits a toolkit/cgroup-v2 quirk on Debian's Docker). The
+    registration is a systemd path+oneshot pair (not a one-shot `nvidia-ctk`
+    line), because the external `ansible-docker-stack-deployer` rewrites
+    `/etc/docker/daemon.json` and drops `runtimes.nvidia`; see
+    `docs/runbooks.md` -> GPU passthrough. AMD/Intel and
     other OS/vendor examples are illustrative only.
 - **Automation paths** are named end-to-end flows, one Make target each
   (`host-bootstrap`, `vm-fleet`, `deploy-all`), documented in
