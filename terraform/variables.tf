@@ -288,10 +288,21 @@ variable "vms" {
       rombar = optional(bool, true)
       usb3   = optional(bool, false)
     })), [])
-    # Base image to import (key into the `vm_images` catalog). [REQUIRED].
-    image = string
+    # Base image to import (key into the `vm_images` catalog). Set EXACTLY ONE
+    # of `image` or `nixos`; `nixos` selects a dedicated per-VM NixOS image.
+    image = optional(string)
+    # First-class per-VM NixOS: when set, this VM gets a DEDICATED NixOS image
+    # built from the flake by the generated bridge (`<name>.qcow2`, iso/none),
+    # containing the base tools plus these extra nixpkgs packages. Mutually
+    # exclusive with `image`; use `image = "nixos-generic"` for the shared
+    # fallback image instead.
+    nixos = optional(object({
+      packages = optional(list(string), [])
+      docker   = optional(bool, true)
+    }))
     # Optional package list override for the first-boot bootstrap (a per-family
-    # default is used otherwise). Ignored by the freebsd/nixos families.
+    # default is used otherwise). Ignored by the nixos family (packages are
+    # baked into the image via `nixos.packages`) and by images with os = "none".
     packages = optional(list(string))
     # Optional extra first-boot commands for THIS VM, appended to the base
     # template's `runcmd` inside the SAME cloud-config document. (Do NOT use a
@@ -358,7 +369,14 @@ variable "vms" {
   validation {
     condition = alltrue([
       for name, vm in var.vms :
-      contains(keys(var.vm_images), vm.image)
+      (vm.image != null) != (vm.nixos != null)
+    ])
+    error_message = "Each VM must set EXACTLY ONE of `image` (a `vm_images` catalog key) or `nixos` (a dedicated per-VM NixOS image). Use image = \"nixos-generic\" for the shared NixOS fallback."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      vm.nixos != null || contains(keys(var.vm_images), vm.image)
     ])
     error_message = "vms.<name>.image must be a key of the `vm_images` catalog (see images.tf)."
   }

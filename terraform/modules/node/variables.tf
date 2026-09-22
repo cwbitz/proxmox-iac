@@ -137,7 +137,15 @@ variable "vms" {
       rombar = optional(bool, true)
       usb3   = optional(bool, false)
     })), [])
-    image    = string
+    # Set EXACTLY ONE of `image` (a `vm_images` catalog key) or `nixos`.
+    image = optional(string)
+    # First-class per-VM NixOS: selects a DEDICATED image built from the flake
+    # (file `<name>.qcow2`, iso/none) by the generated bridge, with the base
+    # tools + these extra nixpkgs packages.
+    nixos = optional(object({
+      packages = optional(list(string), [])
+      docker   = optional(bool, true)
+    }))
     packages = optional(list(string))
     # Extra first-boot commands appended to the base runcmd (single document).
     # GPU driver setup is user-maintained (add your own commands here).
@@ -171,8 +179,18 @@ variable "vms" {
   validation {
     condition = alltrue([
       for name, vm in var.vms :
+      (vm.image != null) != (vm.nixos != null)
+    ])
+    error_message = "Each VM must set EXACTLY ONE of `image` (a `vm_images` catalog key) or `nixos` (a dedicated per-VM NixOS image). Use image = \"nixos-generic\" for the shared NixOS fallback."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
       length(vm.extra_runcmd) == 0 ||
-      contains(["debian", "rhel", "suse", "arch", "kali", "nixos"], var.images[vm.image].os)
+      contains(
+        ["debian", "rhel", "suse", "arch", "kali", "nixos"],
+        vm.nixos != null ? "nixos" : try(var.images[vm.image].os, ""),
+      )
     ])
     error_message = "vms.<name>.extra_runcmd is only supported for cloud-init OS families (debian/rhel/suse/arch/kali/nixos); it cannot be used with `none`, `freebsd` (nuageinit) or `windows` (cloudbase-init)."
   }

@@ -1,201 +1,297 @@
 ---
-# Build NixOS cloud-init VM images on the CONTROL NODE (which must have Nix +
-# nixos-generators installed), then place them on the PVE host's iso storage
-# for Terraform to import (disk.file_id). Run via `make ans-nixos-templates`.
-# Configure `nixos_templates` in group_vars/pve/vars.yml (name / flake_ref).
-# The Nix binary-cache substituter of the build machine is set from the same
-# package_mirror_provider / package_mirror_base_url used for the PVE host.
+# Build NixOS cloud-init VM images on a DEDICATED, disposable LXC builder on the
+# PVE host, then place them in `vm_image_iso_dir` for Terraform to import
+# (disk.file_id). Run via `make ans-nixos-templates` (which first runs
+# `nixos-images-sync` to regenerate the gitignored Terraform -> Nix bridge).
 #
-# This is a SEPARATE path from the Terraform image catalog: the qcow2 is
-# "compiled" from a NixOS flake (nixos-generators) instead of being downloaded.
-# The `openstack` format ships cloud-init, so the Terraform cloud-init user-data
-# injection (admin user / keys / sshd hardening) works unchanged.
+# Why a builder LXC: NixOS has no prebuilt cloud image and must be COMPILED; a
+# container keeps the Nix store/toolchain/build users OFF the hypervisor, gives
+# it a dedicated disk, can be resource-capped and destroyed after use, and
+# bind-mounts `vm_image_iso_dir` so the produced qcow2 needs NO transfer.
+#
+# TWO kinds of images are built:
+#   * the SHARED fallback template(s) from `nixos_templates` (shared image,
+#     selected with image = "nixos-generic");
+#   * one DEDICATED image per VM declared with the first-class `nixos` block in
+#     terraform.tfvars (list read from the generated bridge, generated/vms.json).
+#
+# The LXC template is selected by PATTERN (newest match), so no point-release
+# version is maintained in this repo (operator override: nixos_builder_template_pattern).
 
-- name: "NixOS templates: build on the control node (Nix builder)"
-  hosts: localhost
+- name: "NixOS builder: ensure + build in the builder LXC (PVE host)"
+  hosts: pve
   gather_facts: false
-  become: false
+  become: true
+  vars:
+    nb_vmid: "{{ nixos_builder_vmid | default(82900) }}"
+    nb_hostname: "{{ nixos_builder_hostname | default('nixos-builder') }}"
+    nb_storage: "{{ nixos_builder_storage | default('local-lvm') }}"
+    nb_disk: "{{ nixos_builder_disk_gb | default(32) }}"
+    nb_cores: "{{ nixos_builder_cores | default(8) }}"
+    nb_memory: "{{ nixos_builder_memory_mb | default(8192) }}"
+    nb_swap: "{{ nixos_builder_swap_mb | default(2048) }}"
+    nb_bridge: "{{ nixos_builder_bridge | default('vmbr0') }}"
+    nb_ip: "{{ nixos_builder_ip | default('dhcp') }}"
+    nb_cidr: "{{ nixos_builder_cidr | default(24) }}"
+    nb_gw: "{{ nixos_builder_gateway | default('') }}"
+    nb_ns: "{{ nixos_builder_nameservers | default('') }}"
+    nb_features: "{{ nixos_builder_features | default('nesting=1,keyctl=1') }}"
+    nb_template_pattern: "{{ nixos_builder_template_pattern | default('debian-13-standard_.*_amd64\\.tar\\.zst') }}"
+    nb_keep: "{{ nixos_builder_keep | default(true) }}"
+    nb_format: "{{ nixos_builder_format | default('openstack') }}"
+    nb_conf: "/etc/pve/lxc/{{ nb_vmid }}.conf"
+    nb_build_dir: "/root/nix-flake"
+    nb_out: "/out"
+    nb_local_tgz: "/tmp/proxmox-iac-nix-flake.tgz"
+    nb_remote_tgz: "/root/nix-flake.tgz"
+    nb_path: "/root/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
   tasks:
     - name: Load the shared PVE operator config and role defaults
       ansible.builtin.include_vars:
         file: "{{ item }}"
       loop:
-        - ../inventory/group_vars/pve/vars.yml
-        - ../roles/pve/defaults/main.yml
+        - "{{ playbook_dir }}/../inventory/group_vars/pve/vars.yml"
+        - "{{ playbook_dir }}/../roles/pve/defaults/main.yml"
 
-    - name: Check for the local PVE vault (holds vault_nixos_flake_ref)
+    - name: Check for the generated per-VM NixOS bridge
       ansible.builtin.stat:
-        path: "{{ playbook_dir }}/../inventory/group_vars/pve/vault.yml"
-      register: nixos_vault
+        path: "{{ playbook_dir }}/../nix-flake/generated/vms.json"
+      register: nixos_vms_bridge
 
-    - name: Load the PVE vault when present
+    - name: Load the generated per-VM NixOS bridge
       ansible.builtin.include_vars:
-        file: "{{ nixos_vault.stat.path }}"
-      when: nixos_vault.stat.exists
+        file: "{{ nixos_vms_bridge.stat.path }}"
+        name: nixos_bridge
+      when: nixos_vms_bridge.stat.exists
 
-    - name: Resolve the NixOS build directory
+    - name: Resolve the build list (shared fallback + per-VM) as [name, attr] pairs
       ansible.builtin.set_fact:
-        nixos_build_dir: "{{ lookup('env', 'HOME') }}/.cache/proxmox-iac/nixos-templates"
+        nb_subst_mirror: "{{ (package_mirror_active | default(false) | bool) | ternary(package_mirror_root ~ '/nix-channels/store ', '') }}"
+        nb_builds: >-
+          {{ ((nixos_templates | default([]) | map(attribute='name') | list)
+              | zip(nixos_templates | default([]) | map(attribute='flake_ref')
+                    | map('regex_replace', '^.*#', '')
+                    | map('regex_replace', '^nixosConfigurations[.]', '') | list)
+              | list)
+             + ((((nixos_bridge | default({})).vms | default([]) | map(attribute='name') | list))
+                | zip(((nixos_bridge | default({})).vms | default([]) | map(attribute='name') | list))
+                | list) }}
 
-    - name: Resolve the Nix profile binary paths
-      ansible.builtin.set_fact:
-        nix_default_bin: /nix/var/nix/profiles/default/bin
-        nix_profile_bin: "{{ lookup('env', 'HOME') }}/.nix-profile/bin"
-
-    - name: Check for nix on the build machine
-      ansible.builtin.shell: >-
-        command -v nix || test -x {{ nix_default_bin }}/nix
-      # noqa: command-instead-of-shell (command -v is a shell builtin)
-      changed_when: false
-      failed_when: false
-      register: nixos_nix_bin
-
-    - name: "Install Nix on the control node (opt-in: nix_install_enabled)"
-      when:
-        - nixos_nix_bin.rc != 0
-        - nix_install_enabled | default(false) | bool
-      become: true
-      block:
-        - name: Warn before the official Nix installer runs
-          ansible.builtin.debug:
-            msg: >-
-              nix_install_enabled=true: running the official multi-user Nix
-              installer. This is a SYSTEM-LEVEL change to the control node
-              (creates /nix, the nixbld group and a nix-daemon systemd unit)
-              and requires network + sudo. It is opt-in and OFF by default.
-
-        - name: Run the official multi-user Nix installer
-          ansible.builtin.shell: >-
-            set -o pipefail;
-            curl -fsSL https://nixos.org/nix/install | sh -s -- --daemon --yes
-          args:
-            executable: /bin/bash
-            creates: "{{ nix_default_bin }}/nix"
-
-    - name: Check for nixos-generate on the build machine
-      ansible.builtin.shell: >-
-        PATH="{{ nix_profile_bin }}:{{ nix_default_bin }}:$PATH"; command -v nixos-generate >/dev/null 2>&1
-      # noqa: command-instead-of-shell (command -v is a shell builtin)
-      changed_when: false
-      failed_when: false
-      register: nixos_gen_bin
-
-    - name: "Install nixos-generators (opt-in: nix_install_enabled)"
-      when:
-        - nixos_gen_bin.rc != 0
-        - nix_install_enabled | default(false) | bool
-      environment:
-        NIX_CONFIG: "experimental-features = nix-command flakes"
-      ansible.builtin.command: >-
-        {{ nix_default_bin }}/nix profile install nixpkgs#nixos-generators
-      register: nixos_generators_install
-      changed_when: nixos_generators_install.rc == 0
-
-    - name: Re-check the Nix tooling after any install
-      ansible.builtin.shell: >-
-        PATH="{{ nix_profile_bin }}:{{ nix_default_bin }}:$PATH"; command -v nix >/dev/null 2>&1 && command -v nixos-generate >/dev/null 2>&1
-      # noqa: command-instead-of-shell (command -v is a shell builtin)
-      changed_when: false
-      failed_when: false
-      register: nixos_tooling
-
-    - name: Assert Nix tooling is present on the build machine
-      ansible.builtin.assert:
-        that:
-          - nixos_tooling.rc == 0
-        fail_msg: >-
-          The control node (Nix builder) must have Nix and nixos-generators.
-          Install them: 'sh <(curl -L https://nixos.org/nix/install) --daemon',
-          then 'nix --extra-experimental-features "nix-command flakes" profile
-          install nixpkgs#nixos-generators'. Or set nix_install_enabled: true in
-          group_vars/pve/vars.yml to let this playbook install them (opt-in,
-          system-level change, needs network + sudo).
-
-    - name: Configure the Nix binary-cache substituter on the build machine
-      ansible.builtin.blockinfile:
-        path: /etc/nix/nix.conf
-        create: true
-        mode: "0644"
-        block: |
-          substituters = {{ package_mirror_root }}/nix-channels/store https://cache.nixos.org/
-          trusted-substituters = {{ package_mirror_root }}/nix-channels/store https://cache.nixos.org/
-      become: true
-      when: package_mirror_active
-
-    - name: Assert at least one NixOS template is configured
-      ansible.builtin.assert:
-        that:
-          - nixos_templates | default([]) | length > 0
-        fail_msg: >-
-          Configure nixos_templates in group_vars/pve/vars.yml
-          (name / vm_id / flake_ref) before building NixOS templates.
-
-    - name: Assert every NixOS template has a flake_ref (from the vault)
+    - name: Assert every shared NixOS template has a non-empty flake_ref (from the vault)
       ansible.builtin.assert:
         that:
           - item.flake_ref | default('') | length > 0
         fail_msg: >-
           nixos_templates '{{ item.name }}' has an empty flake_ref. Set
-          vault_nixos_flake_ref in group_vars/pve/vault.yml
-          (see group_vars/pve/vault.yml.example).
-      loop: "{{ nixos_templates }}"
+          vault_nixos_flake_ref in group_vars/pve/vault.yml (see vault.yml.example).
+      loop: "{{ nixos_templates | default([]) }}"
       loop_control:
         label: "{{ item.name }}"
 
-    - name: Create the NixOS build directory
-      ansible.builtin.file:
-        path: "{{ nixos_build_dir }}"
-        state: directory
-        mode: "0755"
+    - name: Assert at least one shared NixOS template is configured (the flake source)
+      ansible.builtin.assert:
+        that:
+          - nixos_templates | default([]) | length > 0
+        fail_msg: >-
+          Configure at least one entry in nixos_templates (group_vars/pve/vars.yml)
+          as the flake source; the shared fallback `nixos-generic` entry also
+          provides the per-VM images' flake base.
 
-    - name: Build each NixOS cloud-init image with nixos-generate
-      ansible.builtin.command: >-
-        nixos-generate -f {{ item.format | default('openstack') }}
-        --flake {{ item.flake_ref | regex_replace('#nixosConfigurations[.]', '#') }}
-        -o {{ nixos_build_dir }}/{{ item.name }}
-      environment:
-        PATH: "{{ nix_profile_bin }}:{{ nix_default_bin }}:{{ lookup('env', 'PATH') }}"
-        NIX_CONFIG: "experimental-features = nix-command flakes"
-      loop: "{{ nixos_templates }}"
+    - name: Discover the newest LXC template matching the pattern
+      ansible.builtin.shell: |
+        set -o pipefail
+        pveam update >/dev/null 2>&1 || true
+        pveam available --section system | awk '{print $2}' \
+          | grep -E '{{ nb_template_pattern }}' | sort -V | tail -1
+      args:
+        executable: /bin/bash
+      register: nb_tmpl
+      changed_when: false
+      failed_when: false
+
+    - name: Assert a matching LXC template exists
+      ansible.builtin.assert:
+        that:
+          - nb_tmpl.stdout | default('') | length > 0
+        fail_msg: >-
+          No LXC template matched '{{ nb_template_pattern }}'. Check `pveam
+          available --section system` / network, or set nixos_builder_template_pattern.
+
+    - name: Check whether the LXC template is present locally
+      ansible.builtin.stat:
+        path: "/var/lib/vz/template/cache/{{ nb_tmpl.stdout }}"
+      register: nb_tmpl_file
+
+    - name: Download the LXC template
+      ansible.builtin.command: pveam download local {{ nb_tmpl.stdout }}
+      when: not nb_tmpl_file.stat.exists
       changed_when: true
 
-    # nixos-generate's -o out-link is a DIRECTORY holding the image (e.g.
-    # nixos-image-openstack-*.qcow2). Normalize it to <name>.qcow2 so the import
-    # playbook has a stable file path.
-    - name: Locate the built NixOS image inside the out-link
-      ansible.builtin.find:
-        paths: "{{ nixos_build_dir }}/{{ item.name }}"
-        patterns: "*.qcow2"
-      register: nixos_built
-      loop: "{{ nixos_templates }}"
-      loop_control:
-        label: "{{ item.name }}"
+    - name: Check whether the builder container already exists
+      ansible.builtin.stat:
+        path: "{{ nb_conf }}"
+      register: nb_conf_stat
 
-    - name: Remove any stale normalized image (old out-link symlink)
-      ansible.builtin.file:
-        path: "{{ nixos_build_dir }}/{{ item.item.name }}.qcow2"
-        state: absent
-      loop: "{{ nixos_built.results }}"
-      loop_control:
-        label: "{{ item.item.name }}"
+    - name: Build the container network argument
+      ansible.builtin.set_fact:
+        nb_ip_arg: "{{ (nb_ip == 'dhcp') | ternary('ip=dhcp', 'ip=' ~ nb_ip ~ '/' ~ nb_cidr) }}"
+        nb_gw_arg: "{{ (nb_ip != 'dhcp' and (nb_gw | length > 0)) | ternary(',gw=' ~ nb_gw, '') }}"
+        nb_ns_arg: "{{ (nb_ns | length > 0) | ternary('--nameserver ' ~ nb_ns, '') }}"
 
-    - name: Normalize the built NixOS image to <name>.qcow2
-      ansible.builtin.copy:
-        src: "{{ item.files[0].path }}"
-        dest: "{{ nixos_build_dir }}/{{ item.item.name }}.qcow2"
-        remote_src: true
+    - name: Compose the container network string
+      ansible.builtin.set_fact:
+        nb_net0: "name=eth0,bridge={{ nb_bridge }},{{ nb_ip_arg }}{{ nb_gw_arg }}"
+
+    - name: Create the builder container
+      ansible.builtin.command: >-
+        pct create {{ nb_vmid }} local:vztmpl/{{ nb_tmpl.stdout }}
+        --hostname {{ nb_hostname }}
+        --cores {{ nb_cores }}
+        --memory {{ nb_memory }}
+        --swap {{ nb_swap }}
+        --rootfs {{ nb_storage }}:{{ nb_disk }}
+        --net0 "{{ nb_net0 | replace('\n', '') }}"
+        {{ nb_ns_arg }}
+        --features {{ nb_features }}
+        --unprivileged 0
+        --onboot 0
+        --description "NixOS image builder (managed by proxmox-iac; disposable)"
+      when: not nb_conf_stat.stat.exists
+      changed_when: true
+
+    - name: Ensure the builder container configuration (kvm device + iso bind mount)
+      ansible.builtin.command: "pct set {{ nb_vmid }} {{ item }}"
+      loop:
+        - "--cores {{ nb_cores }}"
+        - "--memory {{ nb_memory }}"
+        - "--swap {{ nb_swap }}"
+        - "--features {{ nb_features }}"
+        - "--dev0 path=/dev/kvm"
+        - "-mp0 {{ vm_image_iso_dir }},mp={{ nb_out }}"
+      changed_when: true
+
+    - name: Ensure the builder container is running
+      ansible.builtin.command: pct start {{ nb_vmid }}
+      register: nb_start
+      changed_when: nb_start.rc == 0
+      failed_when: false
+
+    - name: Wait for the container to accept `pct exec`
+      ansible.builtin.shell: "until pct exec {{ nb_vmid }} -- true 2>/dev/null; do sleep 2; done"
+      changed_when: false
+
+    - name: Grant build users access to /dev/kvm (needed for make-disk-image)
+      ansible.builtin.command: "pct exec {{ nb_vmid }} -- chmod 666 /dev/kvm"
+      changed_when: true
+
+    - name: Install the container prerequisites (curl/xz for the Nix installer)
+      ansible.builtin.shell: >-
+        pct exec {{ nb_vmid }} -- bash -c
+        'export DEBIAN_FRONTEND=noninteractive; command -v curl xz >/dev/null 2>&1
+        || (apt-get update -qq && apt-get install -y -qq curl xz-utils tar gzip)'
+      changed_when: false
+
+    - name: Check for Nix inside the builder container
+      ansible.builtin.command: "pct exec {{ nb_vmid }} -- bash -lc 'command -v nix'"
+      register: nb_nix
+      changed_when: false
+      failed_when: false
+
+    - name: Install Nix (multi-user) inside the builder container
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        pct exec {{ nb_vmid }} -- bash -c
+        'set -o pipefail; curl -fsSL https://nixos.org/nix/install | sh -s -- --daemon --yes'
+      when: nb_nix.rc != 0
+      changed_when: true
+
+    - name: Configure the Nix substituter (mirror-aware) + system features inside the container
+      ansible.builtin.shell: |
+        pct exec {{ nb_vmid }} -- bash -c '
+          set -e
+          CONF=/etc/nix/nix.conf; touch "$CONF"
+          grep -q "^substituters" "$CONF" || cat >> "$CONF" <<CONF
+
+        substituters = {{ nb_subst_mirror }}https://cache.nixos.org/
+        trusted-substituters = {{ nb_subst_mirror }}https://cache.nixos.org/
+        experimental-features = nix-command flakes
+        system-features = kvm
+        CONF
+          systemctl restart nix-daemon || true
+        '
+      changed_when: false
+
+    - name: Check for nixos-generate inside the builder container
+      ansible.builtin.command: "pct exec {{ nb_vmid }} -- bash -lc 'command -v nixos-generate'"
+      register: nb_gen
+      changed_when: false
+      failed_when: false
+
+    - name: Install nixos-generators inside the builder container
+      ansible.builtin.shell: >-
+        pct exec {{ nb_vmid }} -- bash -lc
+        'export NIX_CONFIG="experimental-features = nix-command flakes";
+        nix profile install nixpkgs#nixos-generators'
+      when: nb_gen.rc != 0
+      changed_when: true
+
+    - name: Archive the flake on the control node for transfer
+      community.general.archive:
+        path: "{{ playbook_dir }}/../nix-flake"
+        dest: "{{ nb_local_tgz }}"
+        format: gz
         mode: "0644"
-      loop: "{{ nixos_built.results }}"
-      loop_control:
-        label: "{{ item.item.name }}"
+      delegate_to: localhost
+      become: false
 
-- name: "NixOS templates: place the built images on the PVE host"
-  hosts: pve
-  gather_facts: false
-  become: true
-  tasks:
-    - name: Place each NixOS image for Terraform file_id import
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/../roles/pve/tasks/templates_nixos_item.yml"
-      loop: "{{ nixos_templates }}"
+    - name: Copy the flake archive to the PVE host
+      ansible.builtin.copy:
+        src: "{{ nb_local_tgz }}"
+        dest: "{{ nb_remote_tgz }}"
+        mode: "0644"
+
+    - name: Push the flake archive into the builder container
+      ansible.builtin.command: "pct push {{ nb_vmid }} {{ nb_remote_tgz }} {{ nb_remote_tgz }}"
+      changed_when: true
+
+    - name: Extract the flake inside the builder container
+      ansible.builtin.shell: >
+        pct exec {{ nb_vmid }} -- bash -c
+        'rm -rf {{ nb_build_dir }} && mkdir -p {{ nb_build_dir }} &&
+         tar -xzf {{ nb_remote_tgz }} -C {{ nb_build_dir }}'
+      changed_when: true
+
+    - name: Build the shared + per-VM NixOS images inside the builder container
+      ansible.builtin.shell: |
+        set -eo pipefail
+        pct exec {{ nb_vmid }} -- bash -lc '
+          set -eo pipefail
+          export PATH="{{ nb_path }}"
+          export NIX_CONFIG="experimental-features = nix-command flakes"
+          name="{{ item.0 }}"; attr="{{ item.1 }}"
+          rm -rf "/root/out-$name"
+          nixos-generate -f {{ nb_format }} \
+            --flake "path:{{ nb_build_dir }}/nix-flake#$attr" -o "/root/out-$name"
+          qcow=$(find -L "/root/out-$name" -name "*.qcow2" | head -1)
+          [ -n "$qcow" ] || { echo "ERROR: no qcow2 produced for $name" >&2; exit 1; }
+          cp -f "$qcow" "{{ nb_out }}/$name.qcow2"
+          echo "placed {{ vm_image_iso_dir }}/$name.qcow2"
+        '
+      loop: "{{ nb_builds }}"
       loop_control:
-        loop_var: tpl
+        label: "{{ item.0 }}"
+      changed_when: true
+
+    - name: Verify every built image is present in the iso store
+      ansible.builtin.shell: |
+        set -e
+        {% for pair in nb_builds %}
+        test -f "{{ vm_image_iso_dir }}/{{ pair[0] }}.qcow2" || { echo "ERROR: missing {{ pair[0] }}.qcow2 in {{ vm_image_iso_dir }}" >&2; exit 1; }
+        {% endfor %}
+        echo "all NixOS images present in {{ vm_image_iso_dir }}"
+      changed_when: false
+
+    - name: Optionally destroy the builder container after the build
+      ansible.builtin.shell: "pct stop {{ nb_vmid }} || true; pct destroy {{ nb_vmid }}"
+      when: not nb_keep
+      changed_when: true

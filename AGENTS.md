@@ -82,11 +82,21 @@ whenever a new converged convention is decided.
   variables. Do NOT recreate a `common` role.
 - **Variable naming across the two tool domains**: Ansible (`inventory/`) and
   Terraform (`terraform.tfvars`) are separate namespaces that never share a
-  file. Ansible variables are named naturally **without a blanket `pve_` prefix**
-  (the role only manages the PVE host, so there is no
+  **hand-maintained** file. Ansible variables are named naturally **without a
+  blanket `pve_` prefix** (the role only manages the PVE host, so there is no
   in-domain collision); prefix only to avoid a real collision with a Terraform
   variable name. Terraform's VM-fleet shared defaults live in the `vm_defaults`
   object; its PVE connection settings keep the `pve_*` prefix.
+- **Cross-domain data exchange (generated bridge, MANDATORY)**: derived data may
+  cross the Ansible <-> Terraform boundary ONLY through a **generated bridge**: a
+  file produced idempotently from a single source of truth by its owning tool,
+  labeled generated, gitignored, never hand-edited, and consumed (not authored)
+  by the other domain. Each bridge documents its source and direction.
+  Existing bridges: Ansible -> Terraform `terraform/{inventory,ansible}.auto.tfvars`,
+  `terraform/passthrough.auto.tfvars.json`, `terraform/nodes.auto.tf`; Terraform
+  -> build bridge `terraform console` (JSON of per-VM NixOS settings) ->
+  generated Nix under `ansible/nix-flake/generated/` for the per-VM NixOS
+  images. Validate references at plan/build time and keep a raw escape hatch.
 - **Role `defaults/` vs operator knobs (placement convention)**: `roles/pve/defaults/main.yml`
   holds ONLY (a) **static presets** / deployment-independent lookup tables
   (`package_mirror_presets`, `package_mirror_os_path`, `package_repo_profiles`,
@@ -584,29 +594,53 @@ whenever a new converged convention is decided.
   content; PVE download-url rejects `.qcow2`/`.xz` names for iso content, so
   those files use `.img`. There is NO
   `virt-customize` / `qm template` / clone; the first-boot customization
-  (timezone / NTP / mirror / packages / qemu-guest-agent / machine-id) lives in
+  (timezone / NTP / mirror / packages / qemu-guest-agent / a one-time machine-id) lives in
   the per-OS-family cloud-init user-data. The family default package list is the
   8 base tools (`wget` / `curl` / `sudo` / `vim` / `htop` / `rsync` /
-  `qemu-guest-agent` / `ca-certificates`) **plus a container engine** chosen per
-  family: `docker.io` (debian/ubuntu/kali), `docker` (suse/arch/freebsd), and
-  `podman-docker` (rhel — the RHEL repos ship no Docker engine, so the docker
-  CLI is provided by podman). A per-VM `packages = [...]` overrides the family
+  `qemu-guest-agent` / `ca-certificates`) **plus a container engine and its
+  compose/builder CLI** chosen per family: `docker.io` + `docker-compose` +
+  `docker-buildx` (debian/ubuntu/kali; Debian-native `docker compose` / `docker
+  buildx` plugins, so a Docker host is usable without Docker CE), `docker` +
+  `docker-compose` + `docker-buildx` (suse/arch), `podman-docker` +
+  `podman-compose` + `buildah` (rhel — the RHEL repos ship no Docker engine, so
+  the docker CLI is a podman shim; podman has no buildx, `buildah` is the
+  builder), and `podman` + `buildah` + `sysutils/podman-compose` (freebsd —
+  installed by port origin because `podman-compose` ships as a Python-flavored
+  `py3XX-` package). NixOS is declarative: its image bakes
+  `virtualisation.docker.enable` (nixpkgs `docker` bundles the buildx/compose
+  plugins) + the base tools in `ansible/nix-flake`, so its Terraform-side
+  `packages` list is intentionally empty (ignored — NixOS packages come from the
+  image; use the first-class `vms.<name>.nixos` block, below, for per-VM
+  packages). A per-VM `packages = [...]` overrides the family
   list. FreeBSD 15.1 uses **nuageinit** (not
   cloud-init): it needs a v2 network-config and writes the sshd hardening from
   `runcmd`; its base packages are installed with `pkg` and `qemu-guest-agent` is
   enabled (so `agent_enabled` is `true` like the other families). Never add a
   new device role/playbook for a VM OS — extend the Terraform catalog instead.
   NixOS is the only image still built by Ansible
-  (`make ans-nixos-templates`, `nixos-templates.yml`): compiled with
-  nixos-generators on a Nix-enabled control node (WSL Ubuntu / native Debian;
-  macOS NOT supported) and placed in `vm_image_iso_dir` for Terraform import.
-  `nix_install_enabled` (default `false`, operator knob) lets the playbook run
-  the official multi-user installer + `nixos-generators` with `become`
-  (system-level change: `/nix`, `nixbld`, `nix-daemon`); images are built from a
-  flake (`ansible/nix-flake`, nixpkgs pinned to `nixos-unstable`) selected via
-  `flake_ref` (`<flake>#<attribute>`, kept in the vault as
-  `vault_nixos_flake_ref`). No sshd hardening / users / password in any image —
-  those belong to the Terraform cloud-init user-data at VM creation.
+  (`make ans-nixos-templates`, `nixos-templates.yml`): it is COMPILED with
+  nixos-generators inside a **dedicated, disposable builder LXC** on the PVE
+  host (`nixos_builder_*` knobs; the LXC template is chosen by PATTERN so no
+  point-release is pinned), which keeps `/nix`, the `nixbld` users and the
+  build off the hypervisor, bind-mounts `vm_image_iso_dir` (zero transfer) and
+  is destroyed after the build unless `nixos_builder_keep`. Nix +
+  `nixos-generators` are installed automatically INSIDE that container (no
+  control-node Nix toolchain). Images land in `vm_image_iso_dir` for Terraform
+  import. TWO modes: the **shared fallback**
+  (`vms.<name>.image = "nixos-generic"`, one image from the `nixos_templates`
+  shared flake output) and a **dedicated per-VM image** declared with the
+  first-class `vms.<name>.nixos = { packages, docker }` block (image
+  `<name>.qcow2`, built from the generated bridge
+  `ansible/nix-flake/generated/vms.json`, which `make nixos-images-sync` writes
+  from `terraform console`). Each VM MUST set EXACTLY ONE of
+  `vms.<name>.image` / `vms.<name>.nixos` (validated). The flake ref MUST be a
+  local `path:` ref (the generated bridge is gitignored, so a git-based ref
+  cannot see it); the playbook copies the shipped flake (`ansible/nix-flake`,
+  nixpkgs pinned to `nixos-unstable`) into the container and builds
+  `path:/root/nix-flake/nix-flake#<attr>` (`nixos_templates[].flake_ref` provides
+  the attribute; `vault_nixos_flake_ref`). No sshd hardening / users / password
+  in any image — those belong to the Terraform cloud-init user-data at VM
+  creation.
 - **VM console (noVNC / xterm.js / SPICE)**: two booleans, set per VM
   (Terraform: `vm_defaults.console` + per-VM `vms.<name>.console`). `xtermjs`
   (default **true** for OS families that expose a serial console; **false** for

@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Generated bridge: Terraform -> Nix for the per-VM NixOS images.
+
+Single source of truth: `terraform.tfvars` (the `vms` map). This script asks
+Terraform to evaluate the per-VM `nixos` blocks and writes the result to
+`ansible/nix-flake/generated/vms.json`, which the flake imports to build one
+NixOS image per VM. The output file is GENERATED; never hand-edit it (it is
+gitignored). See AGENTS.md -> "Cross-domain data exchange (generated bridge)".
+
+Standard library only (no Terraform/HCL parsing here: Terraform itself
+evaluates the expression, so this stays version-proof).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+# Terraform expression: emit the per-VM NixOS settings as JSON. `jsonencode`
+# makes the console output trivially parseable (it is then double-encoded as a
+# quoted string by `terraform console`).
+EXPR = (
+    "jsonencode([for n, v in var.vms : "
+    "{ name = n, packages = v.nixos.packages, docker = v.nixos.docker } "
+    "if try(v.nixos, null) != null])"
+)
+
+
+def run_console(tf: str, tf_dir: str, var_file: str) -> str:
+    proc = subprocess.run(
+        [tf, f"-chdir={tf_dir}", "console", f"-var-file={var_file}"],
+        input=EXPR + "\n",
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stderr)
+        raise SystemExit(f"ERROR: `{tf} console` failed (rc={proc.returncode})")
+    out = proc.stdout.strip()
+    if not out:
+        raise SystemExit("ERROR: empty output from `terraform console`")
+    # `terraform console` prints the value on the last non-empty line; it can
+    # print warnings earlier, so take the last line.
+    return out.splitlines()[-1].strip()
+
+
+def decode(raw: str):
+    """Decode the console value: jsonencode -> JSON string -> JSON data."""
+    value = json.loads(raw)
+    if isinstance(value, str):
+        value = json.loads(value)
+    if not isinstance(value, list):
+        raise SystemExit(f"ERROR: expected a JSON list, got {type(value).__name__}")
+    return value
+
+
+def normalize(vms: list) -> list:
+    out = []
+    seen = set()
+    for vm in vms:
+        name = str(vm.get("name", "")).strip()
+        if not name:
+            raise SystemExit("ERROR: a vms entry with an empty name was produced")
+        if name in seen:
+            raise SystemExit(f"ERROR: duplicate VM name '{name}'")
+        seen.add(name)
+        packages = vm.get("packages") or []
+        if not isinstance(packages, list) or not all(isinstance(p, str) for p in packages):
+            raise SystemExit(f"ERROR: {name}.nixos.packages must be a list of strings")
+        docker = vm.get("docker")
+        if not isinstance(docker, bool):
+            raise SystemExit(f"ERROR: {name}.nixos.docker must be a boolean")
+        out.append({"name": name, "packages": packages, "docker": docker})
+    out.sort(key=lambda v: v["name"])
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--tf", default="terraform", help="terraform/tofu binary")
+    ap.add_argument("--tf-dir", default="terraform", help="Terraform root module dir")
+    ap.add_argument("--var-file", default="terraform.tfvars", help="var file, relative to --tf-dir")
+    ap.add_argument(
+        "--out",
+        default="ansible/nix-flake/generated/vms.json",
+        help="generated bridge output path",
+    )
+    args = ap.parse_args()
+
+    raw = run_console(args.tf, args.tf_dir, args.var_file)
+    vms = normalize(decode(raw))
+
+    payload = {
+        "_generated": "make nixos-images-sync (Terraform -> Nix bridge; DO NOT EDIT)",
+        "vms": vms,
+    }
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, indent=2, sort_keys=False) + "\n")
+
+    if vms:
+        print(f"nixos bridge: {out} ({len(vms)} per-VM config(s): {', '.join(v['name'] for v in vms)})")
+    else:
+        print(f"nixos bridge: {out} (no per-VM nixos VMs declared)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

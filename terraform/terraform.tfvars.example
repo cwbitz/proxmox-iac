@@ -101,18 +101,26 @@ vm_defaults = {
 
 # [REQUIRED] VM fleet. ip_cidr/gateway are the static-IPAM source of truth;
 # omit them for DHCP. node_name is REQUIRED (the PVE node that runs the VM) and
-# must be a key of the generated `nodes` map. `image` is REQUIRED (a key of the
-# `vm_images` catalog in images.tf). Disk storage resolution:
+# must be a key of the generated `nodes` map. Set EXACTLY ONE of `image` (a key
+# of the `vm_images` catalog in images.tf) or `nixos` (a dedicated per-VM NixOS
+# image built from the flake; see below). Disk storage resolution:
 #   vms.<name>.disk_storage_id  >  nodes.<node_name>.storage_id  (both empty = error)
 # Per-VM overrides (OPTIONAL): admin_user / admin_password / admin_uid / admin_gid /
 # admin_groups / shell /
 # admin_ssh_pubkey_file / root_ssh_pubkey_file / sshd_hardening_enabled / dns /
 # machine_type / cpu_type / bios / tpm / secure_boot / nic_model / scsihw /
 # disk_discard / disk_iothread / disk_ssd / hostpci / disk_storage_id / packages /
-# extra_runcmd.
+# extra_runcmd / nixos.
 # Per-VM backup (OPTIONAL): backup = { storage, schedule?, keep_*, mode, compress }
 # (storage is a PVE storage id such as "pbs-local" — distinct from the PBS
 # datastore). Alternatively set `backup_enabled = true` to use vm_backup_defaults.
+#
+# NixOS images: `image = "nixos-generic"` uses the SHARED fallback image (one
+# image for all NixOS VMs). For per-VM packages use the first-class `nixos`
+# block instead of `image`; each such VM gets its OWN image (`<name>.qcow2`)
+# built by `make ans-nixos-templates` (which first runs `make nixos-images-sync`,
+# the generated Terraform -> Nix bridge). The flake ref must be a local `path:`
+# (see group_vars/pve/vault.example -> vault_nixos_flake_ref).
 vms = {
   nas-01 = {
     vm_id        = 201
@@ -127,6 +135,25 @@ vms = {
     gateway      = "192.0.2.1"
     backup = { storage = "pbs-local" }
   }
+
+  # Per-VM NixOS: its own image, with the base tools + these extra nixpkgs
+  # packages (top-level attribute names). Uses `nixos` INSTEAD of `image`.
+  # nixos-vm-01 = {
+  #   vm_id     = 302
+  #   node_name = "pve-node-1"
+  #   nixos     = { packages = ["git", "jq", "python3"], docker = true }
+  #   cores     = 4
+  #   memory_mb = 4096
+  #   ip_cidr   = "192.0.2.22/24"
+  #   gateway   = "192.0.2.1"
+  # }
+
+  # Shared-fallback NixOS: the single `nixos-generic` image, no per-VM packages.
+  # nixos-shared-01 = {
+  #   vm_id     = 303
+  #   node_name = "pve-node-1"
+  #   image     = "nixos-generic"
+  # }
 
   docker-01 = {
     vm_id        = 301

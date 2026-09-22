@@ -24,15 +24,43 @@ locals {
     }
   }
 
+  # Effective image selection per VM. A VM sets EITHER `image` (a `vm_images`
+  # catalog key) OR the first-class `nixos` block. The `nixos` block selects a
+  # DEDICATED per-VM NixOS image (`<name>.qcow2`, iso/prepare=none) produced by
+  # the generated bridge (a separate Ansible build) — no catalog entry needed.
+  vm_nixos     = { for name, vm in var.vms : name => try(vm.nixos, null) }
+  vm_image_key = { for name, vm in var.vms : name => (vm.image != null ? vm.image : "nixos-${name}") }
+
+  # Synthesized catalog entries for the per-VM NixOS images, merged over the
+  # static catalog so every downstream image path (os / ostype / method /
+  # precheck) works uniformly. The full attribute shape keeps the map type
+  # identical to `var.images`.
+  synth_nixos_images = {
+    for name, vm in var.vms : "nixos-${name}" => {
+      os                 = "nixos"
+      method             = "iso"
+      prepare            = "none"
+      url                = null
+      mirror_path        = null
+      file_name          = "${name}.qcow2"
+      archive_name       = null
+      ostype             = "l26"
+      checksum           = null
+      checksum_algorithm = "sha256"
+    }
+    if vm.nixos != null
+  }
+  effective_images = merge(var.images, local.synth_nixos_images)
+
   # Image entry + OS family per VM.
-  vm_image = { for name, vm in var.vms : name => var.images[vm.image] }
-  vm_os    = { for name, vm in var.vms : name => var.images[vm.image].os }
+  vm_image = { for name, vm in var.vms : name => local.effective_images[local.vm_image_key[name]] }
+  vm_os    = { for name, vm in var.vms : name => local.effective_images[local.vm_image_key[name]].os }
 
   # Effective image download URL: an explicit catalog `url` wins; otherwise the
   # global `vm_image_mirror_root` + the entry's `mirror_path`; "" for prebuilt
   # images that are not downloaded (method="iso", prepare="none").
   image_url = {
-    for k, img in var.images : k => (
+    for k, img in local.effective_images : k => (
       try(img.url, null) != null && try(img.url, "") != ""
       ? img.url
       : (try(img.mirror_path, null) != null && try(img.mirror_path, "") != ""
@@ -218,28 +246,29 @@ locals {
   # Display: qxl => SPICE; otherwise VGA, whose VNC clipboard is always on.
   vm_vga = { for name, c in local.vm_console : name => c.spice ? "qxl" : "std" }
 
-  # Images referenced by this node's VMs.
-  used_images = distinct([for name, vm in var.vms : vm.image])
+  # Images referenced by this node's VMs (effective keys: catalog keys plus the
+  # synthesized `nixos-<vm>` per-VM NixOS images).
+  used_images = distinct([for name, vm in var.vms : local.vm_image_key[name]])
   import_images = {
-    for k, img in var.images : k => img
+    for k, img in local.effective_images : k => img
     if contains(local.used_images, k) && img.method == "import"
   }
   prepare_images = {
-    for k, img in var.images : k => img
+    for k, img in local.effective_images : k => img
     if contains(local.used_images, k) && img.method == "iso" && img.prepare != "none"
   }
   # Prebuilt images: method=iso + prepare=none. They are NOT downloaded by
   # Terraform, so they must already exist on the image storage; image_precheck
   # verifies this and fails with an actionable message.
   prebuilt_images = {
-    for k, img in var.images : k => img
+    for k, img in local.effective_images : k => img
     if contains(local.used_images, k) && img.method == "iso" && img.prepare == "none"
   }
   needs_import   = length(local.import_images) > 0
   needs_prepare  = length(local.prepare_images) > 0
   needs_prebuilt = length(local.prebuilt_images) > 0
 
-  vm_ostype = { for name, vm in var.vms : name => var.images[vm.image].ostype }
+  vm_ostype = { for name, vm in var.vms : name => local.effective_images[local.vm_image_key[name]].ostype }
 
   # Secure Boot (OVMF pre-enrolled keys) is OFF unless a VM opts in explicitly.
   # It is never required to boot a PVE guest (Windows 11 installs/boots without
@@ -509,7 +538,8 @@ resource "terraform_data" "image_precheck" {
       %{for k, img in local.prebuilt_images}
       ssh $ssh_opts ${var.ssh_user}@${var.node.host} "test -f \"$iso_root/template/iso/${img.file_name}\"" \
         || { echo "ERROR: prebuilt image for '${k}' not found: <${var.image_storage_id}>:iso/${img.file_name} (expected at $iso_root/template/iso/${img.file_name} on ${var.node_hostname})." >&2; \
-             echo "       Place the installed disk there as '<name>.img' (content may be qcow2/raw/vhdx/vmdk; auto-detected). Only ARCHIVES need a prepare mode + url: \"xz\" (.qcow2.xz) or \"tar-qcow2\" (.tar.xz)." >&2; exit 1; }
+             echo "       Place the installed disk there as '<name>.img' (content may be qcow2/raw/vhdx/vmdk; auto-detected). Only ARCHIVES need a prepare mode + url: \"xz\" (.qcow2.xz) or \"tar-qcow2\" (.tar.xz)." >&2; \
+             echo "       For a per-VM NixOS image (key 'nixos-<vm>'), build it with 'make ans-nixos-templates' (generated bridge), or use image = \"nixos-generic\" for the shared fallback." >&2; exit 1; }
       %{endfor}
       %{endif}
       echo "image precheck OK on ${var.node_hostname}"
@@ -736,7 +766,7 @@ resource "proxmox_virtual_environment_vm" "this" {
   disk {
     datastore_id = local.vm_storage[each.key]
     # method "import": uncompressed image downloaded as import content.
-    import_from = local.vm_image[each.key].method == "import" ? proxmox_virtual_environment_download_file.image_import[each.value.image].id : null
+    import_from = local.vm_image[each.key].method == "import" ? proxmox_virtual_environment_download_file.image_import[local.vm_image_key[each.key]].id : null
     # method "iso": prepared/prebuilt disk on an iso-content storage.
     file_id   = local.vm_image[each.key].method == "iso" ? "${var.image_storage_id}:iso/${local.vm_image[each.key].file_name}" : null
     interface = "scsi0"

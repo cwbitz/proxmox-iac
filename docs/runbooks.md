@@ -39,9 +39,8 @@ make ans-vault-init
 #    /mnt/c is mode 755 by default and Keychain cannot bypass this. The
 #    ssh-agent-load playbook loads such keys via stdin (`ssh-add - < key`), so
 #    no copy/chmod is needed. Check the pinned asset with `make verify-keychain-pin`.
-#    NixOS templates (make ans-nixos-templates) need nix + nixos-generators:
-#    `make check-nix-deps`. Set `nix_install_enabled: true` in vars.yml to let
-#    the playbook run the official Nix installer instead (opt-in, system-level).
+#    NixOS templates (make ans-nixos-templates) build inside a disposable LXC
+#    on the PVE host; no Nix toolchain is needed on the control node.
 
 # 3) First bootstrap on a fresh PVE host: fill root credentials ONCE, then run.
 #    The playbook probes every host and picks root (password then agent key) if
@@ -238,9 +237,12 @@ by the external `ansible-docker-stack-deployer`.
 
 1. Pick a free IP / VMID and record it in your own IPAM
 2. Add an entry to the `vms` map in `terraform/terraform.tfvars`
-   (with `image` = a key of the `vm_images` catalog in `terraform/images.tf`,
-   plus optional per-VM `admin_*` overrides and a `backup` block)
-3. `make tf-apply` (runs the image precheck + on-host preparation, then creates the VM)
+   (set EXACTLY ONE of `image` = a key of the `vm_images` catalog in
+   `terraform/images.tf`, or `nixos` = a per-VM NixOS block, plus optional
+   per-VM `admin_*` overrides and a `backup` block)
+3. `make tf-apply` (runs the image precheck + on-host preparation, then creates the VM).
+   For a per-VM `nixos` entry, first `make ans-nixos-templates` (builds the
+   dedicated `<name>.qcow2`; it also refreshes the generated bridge)
 
 > Copy-paste starting points: `terraform/examples/vms-by-os.tfvars.example`
 > has one fully-commented block per supported OS (with suggested minimum disk
@@ -495,7 +497,8 @@ Notes:
 | `arch-latest` | arch | import | yes |
 | `kali-2026.2-genericcloud` | kali | iso / `tar-qcow2` | yes |
 | `freebsd-15.1-basic-cloudinit-ufs` | freebsd | iso / `xz` | yes |
-| `nixos-generic` | nixos | iso / none (built by `make ans-nixos-templates`) | needs builder |
+| `nixos-generic` | nixos | iso / none (shared fallback; built by `make ans-nixos-templates`) | needs builder |
+| `nixos-<vm>` (synthesized) | nixos | iso / none (per-VM, from `vms.<name>.nixos`) | needs builder |
 | `windows-11` | windows | iso / none (hand-built installed disk, see design doc) | needs image |
 | `truenas-scale` | none | iso / none (prebuilt installed disk; NO cloud-init) | place image |
 | `openwrt` | none | iso / none (prebuilt; NO cloud-init) | place image |
@@ -557,37 +560,54 @@ Notes:
 
 NixOS has no official prebuilt cloud image, so it is the **only** image still
 built outside Terraform: `make ans-nixos-templates` (`nixos-templates.yml`)
-compiles it from a Nix flake on the **control node** (must have Nix +
-`nixos-generators`; WSL Ubuntu / native Debian, NOT macOS), then places the
-qcow2 on the PVE host's iso storage. Terraform imports it via `disk.file_id`
-(catalog entry `nixos-generic`).
+COMPILES it with nixos-generators inside a **dedicated, disposable builder LXC**
+on the PVE host, then places the qcow2 on the PVE host's iso storage. Terraform
+imports it via `disk.file_id`. This keeps `/nix`, the `nixbld` users and the
+build OFF the hypervisor, gives the builder a dedicated disk, and bind-mounts
+`vm_image_iso_dir` so the produced image needs **zero transfer**. No Nix
+toolchain is needed on the control node.
 
-- **Nix bootstrap (opt-in, OFF by default)**: set
-  `nix_install_enabled: true` in `group_vars/pve/vars.yml` and the playbook runs
-  the official multi-user Nix installer (`--daemon`) with `become`, then installs
-  `nixos-generators` into the user profile. This is a **system-level change** to
-  the control node (creates `/nix`, the `nixbld` group and a `nix-daemon`
-  systemd unit) and needs network + sudo. Leave it `false` to manage Nix
-  yourself. `make check-nix-deps` allows the run through when the switch is on,
-  otherwise it fails early with install instructions.
+Two modes (each VM sets EXACTLY ONE of `vms.<name>.image` / `vms.<name>.nixos`):
 
-- Configure `nixos_templates` in `group_vars/pve/vars.yml` (`name` /
-  `flake_ref`). `flake_ref` is a Nix flake reference
-  (`<flake-dir-or-URL>#<attribute>`, e.g. `nixosConfigurations.template`); its
-  base is a control-node path, so the value lives in the vault as
-  `vault_nixos_flake_ref`. The repo ships a minimal template flake at
-  `ansible/nix-flake` (nixpkgs pinned to `nixos-unstable`), so the default entry
-  works out of the box.
+- **Shared fallback** — `vms.<name>.image = "nixos-generic"`: one image built
+  from the `nixos_templates` shared flake output, used by every such VM.
+- **Dedicated per-VM image** — `vms.<name>.nixos = { packages, docker }`: its own
+  image `<name>.qcow2` containing the base tools + the listed nixpkgs packages,
+  built from the flake's `nixosConfigurations.<name>` output.
+
+- **Builder LXC (managed by the playbook)**: the playbook discovers the newest
+  matching LXC template by PATTERN (`nixos_builder_template_pattern`, default
+  `debian-13-standard_.*_amd64\.tar\.zst`) so no point-release is maintained,
+  then creates/reuses the container (`nixos_builder_*` knobs: vmid, cores,
+  memory, disk, storage, bridge, IP), passes `/dev/kvm` through and grants the
+  build users access, and installs Nix + `nixos-generators` INSIDE it. It is
+  destroyed after the build unless `nixos_builder_keep: true`.
+
+- **Generated bridge (Terraform -> Nix)**: the per-VM list is NOT written by
+  hand. `make nixos-images-sync` evaluates `terraform console` (the `vms` map is
+  the single source of truth) and writes the gitignored
+  `ansible/nix-flake/generated/vms.json`, which the flake imports.
+  `make ans-nixos-templates` runs `nixos-images-sync` first automatically. See
+  AGENTS.md -> "Cross-domain data exchange (generated bridge)".
+
+- Configure the shared `nixos_templates` in `group_vars/pve/vars.yml`
+  (`name` / `flake_ref`); the entry's attribute is the shared flake output
+  (e.g. `nixosConfigurations.template`). The playbook copies the shipped flake
+  (`ansible/nix-flake`, nixpkgs pinned to `nixos-unstable`) into the container
+  and builds `path:/root/nix-flake/nix-flake#<attr>` — hence a local `path:`
+  ref; the value lives in the vault as `vault_nixos_flake_ref`.
 - `format` defaults to `openstack` — the image ships **cloud-init**, so the
   Terraform cloud-init user-data injection (admin user / keys / sshd hardening)
   works unchanged.
-- The Nix **binary-cache substituter** on the build machine is set from the
+- The Nix **binary-cache substituter** inside the container is set from the
   same `package_mirror_provider` / `package_mirror_base_url`
-  (`substituters = <mirror>/nix-channels/store https://cache.nixos.org/`).
-  This is build-machine config, NOT baked into the image.
-- The built qcow2 is placed in `vm_image_iso_dir` (`/var/lib/vz/template/iso`)
-  and Terraform imports it via the `nixos-generic` catalog entry
-  (`vms.<name>.image = "nixos-generic"`).
+  (`substituters = <mirror>/nix-channels/store https://cache.nixos.org/`), and
+  `system-features = kvm` is set so `make-disk-image` can run. This is
+  build-machine config, NOT baked into the image.
+- The built qcow2 files are placed in `vm_image_iso_dir`
+  (`/var/lib/vz/template/iso`); Terraform imports the shared one via the
+  `nixos-generic` catalog entry and each per-VM one via its synthesized
+  `nixos-<name>` prebuilt entry (asserted by `image_precheck`).
 
 ## Terraform: choosing an image per VM + precheck
 

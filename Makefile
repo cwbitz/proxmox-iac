@@ -74,9 +74,9 @@ export ANSIBLE_VAULT_PASSWORD_FILE := $(ANSIBLE_VAULT_PASSWORD)
 
 .PHONY: help tf-backend encryption tf-lock-restore tf-lock-save state-key tf-init tf-fmt tf-plan tf-apply tf-destroy \
         check-deps check-ansible-collections install-sshpass-local install-passlib-local check-ssh-agent check-keychain \
-        keychain-fetch verify-keychain-pin agent-setup check-nix-deps \
+        keychain-fetch verify-keychain-pin agent-setup \
         ans-deps ans-lint host-bootstrap ans-pve ans-upgrade \
-        ans-nixos-templates ssh-agent-load ans-vault-init ans-vault-edit ans-vault-view \
+        ans-nixos-templates nixos-images-sync ssh-agent-load ans-vault-init ans-vault-edit ans-vault-view \
         deploy-all clean
 
 help: ## Show available targets
@@ -305,27 +305,6 @@ ssh-agent-load: check-keychain ## Load the PVE OS-user private keys into the Key
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/ssh-agent-load.yml
 
-check-nix-deps: ## Ensure the NixOS template builder prerequisites (nix + nixos-generators)
-	@auto=0; grep -Eq '^[[:space:]]*nix_install_enabled:[[:space:]]*true' "$(VARS_FILE)" 2>/dev/null && auto=1; \
-	missing=0; \
-	if ! command -v nix >/dev/null 2>&1 && ! test -x /nix/var/nix/profiles/default/bin/nix; then \
-		echo "MISSING: nix"; missing=1; \
-	fi; \
-	if ! command -v nixos-generators >/dev/null 2>&1 && ! test -x "$$HOME/.nix-profile/bin/nixos-generators"; then \
-		echo "MISSING: nixos-generators"; missing=1; \
-	fi; \
-	if [ "$$missing" = "1" ]; then \
-		if [ "$$auto" = "1" ]; then \
-			echo "nix_install_enabled=true: the playbook will install the missing Nix tooling (system-level; needs sudo + network)."; \
-		else \
-			echo "ERROR: NixOS builder prerequisites missing on the control node."; \
-			echo "Install:  sh <(curl -L https://nixos.org/nix/install) --daemon"; \
-			echo "          nix --extra-experimental-features 'nix-command flakes' profile install nixpkgs#nixos-generators"; \
-			echo "Or set nix_install_enabled: true in $(VARS_FILE) to auto-install (opt-in)."; \
-			exit 1; \
-		fi; \
-	fi
-
 ans-deps: check-deps check-ansible-collections ## Install control-node prerequisites + collections (only if missing)
 
 ans-lint: ans-deps ## Syntax check + ansible-lint
@@ -352,7 +331,12 @@ ans-upgrade: check-deps check-ansible-collections check-keychain ## PVE online d
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml -e require_fresh_install=false $(ANS_EXTRA)
 
-ans-nixos-templates: check-nix-deps check-ansible-collections check-keychain ## Build NixOS images and place them for Terraform import (control-node Nix builder)
+nixos-images-sync: tf-init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignored; see AGENTS.md "generated bridge")
+	@python3 $(ANS_DIR)/nix-flake/scripts/gen_vms.py \
+		--tf $(TF) --tf-dir $(TF_DIR) --var-file terraform.tfvars \
+		--out $(ANS_DIR)/nix-flake/generated/vms.json
+
+ans-nixos-templates: check-ansible-collections check-keychain nixos-images-sync ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos-templates.yml $(ANS_EXTRA)
 

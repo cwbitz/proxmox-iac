@@ -2,9 +2,20 @@
 #
 # This flake is the default source for the `nixos_templates` entry
 # `nixos-generic` (see ansible/inventory/group_vars/pve/vars.yml). The
-# nixos-templates playbook compiles `nixosConfigurations.template` with
-# `nixos-generators -f openstack` on a Nix-enabled control node and imports the
-# resulting qcow2 as a PVE template.
+# nixos-templates playbook compiles a `nixosConfigurations.<attr>` with
+# `nixos-generators -f openstack` on a Nix-enabled build machine and imports the
+# resulting qcow2 as a VM disk (no PVE template / clone).
+#
+# Outputs:
+#   * `template`    - the SHARED fallback image (one image for every NixOS VM;
+#                     selected on the Terraform side with image = "nixos-generic").
+#   * `<vm-name>`   - one DEDICATED image per VM declared with the first-class
+#                     `nixos` block in terraform.tfvars. The list is a GENERATED
+#                     bridge (Terraform -> Nix): `make nixos-images-sync` writes
+#                     generated/vms.json (gitignored) from `terraform console`;
+#                     absent => no per-VM images. `generated/vms.json` must be
+#                     present at eval time, so the flake ref must be a LOCAL path
+#                     (a git/URL ref cannot see the gitignored file).
 #
 # Conventions (same as the virt-customize pipeline):
 # - NO users / passwords / sshd hardening here — the Terraform cloud-init
@@ -13,45 +24,89 @@
 #   (nixos-unstable = latest); bump `system.stateVersion` to match the channel
 #   you pin (e.g. "26.05").
 #
-# To customize this template, extend the module list of
-# `nixosConfigurations.template` or point the `flake_ref` entry in vars.yml at
-# your own flake exposing a `nixosConfigurations.<name>` output.
+# To customize the shared template, extend the module list of `template`; to
+# customize a per-VM image, set `vms.<name>.nixos` in terraform.tfvars.
 
 {
-  description = "Minimal NixOS cloud-init VM template (openstack format)";
+  description = "NixOS cloud-init VM images (shared template + per-VM, openstack format)";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-  outputs = { self, nixpkgs }: {
-    nixosConfigurations.template = nixpkgs.lib.nixosSystem {
+  outputs = { self, nixpkgs }:
+    let
       system = "x86_64-linux";
-      modules = [
-        ({ pkgs, lib, ... }: {
-          system.stateVersion = "26.05";
 
-          boot.kernelParams = lib.mkForce [
-            "console=tty0"
-            "console=ttyS0,115200n8"
-            "panic=1"
-            "boot.panic_on_fail"
-            "nomodeset"
-          ];
-          systemd.services."serial-getty@ttyS0".enable = true;
-          systemd.services."serial-getty@ttyS0".serviceConfig.Restart = "always";
-          systemd.services."getty@tty1".enable = lib.mkForce true;
-          systemd.services."getty@tty1".serviceConfig.Restart = "always";
+      # Base tools, matching the cloud-init package set the other OS families get.
+      basePackages = pkgs: with pkgs; [ wget curl vim htop rsync cacert ];
 
-          services.cloud-init.enable = true;
-          services.qemuGuest.enable = true;
-          systemd.services.openstack-init.enable = false;
+      # Everything shared by the template and every per-VM image.
+      baseModule = { lib, ... }: {
+        system.stateVersion = "26.05";
 
-          boot.loader.grub.extraConfig = ''
-            serial --unit=0 --speed=115200 --word=8 --parity=no --stop=1
-            terminal_output console serial
-            terminal_input console serial
-          '';
+        boot.kernelParams = lib.mkForce [
+          "console=tty0"
+          "console=ttyS0,115200n8"
+          "panic=1"
+          "boot.panic_on_fail"
+          "nomodeset"
+        ];
+        systemd.services."serial-getty@ttyS0".enable = true;
+        systemd.services."serial-getty@ttyS0".serviceConfig.Restart = "always";
+        systemd.services."getty@tty1".enable = lib.mkForce true;
+        systemd.services."getty@tty1".serviceConfig.Restart = "always";
+
+        services.cloud-init.enable = true;
+        services.qemuGuest.enable = true;
+        systemd.services.openstack-init.enable = false;
+
+        boot.loader.grub.extraConfig = ''
+          serial --unit=0 --speed=115200 --word=8 --parity=no --stop=1
+          terminal_output console serial
+          terminal_input console serial
+        '';
+      };
+
+      # Container engine + CLI. nixpkgs' docker bundles the buildx/compose plugins
+      # and wires DOCKER_CLI_PLUGIN_DIRS, so `docker compose` / `docker buildx`
+      # work with no extra packages. `nixos.packages` adds extra nixpkgs
+      # attribute names (top-level attributes, e.g. "git", "jq").
+      vmModule = vm: { pkgs, ... }: {
+        virtualisation.docker.enable = vm.docker;
+        environment.systemPackages =
+          basePackages pkgs
+          ++ map
+            (n: pkgs.${n} or (throw "vms.${vm.name}.nixos.packages references an unknown nixpkgs attribute: ${n}"))
+            vm.packages;
+      };
+
+      templateModule = { pkgs, ... }: {
+        virtualisation.docker.enable = true;
+        environment.systemPackages = basePackages pkgs;
+      };
+
+      mkConfig = mods: nixpkgs.lib.nixosSystem {
+        inherit system;
+        modules = [ baseModule ] ++ mods;
+      };
+
+      # Generated bridge (gitignored). Absent => no per-VM images.
+      genFile = ./generated/vms.json;
+      genVms =
+        if builtins.pathExists genFile
+        then (builtins.fromJSON (builtins.readFile genFile)).vms or [ ]
+        else [ ];
+
+      perVm = builtins.listToAttrs (map
+        (vm: {
+          name = vm.name;
+          value = mkConfig [ (vmModule vm) ];
         })
-      ];
+        genVms);
+    in
+    {
+      # NOTE: "template" is reserved for the shared image; a VM must not use it.
+      nixosConfigurations = perVm // {
+        template = mkConfig [ templateModule ];
+      };
     };
-  };
 }
