@@ -259,8 +259,11 @@ whenever a new converged convention is decided.
   `/bin/sh` for FreeBSD). The node module renders a per-OS-family cloud-init
   user-data (`modules/node/user_data/<os>.yaml.tftpl`) that carries the whole
   first-boot bootstrap (timezone / NTP / mirror / packages / qemu-guest-agent /
-  machine-id) plus users/keys/hardening; FreeBSD instead uses nuageinit with a
-  v2 network-config. Hardware knobs default to `machine_type="q35"`,
+  a one-time machine-id) plus users/keys/hardening; FreeBSD instead uses nuageinit with a
+  v2 network-config. The machine-id is reset ONCE via a guard file outside
+  `/var/lib/cloud`; NEVER truncate `/etc/machine-id` on every boot — an
+  empty/changing machine-id makes cloud-init treat each boot as a new instance
+  and re-run (clobbering `/etc/docker/daemon.json` etc.). Hardware knobs default to `machine_type="q35"`,
   `cpu_type="host"`, `nic_model="virtio"`, `scsihw="virtio-scsi-pci"`,
   `disk_discard=true`, `disk_iothread=false`, `disk_ssd=false`. Per-VM backup
   jobs are declared with

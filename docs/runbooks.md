@@ -359,7 +359,7 @@ At VM creation, Terraform builds a `#cloud-config` snippet per OS family
 (`terraform/modules/node/user_data/<os>.yaml.tftpl`), uploaded as a PVE snippet
 and attached via `user_data_file_id`. It now carries BOTH the first-boot
 customization that the old PVE templates used to bake in (timezone, NTP, package
-mirror, base packages, qemu-guest-agent, machine-id reset) AND the
+mirror, base packages, qemu-guest-agent, a one-time machine-id) AND the
 users/keys/sshd-hardening that Terraform always injected:
 
 - `hostname` = VM name (`vms` map key) — set explicitly because custom
@@ -481,7 +481,7 @@ Notes:
   the host (`tar` + `qemu-img convert`); the provider's `zst` decompression
   cannot turn a tarball into a disk.
 - The kernel/systemd customization for every family (timezone / NTP / mirror /
-  packages / guest agent / machine-id) is in `modules/node/user_data/<os>.yaml.tftpl`.
+  packages / guest agent / one-time machine-id) is in `modules/node/user_data/<os>.yaml.tftpl`.
 - **Windows**: supported through a hand-built **cloudbase-init** golden image
   (PVE `citype=configdrive2`, `ostype=win11`, UEFI + TPM 2.0). Scaffolding is in
   place (`windows-11` catalog entry, `os=windows` user-data family, per-VM

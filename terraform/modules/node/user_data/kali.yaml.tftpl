@@ -62,7 +62,16 @@ runcmd:
   - DEBIAN_FRONTEND=noninteractive apt-get install -y ${join(" ", packages)}
   - systemctl enable --now qemu-guest-agent
   - hostnamectl set-hostname ${hostname}
-  - truncate -s 0 /etc/machine-id
+  # Unique machine-id, ONCE. NEVER truncate it on every boot: an empty/changing
+  # machine-id makes cloud-init treat each boot as a NEW instance and re-run all
+  # per-instance modules (clobbering daemon.json etc.). The guard file is outside
+  # /var/lib/cloud so it survives cloud-init re-runs.
+  - |
+    if [ ! -e /etc/machine-id.initialized ]; then
+      rm -f /etc/machine-id
+      systemd-machine-id-setup >/dev/null 2>&1 || true
+      touch /etc/machine-id.initialized
+    fi
 %{ if length(ntp_servers) > 0 }
   - sed -i 's|^#\?NTP=.*|NTP=${join(" ", ntp_servers)}|' /etc/systemd/timesyncd.conf
   - systemctl enable --now systemd-timesyncd
