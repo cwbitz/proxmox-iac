@@ -213,10 +213,11 @@ boot oneshot and path unit:
   `systemctl reload docker` (reload re-reads `runtimes`; `live-restore` keeps
   containers up if a restart is needed).
 - `nvidia-docker-runtime.service` — `Type=oneshot`, `ConditionPathExists=/usr/bin/nvidia-ctk`,
-  `After=docker.service cloud-config.service` (the `cloud-config` ordering matters:
-  cloud-init's `write_files` — which writes `/etc/docker/daemon.json` — runs in
-  the config stage, and ordering after `cloud-final` would DEADLOCK when the
-  service is started from within the runcmd); enabled at boot.
+  `After=docker.service cloud-config.service` (ordering matters: cloud-init's
+  `write_files` — which writes `/etc/docker/daemon.json` — runs in the INIT
+  (network) stage, before `cloud-config`; and `runcmd` is EXECUTED in the FINAL
+  stage, so ordering after `cloud-final` would DEADLOCK when the runcmd starts
+  this service); enabled at boot.
 - `nvidia-docker-runtime.path` — `PathChanged=/etc/docker/daemon.json`;
   re-applies the registration whenever anything (e.g. the stack deployer)
   rewrites the file.
