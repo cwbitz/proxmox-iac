@@ -63,9 +63,9 @@
       when: nixos_vms_bridge.stat.exists
 
     # Operator override wins; otherwise reuse an existing CT named nb_hostname;
-    # otherwise pick an unused id in 8000-8999 (smallest when free, else the
+    # otherwise pick an unused id in 80000-89999 (80000 when free, else the
     # highest in-range id + 1), skipping any already-used id.
-    - name: Determine the builder VMID (override, else auto in 8000-8999)
+    - name: Determine the builder VMID (override, else auto in 80000-89999)
       ansible.builtin.shell: |
         set -euo pipefail
         override="{{ nixos_builder_vmid | default('') }}"
@@ -73,9 +73,9 @@
         existing=$(pct list | awk 'NR>1 {print $1, $NF}' | grep -E "[[:space:]]{{ nb_hostname }}$" | awk '{print $1}' | head -1 || true)
         if [ -n "$existing" ]; then printf '%s\n' "$existing"; exit 0; fi
         used=$( { qm list | awk 'NR>1 {print $1}'; pct list | awk 'NR>1 {print $1}'; } | grep -E '^[0-9]+$' | sort -n || true )
-        cand=8000
+        cand=80000
         for id in $used; do
-          if [ "$id" -ge 8000 ] && [ "$id" -le 8999 ]; then cand=$((id + 1)); fi
+          if [ "$id" -ge 80000 ] && [ "$id" -le 89999 ]; then cand=$((id + 1)); fi
         done
         while printf '%s\n' "$used" | grep -qx "$cand"; do cand=$((cand + 1)); done
         printf '%s\n' "$cand"
