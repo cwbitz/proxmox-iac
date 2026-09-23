@@ -72,6 +72,11 @@
       # attribute names (top-level attributes, e.g. "git", "jq").
       vmModule = vm: { pkgs, ... }: {
         virtualisation.docker.enable = vm.docker;
+        # prometheus-node-exporter, driven by the same Terraform toggle
+        # (vms.<name>.node_exporter / vm_defaults.node_exporter). Baked into the
+        # image: changing it needs `make ans-nixos-templates` (rebuild). `or
+        # true` keeps a stale generated bridge (no node_exporter key) working.
+        services.prometheus.exporters.node.enable = vm.node_exporter or true;
         environment.systemPackages =
           basePackages pkgs
           ++ map
@@ -81,6 +86,10 @@
 
       templateModule = { pkgs, ... }: {
         virtualisation.docker.enable = true;
+        # The shared fallback image always ships node_exporter (no per-VM toggle:
+        # the image is shared). Use the first-class `nixos` block for per-VM
+        # control.
+        services.prometheus.exporters.node.enable = true;
         environment.systemPackages = basePackages pkgs;
       };
 

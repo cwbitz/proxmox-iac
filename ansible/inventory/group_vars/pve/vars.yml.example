@@ -53,7 +53,7 @@ permit_root_login: prohibit-password
 remove_enterprise_repo: true  # [OPTIONAL]
 no_subscription_repo_enabled: true  # [OPTIONAL]
 remove_subscription_nag: true  # [OPTIONAL]
-install_node_exporter: true  # [OPTIONAL]
+install_node_exporter: true  # [OPTIONAL] PVE-host node-exporter; unset => true (inline role default)
 
 # --- PVE API / clustering (Terraform bridge) ----------------------------------
 # Used by the pve role to build the Terraform endpoints. Standalone mode emits

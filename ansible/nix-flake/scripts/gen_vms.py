@@ -24,7 +24,8 @@ from pathlib import Path
 # quoted string by `terraform console`).
 EXPR = (
     "jsonencode([for n, v in var.vms : "
-    "{ name = n, packages = v.nixos.packages, docker = v.nixos.docker } "
+    "{ name = n, packages = v.nixos.packages, docker = v.nixos.docker, "
+    "node_exporter = coalesce(v.node_exporter, var.vm_defaults.node_exporter, true) } "
     "if try(v.nixos, null) != null])"
 )
 
@@ -73,7 +74,15 @@ def normalize(vms: list) -> list:
         docker = vm.get("docker")
         if not isinstance(docker, bool):
             raise SystemExit(f"ERROR: {name}.nixos.docker must be a boolean")
-        out.append({"name": name, "packages": packages, "docker": docker})
+        node_exporter = vm.get("node_exporter", True)
+        if not isinstance(node_exporter, bool):
+            raise SystemExit(f"ERROR: {name}.node_exporter must be a boolean")
+        out.append({
+            "name": name,
+            "packages": packages,
+            "docker": docker,
+            "node_exporter": node_exporter,
+        })
     out.sort(key=lambda v: v["name"])
     return out
 

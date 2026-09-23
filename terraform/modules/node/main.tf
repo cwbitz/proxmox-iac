@@ -203,6 +203,13 @@ locals {
     for name, vm in var.vms : name => coalesce(vm.sshd_hardening_enabled, var.vm_defaults.sshd_hardening_enabled, false)
   }
 
+  # Effective node-exporter toggle per VM: per-VM override > fleet default >
+  # true. false => the cloud-init templates omit the install/enable block
+  # entirely (no package, no service). NixOS ignores this (declarative image).
+  vm_node_exporter = {
+    for name, vm in var.vms : name => coalesce(vm.node_exporter, var.vm_defaults.node_exporter, true)
+  }
+
   # Effective DNS per VM: per-VM override > vm_defaults.dns > built-in default.
   vm_dns = {
     for name, vm in var.vms : name => {
@@ -401,6 +408,7 @@ locals {
           root_login_allowed      = local.vm_root_login_allowed[name]
           permit_root_login       = local.vm_permit_root_login[name]
           hardening               = local.vm_has_key[name] && local.vm_harden[name]
+          node_exporter           = local.vm_node_exporter[name]
           extra_runcmd_yaml       = local.vm_extra_runcmd_yaml[name]
         }
       )

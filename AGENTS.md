@@ -647,6 +647,17 @@ whenever a new converged convention is decided.
   the attribute; `vault_nixos_flake_ref`). No sshd hardening / users / password
   in any image — those belong to the Terraform cloud-init user-data at VM
   creation.
+- **VM node-exporter (prometheus-node-exporter)**: installed + enabled by
+  default in every cloud-init VM (debian / kali / rhel / suse / arch / freebsd)
+  from the per-OS cloud-init user-data; NixOS bakes it declaratively into the
+  image (`services.prometheus.exporters.node.enable`, fed through the same
+  generated bridge). Controlled by `vm_defaults.node_exporter` (default
+  **true**) with a per-VM `vms.<name>.node_exporter` override; `false` omits the
+  cloud-init block entirely (nothing installed, no service). `os = "none"`
+  (TrueNAS/OpenWrt) and `windows` are skipped (no cloud-init). The PVE host's
+  own node-exporter stays Ansible-owned (`install_node_exporter`). GPU metrics
+  are NOT node-exporter's job and are out of scope here — the external
+  container-stack project owns any GPU exporter container.
 - **VM console (noVNC / xterm.js / SPICE)**: two booleans, set per VM
   (Terraform: `vm_defaults.console` + per-VM `vms.<name>.console`). `xtermjs`
   (default **true** for OS families that expose a serial console; **false** for

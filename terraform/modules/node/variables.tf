@@ -161,6 +161,8 @@ variable "vms" {
     root_ssh_pubkey_file   = optional(string)
     permit_root_login      = optional(string)
     sshd_hardening_enabled = optional(bool)
+    # Per-VM node-exporter toggle (unset => vm_defaults.node_exporter => true).
+    node_exporter = optional(bool)
     dns = optional(object({
       domain  = optional(string)
       servers = optional(list(string))
@@ -323,6 +325,9 @@ variable "vm_defaults" {
       xtermjs = optional(bool)
       spice   = optional(bool, false)
     }), {})
+    # Install + enable prometheus-node-exporter in every cloud-init VM (default
+    # ON); false omits the cloud-init block. Per-VM override: vms.<name>.node_exporter.
+    node_exporter = optional(bool, true)
   })
   validation {
     condition = contains(

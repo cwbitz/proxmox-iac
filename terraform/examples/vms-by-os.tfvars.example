@@ -22,6 +22,12 @@
 #     qemu-guest-agent/ca-certificates) PLUS a container engine: `docker.io`
 #     (Debian/Ubuntu/Kali), `docker` (SUSE/Arch/FreeBSD), or `podman-docker`
 #     (RHEL family). Examples below list it explicitly for copy-paste clarity.
+#   * prometheus-node-exporter is installed+enabled by default for every
+#     cloud-init VM (independent of `packages`), controlled by `node_exporter`
+#     (vm_defaults / per-VM). Set `node_exporter = false` to skip it. NixOS
+#     bakes it into the image; os="none"/windows ignore it. GPU metrics are NOT
+#     provided by node_exporter (no NVIDIA/AMD collector upstream) — see
+#     docs/runbooks.md.
 #   * `user_data_extra` adds a per-INSTANCE cloud-init document (cloud-init
 #     families only), merged with the base via a MIME multipart — e.g. a
 #     passed-through GPU's guest driver. See terraform.tfvars.example.
@@ -50,6 +56,7 @@
 #   root_ssh_pubkey_file   = "~/.ssh/id_ed25519.pub"  # no fallback: omit => no root key
 #   permit_root_login      = "prohibit-password"      # or "no"
 #   sshd_hardening_enabled = true
+#   node_exporter          = true       # install+enable prometheus-node-exporter (default true)
 #   dns                    = { domain = "internal", servers = ["192.0.2.1"] }
 #   console                = { xtermjs = true, spice = false }
 # }

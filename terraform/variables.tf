@@ -156,6 +156,11 @@ variable "vm_defaults" {
       xtermjs = optional(bool)
       spice   = optional(bool, false)
     }), {})
+    # Install + enable prometheus-node-exporter in every cloud-init VM (default
+    # ON). The NixOS image bakes it declaratively from the same flag. Per-VM
+    # override: vms.<name>.node_exporter; false => the cloud-init block is not
+    # rendered at all (no install, no service).
+    node_exporter = optional(bool, true)
   })
   default = {}
   validation {
@@ -326,6 +331,11 @@ variable "vms" {
     root_ssh_pubkey_file   = optional(string)
     permit_root_login      = optional(string)
     sshd_hardening_enabled = optional(bool)
+    # Per-VM node-exporter toggle (unset => vm_defaults.node_exporter => true).
+    # false omits the cloud-init install/enable block entirely; ignored by the
+    # nixos family (baked into the image via the generated bridge) and by
+    # os = "none" / windows (no cloud-init).
+    node_exporter = optional(bool)
     # Per-VM DNS override (unset => vm_defaults.dns => built-in default).
     dns = optional(object({
       domain  = optional(string)

@@ -51,6 +51,15 @@ runcmd:
   - service qemu-guest-agent start
   - sh -c 'mkdir -p /usr/local/etc/sudoers.d; printf "%%wheel ALL=(ALL) ALL\n" > /usr/local/etc/sudoers.d/00-wheel; chmod 440 /usr/local/etc/sudoers.d/00-wheel'
 %{ endif }
+%{ if node_exporter }
+  # prometheus-node-exporter (default ON; opt out with
+  # vms.<name>.node_exporter = false). The FreeBSD port installs the service as
+  # `node_exporter` (not `prometheus-node-exporter`).
+  - env ASSUME_ALWAYS_YES=yes pkg update -f
+  - env ASSUME_ALWAYS_YES=yes pkg install -y sysutils/prometheus-node-exporter || { echo "[bootstrap] node-exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - sysrc node_exporter_enable="YES"
+  - service node_exporter start || { echo "[bootstrap] node-exporter start failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+%{ endif }
 %{ if length(docker_registry_mirrors) > 0 }
   # Docker Hub registry mirrors (nuageinit has no write_files-with-parents).
   - |

@@ -58,6 +58,12 @@ runcmd:
 %{ endif }
   - zypper --non-interactive install -y ${join(" ", packages)} || { echo "[bootstrap] base package install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - systemctl enable --now qemu-guest-agent || { echo "[bootstrap] qemu-guest-agent enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+%{ if node_exporter }
+  # prometheus-node-exporter (default ON; opt out with
+  # vms.<name>.node_exporter = false or vm_defaults.node_exporter = false).
+  - zypper --non-interactive install -y golang-github-prometheus-node_exporter || { echo "[bootstrap] node-exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - systemctl enable --now prometheus-node_exporter || { echo "[bootstrap] node-exporter enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+%{ endif }
   - hostnamectl set-hostname ${hostname}
   # Unique machine-id, ONCE. NEVER truncate it on every boot: an empty/changing
   # machine-id makes cloud-init treat each boot as a NEW instance and re-run all
