@@ -179,9 +179,15 @@ same cloud-config document).
 ### Verified on real hardware
 **NVIDIA RTX 3050 [10de:2582] on Debian 13** — the recipe in
 `terraform/terraform.tfvars` (`docker-1.extra_runcmd`) was real-machine
-tested: enable non-free, install the driver (auto-selected via `nvidia-detect`)
-+ `nvidia-smi` + `nvidia-container-toolkit`, then register the Docker runtime.
-A **reboot is required** before the driver is active. Containers then use:
+tested: purge any Debian-packaged NVIDIA driver, install the latest driver via
+NVIDIA's **CUDA apt repo** using the **open kernel modules** metapackage
+(`nvidia-open`) + `nvidia-smi` + `nvidia-container-toolkit`, then register the
+Docker runtime. **No driver version is pinned** — `nvidia-open` tracks the
+newest branch the GPU supports (RTX 3050 = Ampere, supported by the open modules
+from Turing onward). The recipe also blacklists nouveau **inside the guest**
+(the PVE host's blacklist does not apply to the VM kernel) and rebuilds the
+initramfs. A **reboot is required** before the driver is active.
+Containers then use:
 
 ```bash
 docker run --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
@@ -191,6 +197,49 @@ The `--gpus all` shorthand FAILS on this host with
 `nvidia-container-cli: initialization error: driver rpc error` (a toolkit +
 cgroup-v2 quirk of Debian's Docker 26.1.5; `no-cgroups = true` and CDI did not
 help).
+
+#### Why the CUDA repo instead of Debian's `nvidia-detect`
+Debian's `nvidia-detect` only recommends among the branches packaged in the
+**Debian** repositories; on Debian 13 (trixie) that is capped at
+`nvidia-driver` **550.163.01**, which is not the latest driver. It also cannot
+express "always newest", so it silently lags. NVIDIA's CUDA repo instead ships
+the current branches (580/590/595/610/...), and the `nvidia-open` metapackage
+always depends on the newest available branch for the detected GPU — so the
+recipe stays version-free and keeps tracking upstream on later `apt` upgrades.
+The Debian packages are purged first because the two package sets conflict and
+the proprietary and open kernel modules are mutually exclusive on disk.
+
+#### Guest still bound the GPU to nouveau (symptom + fix)
+The PVE **host** blacklists nouveau (written by the `passthrough` slice into the
+host initramfs so `vfio-pci` can claim the device). That blacklist does **NOT**
+apply inside the VM: the guest is a separate kernel with its own module state, so
+it must blacklist nouveau itself. If it doesn't, the guest boots with nouveau
+owning the passed-through GPU and the nvidia probe fails:
+
+```
+NVRM: GPU 0000:01:00.0 is already bound to nouveau.
+NVRM: No NVIDIA devices probed.
+NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.
+```
+
+The container then fails with a CDI/NVML error (`failed to initialize NVML:
+Driver Not Loaded`). The recipe blacklists nouveau in the guest on first boot; to
+apply it manually:
+
+```bash
+printf 'blacklist nouveau\noptions nouveau modeset=0\n' > /etc/modprobe.d/blacklist-nouveau.conf
+update-initramfs -u
+```
+
+A reboot is required for the initramfs change. Switching live without a reboot
+worked on this host (nouveau was not the console driver — the VM console is on
+the virtual VGA):
+
+```bash
+systemctl stop nvidia-persistenced
+modprobe -r nvidia_drm nvidia_modeset nvidia_uvm nvidia
+modprobe -r nouveau && modprobe nvidia && nvidia-smi
+```
 
 #### Durable Docker runtime registration
 A plain one-shot `nvidia-ctk runtime configure --runtime=docker` in
@@ -232,8 +281,9 @@ AMD (in-tree `amdgpu` + firmware/(optional) ROCm; containers use
 `--device=/dev/kfd --device=/dev/dri`) and Intel (in-tree `i915`/`xe` +
 media/OpenCL; containers use `--device=/dev/dri`) examples elsewhere in the repo
 are **for demonstration only**; other OS/vendor/model combinations must be
-configured and debugged by the operator. The container stack itself is deployed
-by the external `ansible-docker-stack-deployer`.
+configured and debugged by the operator. The container stack itself — including
+any GPU metrics exporter — is deployed by the external container-stack project
+(`ansible-docker-stack-deployer`), NOT here.
 
 ## Add a New VM
 
