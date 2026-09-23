@@ -23,7 +23,6 @@
   gather_facts: false
   become: true
   vars:
-    nb_vmid: "{{ nixos_builder_vmid | default(82900) }}"
     nb_hostname: "{{ nixos_builder_hostname | default('nixos-builder') }}"
     nb_storage: "{{ nixos_builder_storage | default('local-lvm') }}"
     nb_disk: "{{ nixos_builder_disk_gb | default(32) }}"
@@ -39,7 +38,6 @@
     nb_template_pattern: "{{ nixos_builder_template_pattern | default('debian-13-standard_.*_amd64\\.tar\\.zst') }}"
     nb_keep: "{{ nixos_builder_keep | default(false) }}"
     nb_format: "{{ nixos_builder_format | default('openstack') }}"
-    nb_conf: "/etc/pve/lxc/{{ nb_vmid }}.conf"
     nb_build_dir: "/root/nix-flake"
     nb_out: "/out"
     nb_local_tgz: "/tmp/proxmox-iac-nix-flake.tgz"
@@ -63,6 +61,33 @@
         file: "{{ nixos_vms_bridge.stat.path }}"
         name: nixos_bridge
       when: nixos_vms_bridge.stat.exists
+
+    # Operator override wins; otherwise reuse an existing CT named nb_hostname;
+    # otherwise pick an unused id in 8000-8999 (smallest when free, else the
+    # highest in-range id + 1), skipping any already-used id.
+    - name: Determine the builder VMID (override, else auto in 8000-8999)
+      ansible.builtin.shell: |
+        set -euo pipefail
+        override="{{ nixos_builder_vmid | default('') }}"
+        if [ -n "$override" ]; then printf '%s\n' "$override"; exit 0; fi
+        existing=$(pct list | awk 'NR>1 {print $1, $NF}' | grep -E "[[:space:]]{{ nb_hostname }}$" | awk '{print $1}' | head -1 || true)
+        if [ -n "$existing" ]; then printf '%s\n' "$existing"; exit 0; fi
+        used=$( { qm list | awk 'NR>1 {print $1}'; pct list | awk 'NR>1 {print $1}'; } | grep -E '^[0-9]+$' | sort -n || true )
+        cand=8000
+        for id in $used; do
+          if [ "$id" -ge 8000 ] && [ "$id" -le 8999 ]; then cand=$((id + 1)); fi
+        done
+        while printf '%s\n' "$used" | grep -qx "$cand"; do cand=$((cand + 1)); done
+        printf '%s\n' "$cand"
+      args:
+        executable: /bin/bash
+      register: nb_vmid_detected
+      changed_when: false
+
+    - name: Set the builder VMID and config path
+      ansible.builtin.set_fact:
+        nb_vmid: "{{ nb_vmid_detected.stdout | trim }}"
+        nb_conf: "/etc/pve/lxc/{{ nb_vmid_detected.stdout | trim }}.conf"
 
     - name: Resolve the build list (shared fallback + per-VM) as [name, attr] pairs
       ansible.builtin.set_fact:
