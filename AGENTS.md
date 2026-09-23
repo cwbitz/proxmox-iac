@@ -337,7 +337,13 @@ whenever a new converged convention is decided.
     cloud-init document/MIME part: cloud-init's cross-document merge treats
     `runcmd` as **last-wins**, so a second part silently DROPS the base's
     `runcmd` (mirror write / package install / guest agent) — verified on a live
-    VM. Cloud-init families only (debian/rhel/suse/arch/kali/nixos); `none` /
+    VM. cloud-init concatenates ALL runcmd items into ONE script, so a bare
+    `set -e`/`exit` in one item would abort the rest: each item is therefore
+    wrapped in a SUBSHELL by the renderer (`main.tf`), a failure records
+    `/run/proxmox-iac-runcmd.failed` (and stderr), and the base templates append
+    a sentinel that fails the runcmd if the marker exists (isolation + visibility
+    — a failing GPU step no longer blocks the nvidia units or the base setup).
+    Cloud-init families only (debian/rhel/suse/arch/kali/nixos); `none` /
     `freebsd` (nuageinit) / `windows` (cloudbase-init) are rejected by a
     plan-time validation. **GPU driver install/initialization is USER-MAINTAINED
     — this project does NOT ship it**: vendors (NVIDIA/AMD/Intel) and hardware

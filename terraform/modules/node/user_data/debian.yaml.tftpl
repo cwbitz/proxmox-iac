@@ -61,6 +61,7 @@ runcmd:
     # classic sources and any existing /etc/apt/mirrors/*.list; the explicit
     # write below then guarantees the Debian 13+ mirror+file:// indirection
     # files carry the mirror even if the image (re)creates them after the swap.
+    (
     set -e
     sed -i 's|https\?://deb\.debian\.org|${mirror_root}|g; s|https\?://security\.debian\.org|${mirror_root}|g; s|https\?://\([a-z0-9.-]*\.\)*archive\.ubuntu\.com|${mirror_root}|g; s|https\?://security\.ubuntu\.com|${mirror_root}|g; s|https\?://ports\.ubuntu\.com|${mirror_root}|g' /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources /etc/apt/mirrors/*.list 2>/dev/null || true
     sed -i 's|Types: deb deb-src|Types: deb|g' /etc/apt/sources.list.d/*.sources 2>/dev/null || true
@@ -69,10 +70,11 @@ runcmd:
       printf '%s\n' '${mirror_root}/debian' > /etc/apt/mirrors/debian.list
       printf '%s\n' '${mirror_root}/debian-security' > /etc/apt/mirrors/debian-security.list
     fi
+    ) || { echo "[bootstrap] apt mirror setup failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
 %{ endif }
-  - apt-get update
-  - DEBIAN_FRONTEND=noninteractive apt-get install -y ${join(" ", packages)}
-  - systemctl enable --now qemu-guest-agent
+  - apt-get update || { echo "[bootstrap] apt-get update failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y ${join(" ", packages)} || { echo "[bootstrap] base package install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - systemctl enable --now qemu-guest-agent || { echo "[bootstrap] qemu-guest-agent enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - hostnamectl set-hostname ${hostname}
   # Unique machine-id, ONCE. NEVER truncate it on every boot: an empty/changing
   # machine-id makes cloud-init treat each boot as a NEW instance and re-run all
@@ -94,3 +96,10 @@ runcmd:
   - rm -f /var/log/*.log
 
 ${extra_runcmd_yaml}
+  # Fail the runcmd (so cloud-init reports `error`) if any scoped step marked a
+  # failure, WITHOUT aborting the earlier steps.
+  - |
+    if [ -e /run/proxmox-iac-runcmd.failed ]; then
+      echo "ERROR: one or more first-boot runcmd steps failed (see above)" >&2
+      exit 1
+    fi

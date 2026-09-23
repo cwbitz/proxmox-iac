@@ -71,6 +71,7 @@ runcmd:
     # (Fedora /pub/fedora/linux, CentOS Stream /$contentdir). Unknown distros are
     # left untouched; if the chosen mirror does not carry the project, keep the
     # official repos instead.
+    (
     set -e
     [ -f /etc/os-release ] && . /etc/os-release || true
     case "$${ID:-}" in
@@ -103,10 +104,11 @@ runcmd:
     # mirrors (USTC) serve Rocky under /rocky — point the dnf var at the layout.
     [ "$${ID:-}" = rocky ] && echo rocky > /etc/dnf/vars/contentdir 2>/dev/null || true
     dnf -y clean all || true
+    ) || { echo "[bootstrap] dnf mirror setup failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
 %{ endif }
   - dnf -y install epel-release || true
-  - dnf -y install ${join(" ", packages)}
-  - systemctl enable --now qemu-guest-agent
+  - dnf -y install ${join(" ", packages)} || { echo "[bootstrap] base package install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - systemctl enable --now qemu-guest-agent || { echo "[bootstrap] qemu-guest-agent enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - hostnamectl set-hostname ${hostname}
   # Unique machine-id, ONCE. NEVER truncate it on every boot: an empty/changing
   # machine-id makes cloud-init treat each boot as a NEW instance and re-run all
@@ -128,3 +130,10 @@ runcmd:
   - rm -f /var/log/*.log
 
 ${extra_runcmd_yaml}
+  # Fail the runcmd (so cloud-init reports `error`) if any scoped step marked a
+  # failure, WITHOUT aborting the earlier steps.
+  - |
+    if [ -e /run/proxmox-iac-runcmd.failed ]; then
+      echo "ERROR: one or more first-boot runcmd steps failed (see above)" >&2
+      exit 1
+    fi

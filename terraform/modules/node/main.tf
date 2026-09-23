@@ -423,8 +423,19 @@ locals {
 
   # Render those commands as YAML block-scalar list items, indented to sit under
   # the base template's `runcmd:` (2 spaces for `-`, 4 for the body).
+  #
+  # cloud-init concatenates ALL runcmd items into ONE script, so a bare `set -e`
+  # (or `exit`) inside a user command would abort every later item. Each entry is
+  # therefore wrapped in a SUBSHELL so its `set -e`/`exit` are scoped, and a
+  # failure is recorded (marker + stderr) instead of aborting the rest. The base
+  # templates append a final sentinel that fails the runcmd if the marker exists.
+  vm_extra_runcmd_wrapped = {
+    for name, cmds in local.vm_extra_runcmd : name => [
+      for c in cmds : "(\n${c}\n) || { echo \"[extra_runcmd:${name}] a step failed; continuing\" >&2; touch /run/proxmox-iac-runcmd.failed; }"
+    ]
+  }
   vm_extra_runcmd_yaml = {
-    for name, cmds in local.vm_extra_runcmd : name => join("\n", [
+    for name, cmds in local.vm_extra_runcmd_wrapped : name => join("\n", [
       for c in cmds : "  - |\n${join("\n", [for line in split("\n", chomp(c)) : "    ${line}"])}"
     ])
   }

@@ -38,3 +38,10 @@ runcmd:
 %{ endif }
 
 ${extra_runcmd_yaml}
+  # Fail the runcmd (so cloud-init reports `error`) if any scoped step marked a
+  # failure, WITHOUT aborting the earlier steps.
+  - |
+    if [ -e /run/proxmox-iac-runcmd.failed ]; then
+      echo "ERROR: one or more first-boot runcmd steps failed (see above)" >&2
+      exit 1
+    fi
