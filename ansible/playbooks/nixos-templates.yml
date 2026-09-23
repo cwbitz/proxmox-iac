@@ -37,7 +37,7 @@
     nb_ns: "{{ nixos_builder_nameservers | default('') }}"
     nb_features: "{{ nixos_builder_features | default('nesting=1,keyctl=1') }}"
     nb_template_pattern: "{{ nixos_builder_template_pattern | default('debian-13-standard_.*_amd64\\.tar\\.zst') }}"
-    nb_keep: "{{ nixos_builder_keep | default(true) }}"
+    nb_keep: "{{ nixos_builder_keep | default(false) }}"
     nb_format: "{{ nixos_builder_format | default('openstack') }}"
     nb_conf: "/etc/pve/lxc/{{ nb_vmid }}.conf"
     nb_build_dir: "/root/nix-flake"
@@ -180,15 +180,28 @@
       ansible.builtin.shell: "until pct exec {{ nb_vmid }} -- true 2>/dev/null; do sleep 2; done"
       changed_when: false
 
+    - name: Wait for the container network (default route; DHCP or static)
+      ansible.builtin.shell: |
+        set -eo pipefail
+        for _ in $(seq 1 60); do
+          if pct exec {{ nb_vmid }} -- bash -c 'ip route | grep -q default' 2>/dev/null; then
+            echo "network ready"; exit 0
+          fi
+          sleep 2
+        done
+        echo "ERROR: builder container has no default route after 120s (check nixos_builder_ip / DHCP)" >&2
+        exit 1
+      changed_when: false
+
     - name: Grant build users access to /dev/kvm (needed for make-disk-image)
       ansible.builtin.command: "pct exec {{ nb_vmid }} -- chmod 666 /dev/kvm"
       changed_when: true
 
     - name: Install the container prerequisites (curl/xz for the Nix installer)
       ansible.builtin.shell: >-
+        set -o pipefail;
         pct exec {{ nb_vmid }} -- bash -c
-        'export DEBIAN_FRONTEND=noninteractive; command -v curl xz >/dev/null 2>&1
-        || (apt-get update -qq && apt-get install -y -qq curl xz-utils tar gzip)'
+        'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y -qq curl xz-utils tar gzip'
       changed_when: false
 
     - name: Check for Nix inside the builder container
