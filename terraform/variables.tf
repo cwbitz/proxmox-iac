@@ -446,4 +446,14 @@ variable "vms" {
     ])
     error_message = "vms.<name>.upgrade_time must be HH:MM (24-hour), e.g. 03:00."
   }
+  validation {
+    # Static networking needs BOTH ip_cidr and gateway; DHCP needs neither.
+    # Defining only one is ambiguous (an empty gateway would be passed to PVE /
+    # the guest network-config).
+    condition = alltrue([
+      for name, vm in var.vms :
+      (trimspace(coalesce(vm.ip_cidr, "")) == "") == (trimspace(coalesce(vm.gateway, "")) == "")
+    ])
+    error_message = "vms.<name>: set BOTH ip_cidr and gateway (static IP) or NEITHER (DHCP) — defining only one is not allowed."
+  }
 }
