@@ -7,13 +7,11 @@ D=/var/lib/prometheus/node-exporter
 BLACKLIST='${blacklist_regex}'
 install -d -m 0755 "$D"
 
-# --- node-exporter textfile collector (systemd drop-in) -----------------------
-for u in prometheus-node_exporter prometheus-node-exporter; do
-  if [ -e "/usr/lib/systemd/system/$u.service" ] || [ -e "/etc/systemd/system/$u.service" ]; then
-    install -d -m 0755 "/etc/systemd/system/$u.service.d"
-    printf '%s\n' '[Service]' "Environment=ARGS=--collector.textfile.directory=$D" "Environment=OPTIONS=--collector.textfile.directory=$D" > "/etc/systemd/system/$u.service.d/10-textfile.conf"
-  fi
-done
+# --- node-exporter textfile collector -----------------------------------------
+# The openSUSE unit runs `node_exporter $ARGS` with
+# EnvironmentFile=/etc/sysconfig/prometheus-node_exporter; an EnvironmentFile
+# OVERRIDES a systemd drop-in Environment=, so write ARGS into that file.
+printf 'ARGS="--collector.textfile.directory=%s"\n' "$D" > /etc/sysconfig/prometheus-node_exporter
 systemctl daemon-reload
 systemctl restart prometheus-node_exporter >/dev/null 2>&1 || systemctl restart prometheus-node-exporter >/dev/null 2>&1 || true
 

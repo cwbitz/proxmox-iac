@@ -11,13 +11,10 @@ D=/var/lib/prometheus/node-exporter
 BLACKLIST='${blacklist_regex}'
 install -d -m 0755 "$D"
 
-# --- node-exporter textfile collector (systemd drop-in) -----------------------
-for u in prometheus-node-exporter prometheus-node_exporter; do
-  if [ -e "/usr/lib/systemd/system/$u.service" ] || [ -e "/etc/systemd/system/$u.service" ]; then
-    install -d -m 0755 "/etc/systemd/system/$u.service.d"
-    printf '%s\n' '[Service]' "Environment=ARGS=--collector.textfile.directory=$D" "Environment=OPTIONS=--collector.textfile.directory=$D" > "/etc/systemd/system/$u.service.d/10-textfile.conf"
-  fi
-done
+# --- node-exporter textfile collector -----------------------------------------
+# The Arch unit runs `prometheus-node-exporter $NODE_EXPORTER_ARGS` with
+# EnvironmentFile=/etc/conf.d/prometheus-node-exporter; write the args there.
+printf 'NODE_EXPORTER_ARGS="--collector.textfile.directory=%s"\n' "$D" > /etc/conf.d/prometheus-node-exporter
 systemctl daemon-reload
 systemctl restart prometheus-node-exporter >/dev/null 2>&1 || true
 
