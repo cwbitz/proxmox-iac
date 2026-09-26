@@ -667,9 +667,11 @@ whenever a new converged convention is decided.
   generated bridge). Controlled by `vm_defaults.node_exporter` (default
   **true**) with a per-VM `vms.<name>.node_exporter` override; `false` omits the
   cloud-init block entirely (nothing installed, no service). `os = "none"`
-  (TrueNAS/OpenWrt) and `windows` are skipped (no cloud-init). The PVE host's
-  own node-exporter stays Ansible-owned (`install_node_exporter`). GPU metrics
-  are NOT node-exporter's job and are out of scope here — the external
+  (TrueNAS/OpenWrt) and `windows` are skipped (no cloud-init). FreeBSD installs
+  the port origin **`sysutils/node_exporter`** (renamed from the now-gone
+  `sysutils/prometheus-node-exporter`); the service is `node_exporter`. The PVE
+  host's own node-exporter stays Ansible-owned (`install_node_exporter`). GPU
+  metrics are NOT node-exporter's job and are out of scope here — the external
   container-stack project owns any GPU exporter container.
 - **Guest OS upgrade policy (`unattended-upgrades`-class + node-exporter metrics)**:
   `vm_defaults.upgrade_policy` (per-VM `vms.<name>.upgrade_policy`) selects

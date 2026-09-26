@@ -26,6 +26,17 @@ users:
 %{ endif }
 
 runcmd:
+  # FreeBSD cloud images ship WITHOUT SSH host keys, so the boot-time sshd start
+  # fails and the guest is UNREACHABLE until something generates them. Generate
+  # keys + start sshd FIRST, before the (slow) package installs below.
+  - service sshd start
+  # nuageinit does NOT apply the root `passwd` from the users list (it applies
+  # only non-root user passwords), so set the root password hash explicitly
+  # (`pw -H 0` reads the already-hashed value; console/sudo only when
+  # permit_root_login=no).
+%{ if root_password != "" }
+  - printf '%s\n' '${root_password_hash}' | pw usermod root -H 0
+%{ endif }
   - cp /usr/share/zoneinfo/${timezone} /etc/localtime
 %{ if freebsd_pkg_mirror != "" }
   # Point pkg(8) at the mirror reflector (a /usr/local/etc override wins over
@@ -52,11 +63,12 @@ runcmd:
   - sh -c 'mkdir -p /usr/local/etc/sudoers.d; printf "%%wheel ALL=(ALL) ALL\n" > /usr/local/etc/sudoers.d/00-wheel; chmod 440 /usr/local/etc/sudoers.d/00-wheel'
 %{ endif }
 %{ if node_exporter }
-  # prometheus-node-exporter (default ON; opt out with
-  # vms.<name>.node_exporter = false). The FreeBSD port installs the service as
-  # `node_exporter` (not `prometheus-node-exporter`).
+  # node_exporter (default ON; opt out with vms.<name>.node_exporter = false).
+  # The FreeBSD port origin is `sysutils/node_exporter` (it was renamed from
+  # `sysutils/prometheus-node-exporter`, which no longer exists) and it installs
+  # the service as `node_exporter`.
   - env ASSUME_ALWAYS_YES=yes pkg update -f
-  - env ASSUME_ALWAYS_YES=yes pkg install -y sysutils/prometheus-node-exporter || { echo "[bootstrap] node-exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - env ASSUME_ALWAYS_YES=yes pkg install -y sysutils/node_exporter || { echo "[bootstrap] node-exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - sysrc node_exporter_enable="YES"
   - service node_exporter start || { echo "[bootstrap] node-exporter start failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
 %{ endif }
