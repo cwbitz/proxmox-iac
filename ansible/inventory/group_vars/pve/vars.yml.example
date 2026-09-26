@@ -115,3 +115,12 @@ nixos_templates: []
 #   nixos_builder_ip: dhcp            # or a static IP (also set cidr/gateway/nameservers)
 #   nixos_builder_template_pattern: 'debian-13-standard_.*_amd64\.tar\.zst'
 #   nixos_builder_keep: false         # true = keep the builder warm between runs
+
+# --- PBS datastore maintenance (GC + verification) --------------------------
+# GC reclaims the chunks of pruned snapshots; verification checks chunk/snapshot
+# integrity and populates each snapshot's "Verify State" (without it every
+# snapshot shows "None"). BOTH are DATSTORE-GLOBAL (not per-VM). Defaults shown.
+#   pbs_gc_schedule: "daily"           # PBS calendar; a value is required or GC never runs
+#   pbs_verify_job_id: "autoverify"    # verification job name
+#   pbs_verify_schedule: "sat 03:00"   # weekly window (systemd calendar)
+#   pbs_verify_outdated_after: 30      # re-verify snapshots older than N days

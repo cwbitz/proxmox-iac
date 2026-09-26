@@ -251,6 +251,46 @@
         {{ pbs_role }} --auth-id {{ pbs_user }}
       changed_when: false
 
+    # --- Datastore maintenance: GC + verification ---------------------------
+    # GC reclaims the chunks of pruned snapshots; verification checks chunk /
+    # snapshot integrity and populates each snapshot's "Verify State" (without
+    # it every snapshot shows "None"). BOTH are datastore-global (NOT per-VM).
+    # Operator knobs (group_vars/pve/vars.yml): pbs_gc_schedule (default daily),
+    # pbs_verify_job_id / pbs_verify_schedule (default weekly) /
+    # pbs_verify_outdated_after. A changed schedule needs the verify job removed
+    # or `verify-job update` (this task only creates it when missing).
+    - name: Check the current datastore GC schedule
+      ansible.builtin.command: >-
+        grep -qE '^[[:space:]]+gc-schedule[[:space:]]+{{ pbs_gc_schedule | default('daily') }}$'
+        /etc/proxmox-backup/datastore.cfg
+      changed_when: false
+      failed_when: false
+      register: pbs_gc_schedule_ok
+
+    - name: Set the PBS datastore GC schedule
+      ansible.builtin.command: >-
+        proxmox-backup-manager datastore update {{ pbs_datastore_name }}
+        --gc-schedule {{ pbs_gc_schedule | default('daily') }}
+      changed_when: true
+      when: pbs_gc_schedule_ok.rc != 0
+
+    - name: List PBS verification jobs
+      ansible.builtin.command: proxmox-backup-manager verify-job list --output-format json
+      changed_when: false
+      register: pbs_verify_jobs
+
+    - name: Create the PBS verification job (when missing)
+      ansible.builtin.command: >-
+        proxmox-backup-manager verify-job create {{ pbs_verify_job_id | default('autoverify') }}
+        --store {{ pbs_datastore_name }}
+        --schedule "{{ pbs_verify_schedule | default('sat 03:00') }}"
+        --ignore-verified true
+        --outdated-after {{ pbs_verify_outdated_after | default(30) }}
+      changed_when: true
+      when: >-
+        (pbs_verify_job_id | default('autoverify')) not in
+        (pbs_verify_jobs.stdout | from_json | map(attribute='id') | list)
+
     - name: List registered datastores
       ansible.builtin.command: proxmox-backup-manager datastore list
       changed_when: false
