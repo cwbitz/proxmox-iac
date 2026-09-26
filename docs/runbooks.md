@@ -422,9 +422,10 @@ PVE host or VMs.
   to `~/.bashrc` that runs `eval "$(keychain agent start --eval --quiet)"`, so
   every new shell reconnects to the one long-running agent. Without the block,
   the relevant Make targets still start/reuse the agent themselves.
-- **Load the PVE keys:** `make ssh-agent-load` loads the per-host keys derived
-  from the vault pubkey paths into the Keychain agent. Keys are decrypted only
-  into agent memory; they are never written in the clear.
+- **Load the PVE keys:** `make ssh-agent-load` loads the per-host private keys
+  recorded explicitly in the vault (`vault_host_*_ssh_privkey_file`) into the
+  Keychain agent. The private path is not derived from the public one. Keys are
+  kept only in agent memory; they are never written in the clear.
 - **Reboot / wipe:** the agent's keys are memory-only. After a reboot (or
   `keychain wipe`) run `make ssh-agent-load` again; the agent itself is restarted
   automatically on the next shell.

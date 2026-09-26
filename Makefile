@@ -296,7 +296,7 @@ check-ssh-agent: check-keychain ## Ensure the Keychain ssh-agent is running with
 		echo "ssh-agent: Keychain agent running with identities loaded"; \
 	else \
 		echo "ERROR: the Keychain ssh-agent has no identities loaded."; \
-		echo "Load the PVE users' keys (derived from the vault public-key paths):"; \
+		echo "Load the PVE users' keys (from the vault private-key paths):"; \
 		echo "  make ssh-agent-load"; \
 		exit 1; \
 	fi

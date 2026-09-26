@@ -1,11 +1,11 @@
 ---
 # Load the control-node private keys for the PVE host OS users into the RUNNING
 # SSH agent. The SSH agent is key-based, not path-based: it simply holds private
-# keys, and the target's authorized_keys decides which one is accepted. To make
-# the agent's key set precise, this playbook derives each private key from the
-# PUBLIC key path recorded in the per-host vault
-# (vault_host_{ansible,terraform,admin,root}_ssh_pubkey_file minus the trailing
-# '.pub'), so the operator does not have to remember the paths.
+# keys, and the target's authorized_keys decides which one is accepted. The
+# private-key paths are recorded EXPLICITLY in the per-host vault, next to the
+# matching public-key paths
+# (vault_host_{ansible,terraform,admin,root}_ssh_privkey_file), so the agent's
+# key set is precise without deriving the private path from the public one.
 #
 # Prerequisites: the Keychain-managed agent must be reachable in THIS shell.
 # Run via `make ssh-agent-load`, which starts/reuses it with
@@ -32,28 +32,26 @@
           `make ssh-agent-load` (starts/reuses the agent and loads the PVE
           keys), or `make agent-setup` to initialize it in every new shell.
 
-    - name: "Collect the configured public-key file paths (per host)"
+    - name: "Collect the configured private-key file paths (per host)"
       ansible.builtin.set_fact:
-        agent_pubkey_files: >-
-          {{ (agent_pubkey_files | default([])) +
-             [ hostvars[item].vault_host_ansible_ssh_pubkey_file | default(''),
-               hostvars[item].vault_host_terraform_ssh_pubkey_file | default(''),
-               hostvars[item].vault_host_admin_ssh_pubkey_file | default(''),
-               hostvars[item].vault_host_root_ssh_pubkey_file | default('') ] }}
+        agent_private_keys: >-
+          {{ (agent_private_keys | default([])) +
+             [ hostvars[item].vault_host_ansible_ssh_privkey_file | default(''),
+               hostvars[item].vault_host_terraform_ssh_privkey_file | default(''),
+               hostvars[item].vault_host_admin_ssh_privkey_file | default(''),
+               hostvars[item].vault_host_root_ssh_privkey_file | default('') ] }}
       loop: "{{ pve_hosts }}"
       loop_control:
         label: "{{ item }}"
 
-    - name: "Derive the unique private-key paths (public key minus a trailing .pub)"
+    - name: "Reduce to the unique configured private-key paths"
       ansible.builtin.set_fact:
-        agent_private_keys: >-
-          {{ agent_pubkey_files | select | map('regex_replace', '\.pub$', '')
-             | unique | list }}
+        agent_private_keys: "{{ agent_private_keys | select | unique | list }}"
 
-    - name: "Warn when no public-key paths are configured"
+    - name: "Warn when no private-key paths are configured"
       ansible.builtin.debug:
         msg: >-
-          No vault_host_*_ssh_pubkey_file values found (no hosts, or empty
+          No vault_host_*_ssh_privkey_file values found (no hosts, or empty
           vaults). Nothing to load.
       when: agent_private_keys | length == 0
 

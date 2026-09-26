@@ -175,7 +175,9 @@ whenever a new converged convention is decided.
   `host_ansible_password` (per-host, auto-generated), `vault_host_admin_user` /
   `vault_host_ansible_ssh_pubkey_file` / `vault_host_admin_ssh_pubkey_file` /
   `vault_host_root_ssh_pubkey_file` / `vault_host_terraform_ssh_pubkey_file`
-  (per-host, operator-set),
+  (installed to the host as authorized_keys) / `vault_host_{ansible,admin,root,terraform}_ssh_privkey_file`
+  (loaded into the control-node agent by `make ssh-agent-load`) (per-host,
+  operator-set),
   `vault_host_root_password` / `vault_nixos_flake_ref` (pve/group vault,
   operator-set), `vault_pbs_backup_password` / `vault_nut_slave_password` /
   `vault_nut_admin_password` (pve/group vault, auto-generated). The `vault_*` name is
@@ -189,9 +191,11 @@ whenever a new converged convention is decided.
   `ansible` key via the Keychain ssh-agent. All key probes use `BatchMode`;
   root/ansible KEY auth always goes through the agent, so there is no key-path
   variable. `make ssh-agent-load`
-  loads the keys by deriving each private key from the per-host vault's recorded
-  public-key path (`vault_host_{ansible,terraform,admin}_ssh_pubkey_file` minus
-  `.pub`), so the agent's key set is precise without storing a private-key path.
+  loads the PVE OS-user private keys into the agent; the private-key paths are
+  recorded EXPLICITLY in the per-host vault
+  (`vault_host_{ansible,terraform,admin,root}_ssh_privkey_file`, next to their
+  public-key counterparts) — the private path is no longer derived from the
+  public one, so the agent's key set is precise and unambiguous.
   A host with no working credential fails loudly (the probe is the authoritative
   credential check; `preflight.yml` only asserts cluster quorum).
   The chosen connection vars are injected per-run with `add_host`,
@@ -375,7 +379,7 @@ whenever a new converged convention is decided.
   prechecks gate the flows: `check-deps` (install `sshpass` if missing) and
   `check-keychain` (auto-install the pinned Keychain agent) on the Ansible paths;
   on `tf-apply`/`tf-destroy` (and thus `vm-fleet`) `ssh-agent-load` first
-  auto-loads the PVE keys derived from the vault pubkey paths, then
+  auto-loads the PVE keys from the per-host vault private-key paths, then
   `check-ssh-agent` verifies the Keychain agent holds identities (the bpg
   provider uses `agent = true`); the agent is started/reused by the Make targets
   themselves (`keychain agent start --eval`), so no manual `eval` is needed.
