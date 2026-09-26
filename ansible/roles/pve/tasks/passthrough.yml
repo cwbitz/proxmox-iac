@@ -413,7 +413,7 @@
       ansible.builtin.set_fact:
         pci_mapping_ids: >-
           {{ (pci_mappings_raw.stdout | default('[]', true) | from_json) | map(attribute='id') | list }}
-        pci_mapping_paths: >-
+        pci_mapping_maps: >-
           {%- set d = {} -%}
           {%- for m in (pci_mappings_raw.stdout | default('[]', true) | from_json) -%}
           {%-   set _ = d.update({m.id: (m.map | default([]) | join(';'))}) -%}
@@ -436,7 +436,12 @@
         - pcie_prereqs_ok
         - item.name not in (pci_mapping_ids | default([]))
 
-    - name: Update PVE PCI resource mappings whose device path changed
+    # Compare the FULL detected map string, not just the device path: the
+    # `iommugroup` (and `subsystem-id`) can change independently of the BDF
+    # (BIOS/kernel/hardware change), and a stale value makes `qm start` fail
+    # with "PCI device mapping invalid (hardware probably changed):
+    # 'iommugroup' does not match". Keep the mapping converged to sysfs.
+    - name: Update PVE PCI resource mappings whose detected properties changed
       ansible.builtin.command: >-
         pvesh set /cluster/mapping/pci/{{ item.name }}
         --map {{ pci_device_props.results[ansible_loop.index0].stdout | quote }}
@@ -448,7 +453,7 @@
       when:
         - pcie_prereqs_ok
         - item.name in (pci_mapping_ids | default([]))
-        - ('path=' ~ item.pci_address) not in ((pci_mapping_paths | default({}))[item.name] | default(''))
+        - (pci_device_props.results[ansible_loop.index0].stdout | trim) != ((pci_mapping_maps | default({}))[item.name] | default(''))
 
     - name: Note that a reboot is required for passthrough to take effect
       ansible.builtin.debug:
