@@ -122,10 +122,13 @@ variable "vm_images" {
     # Built by `make ans-nixos-templates` (control-node Nix builder) and placed
     # on the PVE host's iso storage; Terraform imports it via file_id.
     "nixos-generic" = {
-      os        = "nixos"
-      method    = "iso"
-      prepare   = "none"
-      file_name = "nixos-generic.qcow2"
+      os      = "nixos"
+      method  = "iso"
+      prepare = "none"
+      # `.img` (not `.qcow2`): PVE directory `iso` storage rejects `.qcow2` in a
+      # `file_id` ("unable to parse directory volume name"); the content format
+      # is auto-detected at import.
+      file_name = "nixos-generic.img"
     }
     # Windows 11 installed disk. There is NO free ready-made cloud image, so it
     # is built out-of-band (Packer, Hyper-V or manual + sysprep) and must ship

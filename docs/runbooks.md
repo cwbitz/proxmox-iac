@@ -294,7 +294,7 @@ any GPU metrics exporter — is deployed by the external container-stack project
    per-VM `admin_*` overrides and a `backup` block)
 3. `make tf-apply` (runs the image precheck + on-host preparation, then creates the VM).
    For a per-VM `nixos` entry, first `make ans-nixos-templates` (builds the
-   dedicated `<name>.qcow2`; it also refreshes the generated bridge)
+   dedicated `<name>.img`; it also refreshes the generated bridge)
 
 > Copy-paste starting points: `terraform/examples/vms-by-os.tfvars.example`
 > has one fully-commented block per supported OS (with suggested minimum disk
@@ -625,7 +625,7 @@ Two modes (each VM sets EXACTLY ONE of `vms.<name>.image` / `vms.<name>.nixos`):
 - **Shared fallback** — `vms.<name>.image = "nixos-generic"`: one image built
   from the `nixos_templates` shared flake output, used by every such VM.
 - **Dedicated per-VM image** — `vms.<name>.nixos = { packages, docker }`: its own
-  image `<name>.qcow2` containing the base tools + the listed nixpkgs packages,
+  image `<name>.img` containing the base tools + the listed nixpkgs packages,
   built from the flake's `nixosConfigurations.<name>` output.
 
 - **Builder LXC (managed by the playbook)**: the playbook discovers the newest

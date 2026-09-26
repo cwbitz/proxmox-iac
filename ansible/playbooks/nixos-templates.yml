@@ -7,7 +7,7 @@
 # Why a builder LXC: NixOS has no prebuilt cloud image and must be COMPILED; a
 # container keeps the Nix store/toolchain/build users OFF the hypervisor, gives
 # it a dedicated disk, can be resource-capped and destroyed after use, and
-# bind-mounts `vm_image_iso_dir` so the produced qcow2 needs NO transfer.
+# bind-mounts `vm_image_iso_dir` so the produced disk (qcow2 content, `.img` name) needs NO transfer.
 #
 # TWO kinds of images are built:
 #   * the SHARED fallback template(s) from `nixos_templates` (shared image,
@@ -51,9 +51,16 @@
         - "{{ playbook_dir }}/../inventory/group_vars/pve/vars.yml"
         - "{{ playbook_dir }}/../roles/pve/defaults/main.yml"
 
-    - name: Check for the generated per-VM NixOS bridge
+    # The generated bridge lives on the CONTROL node (it is produced by
+    # `nixos-images-sync` there), so the check MUST run locally — otherwise the
+    # stat runs on the PVE host, never finds the file, and the per-VM images are
+    # silently skipped.
+    - name: Check for the generated per-VM NixOS bridge (control node)
       ansible.builtin.stat:
         path: "{{ playbook_dir }}/../nix-flake/generated/vms.json"
+      delegate_to: localhost
+      become: false
+      run_once: true
       register: nixos_vms_bridge
 
     - name: Load the generated per-VM NixOS bridge
@@ -312,8 +319,10 @@
             --flake "path:{{ nb_build_dir }}/nix-flake#$attr" -o "/root/out-$name"
           qcow=$(find -L "/root/out-$name" -name "*.qcow2" | head -1)
           [ -n "$qcow" ] || { echo "ERROR: no qcow2 produced for $name" >&2; exit 1; }
-          cp -f "$qcow" "{{ nb_out }}/$name.qcow2"
-          echo "placed {{ vm_image_iso_dir }}/$name.qcow2"
+          # Place as .img: PVE directory `iso` storage rejects .qcow2 in a
+          # file_id; the content (qcow2) is auto-detected at import.
+          cp -f "$qcow" "{{ nb_out }}/$name.img"
+          echo "placed {{ vm_image_iso_dir }}/$name.img"
         '
       loop: "{{ nb_builds }}"
       loop_control:
@@ -324,7 +333,7 @@
       ansible.builtin.shell: |
         set -e
         {% for pair in nb_builds %}
-        test -f "{{ vm_image_iso_dir }}/{{ pair[0] }}.qcow2" || { echo "ERROR: missing {{ pair[0] }}.qcow2 in {{ vm_image_iso_dir }}" >&2; exit 1; }
+        test -f "{{ vm_image_iso_dir }}/{{ pair[0] }}.img" || { echo "ERROR: missing {{ pair[0] }}.img in {{ vm_image_iso_dir }}" >&2; exit 1; }
         {% endfor %}
         echo "all NixOS images present in {{ vm_image_iso_dir }}"
       changed_when: false

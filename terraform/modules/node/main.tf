@@ -26,8 +26,10 @@ locals {
 
   # Effective image selection per VM. A VM sets EITHER `image` (a `vm_images`
   # catalog key) OR the first-class `nixos` block. The `nixos` block selects a
-  # DEDICATED per-VM NixOS image (`<name>.qcow2`, iso/prepare=none) produced by
+  # DEDICATED per-VM NixOS image (`<name>.img`, iso/prepare=none) produced by
   # the generated bridge (a separate Ansible build) — no catalog entry needed.
+  # `.img` (not `.qcow2`): PVE directory `iso` storage rejects `.qcow2` in a
+  # `file_id`; the content format is auto-detected at import.
   vm_nixos     = { for name, vm in var.vms : name => try(vm.nixos, null) }
   vm_image_key = { for name, vm in var.vms : name => (vm.image != null ? vm.image : "nixos-${name}") }
 
@@ -42,7 +44,7 @@ locals {
       prepare            = "none"
       url                = null
       mirror_path        = null
-      file_name          = "${name}.qcow2"
+      file_name          = "${name}.img"
       archive_name       = null
       ostype             = "l26"
       checksum           = null
@@ -108,7 +110,9 @@ locals {
     }
     nixos = {
       groups = ["wheel"]
-      shell  = "/bin/bash"
+      # NixOS has no /bin/bash (only /bin/sh and /run/current-system/sw/bin/bash);
+      # sshd refuses a user whose shell path does not exist.
+      shell = "/run/current-system/sw/bin/bash"
       # Declarative packages live in the flake (ansible/nix-flake): the image
       # bakes virtualisation.docker (with buildx/compose) + the base tools.
       packages = []

@@ -649,7 +649,7 @@ whenever a new converged convention is decided.
   (`vms.<name>.image = "nixos-generic"`, one image from the `nixos_templates`
   shared flake output) and a **dedicated per-VM image** declared with the
   first-class `vms.<name>.nixos = { packages, docker }` block (image
-  `<name>.qcow2`, built from the generated bridge
+  `<name>.img`, built from the generated bridge
   `ansible/nix-flake/generated/vms.json`, which `make nixos-images-sync` writes
   from `terraform console`). Each VM MUST set EXACTLY ONE of
   `vms.<name>.image` / `vms.<name>.nixos` (validated). The flake ref MUST be a

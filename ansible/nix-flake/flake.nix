@@ -49,6 +49,10 @@
           "panic=1"
           "boot.panic_on_fail"
           "nomodeset"
+          # PVE's cloud-init network-config names the NIC `eth0` (same as the
+          # Debian/RHEL images); disable systemd predictable names so the guest
+          # NIC is eth0 and the injected static IP actually applies.
+          "net.ifnames=0"
         ];
         systemd.services."serial-getty@ttyS0".enable = true;
         systemd.services."serial-getty@ttyS0".serviceConfig.Restart = "always";
@@ -56,6 +60,11 @@
         systemd.services."getty@tty1".serviceConfig.Restart = "always";
 
         services.cloud-init.enable = true;
+        # cloud-init's network stage is OFF by default in NixOS; enable it so the
+        # PVE NoCloud network-config (static IP on eth0) is applied via
+        # systemd-networkd. Without this the guest boots with no IP.
+        services.cloud-init.network.enable = true;
+        networking.usePredictableInterfaceNames = false;
         services.qemuGuest.enable = true;
         systemd.services.openstack-init.enable = false;
 
@@ -72,6 +81,10 @@
       # attribute names (top-level attributes, e.g. "git", "jq").
       vmModule = vm: { pkgs, ... }: {
         virtualisation.docker.enable = vm.docker;
+        # DHCP only when Terraform says the VM has no static IP+gateway (the
+        # bridge's `dhcp`); a static VM must not get a second DHCP address on the
+        # cloud-init-configured eth0. `or true` keeps a stale bridge working.
+        networking.useDHCP = vm.dhcp or true;
         # prometheus-node-exporter, driven by the same Terraform toggle
         # (vms.<name>.node_exporter / vm_defaults.node_exporter). Baked into the
         # image: changing it needs `make ans-nixos-templates` (rebuild). `or

@@ -27,7 +27,10 @@ EXPR = (
     "{ name = n, packages = v.nixos.packages, docker = v.nixos.docker, "
     "node_exporter = coalesce(v.node_exporter, var.vm_defaults.node_exporter, true), "
     'upgrade_policy = coalesce(v.upgrade_policy, var.vm_defaults.upgrade_policy, "off"), '
-    'upgrade_time = coalesce(v.upgrade_time, var.vm_defaults.upgrade_time, "03:00") } '
+    'upgrade_time = coalesce(v.upgrade_time, var.vm_defaults.upgrade_time, "03:00"), '
+    # DHCP only when the VM has NO static IP+gateway; a static VM must not let
+    # NixOS' default DHCP add a second address on the cloud-init-configured NIC.
+    'dhcp = (coalesce(v.ip_cidr, "") == "" && coalesce(v.gateway, "") == "") } '
     "if try(v.nixos, null) != null])"
 )
 
@@ -85,6 +88,9 @@ def normalize(vms: list) -> list:
         upgrade_time = vm.get("upgrade_time", "03:00")
         if not isinstance(upgrade_time, str):
             raise SystemExit(f"ERROR: {name}.upgrade_time must be an HH:MM string")
+        dhcp = vm.get("dhcp", True)
+        if not isinstance(dhcp, bool):
+            raise SystemExit(f"ERROR: {name}.dhcp must be a boolean")
         out.append({
             "name": name,
             "packages": packages,
@@ -92,6 +98,7 @@ def normalize(vms: list) -> list:
             "node_exporter": node_exporter,
             "upgrade_policy": upgrade_policy,
             "upgrade_time": upgrade_time,
+            "dhcp": dhcp,
         })
     out.sort(key=lambda v: v["name"])
     return out
