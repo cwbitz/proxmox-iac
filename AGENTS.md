@@ -671,6 +671,32 @@ whenever a new converged convention is decided.
   own node-exporter stays Ansible-owned (`install_node_exporter`). GPU metrics
   are NOT node-exporter's job and are out of scope here — the external
   container-stack project owns any GPU exporter container.
+- **Guest OS upgrade policy (`unattended-upgrades`-class + node-exporter metrics)**:
+  `vm_defaults.upgrade_policy` (per-VM `vms.<name>.upgrade_policy`) selects
+  `off` (default; nothing installed), `notify` (install the checker + write
+  metrics, never apply/reboot), `upgrade` (also auto-apply SECURITY updates
+  excluding the blacklist, never reboot) or `upgrade-reboot` (also reboot when
+  required). `vm_defaults.upgrade_time` (per-VM override) is the preferred
+  upgrade/reboot window (`HH:MM`, default `03:00`). `vm_defaults.upgrade_blacklist`
+  (per-VM override) is a list of package-name regexes (default
+  docker/containerd/runc/kernel/nvidia) excluded from auto-apply AND counted
+  separately so the operator still sees the pending manual items. Implemented
+  per family: debian/kali (`unattended-upgrades`), rhel (`dnf-automatic`),
+  suse (zypper patch timer), arch (full `pacman -Syu` timer — rolling, no
+  security subset), freebsd (`freebsd-update cron` + `pkg upgrade`), nixos
+  (declarative `system.autoUpgrade`, rendered into the image via the generated
+  bridge). `os = "none"` / `windows` must stay `off` (validated loudly). Each
+  guest writes `node_os_upgrades_pending`, `node_os_upgrades_excluded`,
+  `node_os_security_upgrades`, `node_os_reboot_required` to the node-exporter
+  textfile dir; `notify` never applies. The alarm rules / scrape targets live in
+  the external container-stack project (file_sd). NOTE (apt): Debian 13's
+  `mirror+file://` sources make `apt list --upgradable` show "unknown" (suite
+  lost), so the apt script derives the security count from the built-in
+  node-exporter `apt` collector (`apt_upgrades_pending{origin=~".*security.*"}`),
+  which still knows the origin (see docs/runbooks.md). The apt `needrestart` is
+  pinned to list-only
+  (`$nrconf{restart} = 'l'`) so an interactive apt run never restarts the
+  container runtime.
 - **VM console (noVNC / xterm.js / SPICE)**: two booleans, set per VM
   (Terraform: `vm_defaults.console` + per-VM `vms.<name>.console`). `xtermjs`
   (default **true** for OS families that expose a serial console; **false** for

@@ -161,6 +161,23 @@ variable "vm_defaults" {
     # override: vms.<name>.node_exporter; false => the cloud-init block is not
     # rendered at all (no install, no service).
     node_exporter = optional(bool, true)
+    # Guest OS upgrade policy (per-VM override: vms.<name>.upgrade_policy).
+    #   off            - install nothing (default)
+    #   notify         - install the checker; WRITE metrics only (no auto-apply/reboot)
+    #   upgrade        - also auto-apply SECURITY updates (blacklist excluded), never reboot
+    #   upgrade-reboot - also auto-apply and reboot when required
+    upgrade_policy = optional(string, "off")
+    # Package-name regexes excluded from auto-apply AND counted separately in the
+    # metrics (the runtime/kernel/GPU driver that must only be updated in a
+    # maintenance window). Per-VM override: vms.<name>.upgrade_blacklist.
+    upgrade_blacklist = optional(list(string), [
+      "^docker\\.io$", "^docker-ce", "^docker-ce-cli", "^containerd", "^runc$",
+      "^linux-image", "^linux-headers", "^linux-modules", "^nvidia",
+    ])
+    # Preferred guest upgrade / reboot window (HH:MM, 24h). Per-VM override:
+    # vms.<name>.upgrade_time. Used for the reboot time (apt) and the update
+    # timers (rhel/suse/arch/freebsd) / system.autoUpgrade.dates (nixos).
+    upgrade_time = optional(string, "03:00")
   })
   default = {}
   validation {
@@ -169,6 +186,17 @@ variable "vm_defaults" {
       var.vm_defaults.permit_root_login,
     )
     error_message = "vm_defaults.permit_root_login must be 'prohibit-password' or 'no'."
+  }
+  validation {
+    condition = contains(
+      ["off", "notify", "upgrade", "upgrade-reboot"],
+      var.vm_defaults.upgrade_policy,
+    )
+    error_message = "vm_defaults.upgrade_policy must be one of: off, notify, upgrade, upgrade-reboot."
+  }
+  validation {
+    condition     = can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", var.vm_defaults.upgrade_time))
+    error_message = "vm_defaults.upgrade_time must be HH:MM (24-hour), e.g. 03:00."
   }
 }
 
@@ -336,6 +364,10 @@ variable "vms" {
     # nixos family (baked into the image via the generated bridge) and by
     # os = "none" / windows (no cloud-init).
     node_exporter = optional(bool)
+    # Per-VM upgrade policy / blacklist / time (unset => vm_defaults.*).
+    upgrade_policy    = optional(string)
+    upgrade_blacklist = optional(list(string))
+    upgrade_time      = optional(string)
     # Per-VM DNS override (unset => vm_defaults.dns => built-in default).
     dns = optional(object({
       domain  = optional(string)
@@ -399,5 +431,19 @@ variable "vms" {
       )
     ])
     error_message = "vms.<name>.permit_root_login must be 'prohibit-password' or 'no'."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      vm.upgrade_policy == null || contains(["off", "notify", "upgrade", "upgrade-reboot"], vm.upgrade_policy)
+    ])
+    error_message = "vms.<name>.upgrade_policy must be one of: off, notify, upgrade, upgrade-reboot."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      vm.upgrade_time == null || can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", vm.upgrade_time))
+    ])
+    error_message = "vms.<name>.upgrade_time must be HH:MM (24-hour), e.g. 03:00."
   }
 }

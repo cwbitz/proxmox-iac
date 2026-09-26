@@ -163,6 +163,10 @@ variable "vms" {
     sshd_hardening_enabled = optional(bool)
     # Per-VM node-exporter toggle (unset => vm_defaults.node_exporter => true).
     node_exporter = optional(bool)
+    # Per-VM upgrade policy / blacklist / time (unset => vm_defaults.*).
+    upgrade_policy    = optional(string)
+    upgrade_blacklist = optional(list(string))
+    upgrade_time      = optional(string)
     dns = optional(object({
       domain  = optional(string)
       servers = optional(list(string))
@@ -195,6 +199,31 @@ variable "vms" {
       )
     ])
     error_message = "vms.<name>.extra_runcmd is only supported for cloud-init OS families (debian/rhel/suse/arch/kali/nixos); it cannot be used with `none`, `freebsd` (nuageinit) or `windows` (cloudbase-init)."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      (vm.upgrade_policy != null ? vm.upgrade_policy : var.vm_defaults.upgrade_policy) == "off" ||
+      contains(
+        ["debian", "kali", "rhel", "suse", "arch", "freebsd", "nixos"],
+        vm.nixos != null ? "nixos" : try(var.images[vm.image].os, ""),
+      )
+    ])
+    error_message = "upgrade_policy is not implemented for os = \"none\" / \"windows\"; set it to \"off\" for those."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      vm.upgrade_policy == null || contains(["off", "notify", "upgrade", "upgrade-reboot"], vm.upgrade_policy)
+    ])
+    error_message = "vms.<name>.upgrade_policy must be one of: off, notify, upgrade, upgrade-reboot."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      vm.upgrade_time == null || can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", vm.upgrade_time))
+    ])
+    error_message = "vms.<name>.upgrade_time must be HH:MM (24-hour), e.g. 03:00."
   }
 }
 
@@ -328,6 +357,15 @@ variable "vm_defaults" {
     # Install + enable prometheus-node-exporter in every cloud-init VM (default
     # ON); false omits the cloud-init block. Per-VM override: vms.<name>.node_exporter.
     node_exporter = optional(bool, true)
+    # Guest OS upgrade policy: off | notify | upgrade | upgrade-reboot (see root
+    # variables.tf). Per-VM override: vms.<name>.upgrade_policy.
+    upgrade_policy = optional(string, "off")
+    upgrade_blacklist = optional(list(string), [
+      "^docker\\.io$", "^docker-ce", "^docker-ce-cli", "^containerd", "^runc$",
+      "^linux-image", "^linux-headers", "^linux-modules", "^nvidia",
+    ])
+    # Preferred upgrade / reboot window (HH:MM). Per-VM override: vms.<name>.upgrade_time.
+    upgrade_time = optional(string, "03:00")
   })
   validation {
     condition = contains(

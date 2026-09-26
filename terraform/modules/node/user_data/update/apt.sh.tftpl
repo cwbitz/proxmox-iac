@@ -1,0 +1,118 @@
+#!/bin/sh
+# Managed by proxmox-iac: guest OS update policy + node-exporter update metrics.
+# policy=${policy}
+#
+# NOTE on the metric set: with Debian 13's `mirror+file://` sources,
+# `apt list --upgradable` reports the archive as "unknown" (the suite is lost),
+# so a precise "security-only" count is NOT derivable from it. We therefore
+# expose TOTAL pending upgrades plus how many are in the operator's BLACKLIST
+# (the manual/maintenance items such as docker/nvidia/kernel), which is the
+# actionable signal. A security-only split would need apt-cache policy per
+# package (see docs/runbooks.md).
+set -u
+export LC_ALL=C
+D=/var/lib/prometheus/node-exporter
+BLACKLIST='${blacklist_regex}'
+install -d -m 0755 "$D" /etc/needrestart/conf.d
+
+# --- node-exporter textfile collector (Debian package default ARGS="") --------
+if grep -q '^ARGS=' /etc/default/prometheus-node-exporter 2>/dev/null; then
+  sed -i 's|^ARGS=.*|ARGS="--collector.textfile.directory='"$D"'"|' /etc/default/prometheus-node-exporter
+else
+  printf 'ARGS="--collector.textfile.directory=%s"\n' "$D" >> /etc/default/prometheus-node-exporter
+fi
+
+# --- needrestart: list-only, never auto-restart services (protects dockerd) ---
+cat > /etc/needrestart/conf.d/99-proxmox-iac.conf <<'EOF'
+$nrconf{restart} = 'l';
+EOF
+
+# --- unattended-upgrades (security origins only; blacklist honoured) ----------
+DEBIAN_FRONTEND=noninteractive apt-get install -y unattended-upgrades >/dev/null 2>&1 || true
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
+APT::Periodic::Update-Package-Lists "1";
+%{ if apply }
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+%{ else }
+APT::Periodic::Unattended-Upgrade "0";
+%{ endif }
+EOF
+cat > /etc/apt/apt.conf.d/52unattended-upgrades-local <<'EOF'
+Unattended-Upgrade::Package-Blacklist {
+%{ for r in blacklist }
+  "${r}";
+%{ endfor }
+};
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+Unattended-Upgrade::Automatic-Reboot "${reboot}";
+Unattended-Upgrade::Automatic-Reboot-Time "${time}";
+EOF
+%{ if !apply }
+# notify: never auto-apply; keep only the package-list refresh timer.
+systemctl disable --now apt-daily-upgrade.timer >/dev/null 2>&1 || true
+%{ endif }
+
+# --- update metrics written for the node-exporter textfile collector ----------
+cat > /usr/local/sbin/proxmox-iac-upgrade-check <<'EOF'
+#!/bin/sh
+set -u
+export LC_ALL=C
+D=/var/lib/prometheus/node-exporter
+BLACKLIST='${blacklist_regex}'
+install -d -m 0755 "$D"
+pkgs=$(apt list --upgradable 2>/dev/null | sed -n 's#/.*##p' | grep -v '^Listing' || true)
+pending=$(printf '%s\n' "$pkgs" | grep -c . || true)
+if [ -n "$BLACKLIST" ]; then
+  excluded=$(printf '%s\n' "$pkgs" | grep -Ec "$BLACKLIST" || true)
+else
+  excluded=0
+fi
+[ "$excluded" -gt "$pending" ] && excluded=$pending
+# Security-update count: the built-in node-exporter `apt` collector still knows
+# the suite/origin even with Debian 13's `mirror+file://` sources (where
+# `apt list --upgradable` shows "unknown"), so sum its security-origin series.
+sec=0
+if command -v curl >/dev/null 2>&1; then
+  sec=$(curl -s --max-time 5 http://localhost:9100/metrics 2>/dev/null \
+        | awk '/^apt_upgrades_pending\{/ && /security/ {s+=$2} END{printf "%d", s+0}')
+fi
+[ -n "$sec" ] || sec=0
+reboot=0
+[ -f /var/run/reboot-required ] && reboot=1
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+{
+  printf '# TYPE node_os_upgrades_pending gauge\nnode_os_upgrades_pending %s\n' "$pending"
+  printf '# TYPE node_os_upgrades_excluded gauge\nnode_os_upgrades_excluded %s\n' "$excluded"
+  printf '# TYPE node_os_security_upgrades gauge\nnode_os_security_upgrades %s\n' "$sec"
+  printf '# TYPE node_os_reboot_required gauge\nnode_os_reboot_required %s\n' "$reboot"
+} > "$tmp"
+chmod 0644 "$tmp"
+mv "$tmp" "$D/proxmox-iac-upgrades.prom"
+EOF
+chmod 0755 /usr/local/sbin/proxmox-iac-upgrade-check
+
+cat > /etc/systemd/system/proxmox-iac-upgrade-check.service <<'EOF'
+[Unit]
+Description=Refresh guest OS update metrics for node-exporter
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/proxmox-iac-upgrade-check
+EOF
+cat > /etc/systemd/system/proxmox-iac-upgrade-check.timer <<'EOF'
+[Unit]
+Description=Daily guest OS update metric refresh
+[Timer]
+OnBootSec=10min
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now proxmox-iac-upgrade-check.timer
+systemctl restart prometheus-node-exporter >/dev/null 2>&1 || true
+/usr/local/sbin/proxmox-iac-upgrade-check >/dev/null 2>&1 || true

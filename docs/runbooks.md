@@ -909,6 +909,59 @@ Behavior:
 - Guard variable `require_fresh_install` (default `true`) toggles
   the fresh-install check; `make ans-upgrade` sets it to `false`
 
+## Guest OS upgrade policy (unattended-upgrades-class + node-exporter metrics)
+
+Per-VM guest patching is controlled by `vm_defaults.upgrade_policy` /
+`vms.<name>.upgrade_policy` and the window `vm_defaults.upgrade_time`
+(`HH:MM`, default `03:00`) / `vms.<name>.upgrade_time`:
+
+| value | auto-apply updates | auto-reboot | writes metrics |
+|---|---|---|---|
+| `off` (default) | no | no | no |
+| `notify` | no | no | yes |
+| `upgrade` | yes (security; blacklist excluded) | no | yes |
+| `upgrade-reboot` | yes | yes | yes |
+
+Implemented per OS family: **debian/kali** (`unattended-upgrades`), **rhel**
+(`dnf-automatic`, `upgrade_type=security`), **suse** (`zypper patch --category
+security` timer), **arch** (full `pacman -Syu` timer — rolling, no security
+subset, use `notify` unless you accept that), **freebsd** (`freebsd-update cron`
++ `pkg upgrade` via cron), **nixos** (declarative `system.autoUpgrade`, baked
+into the image via the generated bridge). `os = "none"` / `windows` must stay
+`off` (Terraform validates this loudly). `vm_defaults.upgrade_blacklist`
+(per-VM override) is a list of package-name regexes excluded from auto-apply AND
+counted separately — the default excludes the container runtime, kernel and
+NVIDIA driver, which must only be updated in a maintenance window.
+
+Every supported guest wires the node-exporter **textfile** collector directory
+and a daily timer at `upgrade_time` that writes `node_os_upgrades_pending`,
+`node_os_upgrades_excluded`, `node_os_security_upgrades`, `node_os_reboot_required`.
+Alerts/rules and scrape targets live in the EXTERNAL container-stack project
+(Prometheus `file_sd`): adding a monitored VM only requires adding its
+`<ip>:9100` target to `targets.json` there — no Prometheus reload is needed.
+
+`notify` disables the auto-apply mechanism (apt: `apt-daily-upgrade.timer`;
+rhel/suse/arch: the timer is not enabled) but still refreshes package lists and
+writes metrics. `upgrade` / `upgrade-reboot` enable it with the blacklist and
+`Automatic-Reboot` (apt) / `reboot=when-needed` (dnf) / `zypper needs-rebooting`
+honoured. On apt, `needrestart` is pinned to list-only
+(`$nrconf{restart} = 'l'`) so an interactive `apt upgrade` never restarts the
+container runtime.
+
+Security count (apt): Debian 13's `mirror+file://` sources make
+`apt list --upgradable` show `unknown` (the suite is lost), so the apt script
+does NOT derive security updates from it. Instead it sums the built-in
+node-exporter `apt` collector's security-origin series
+(`apt_upgrades_pending{origin=~".*security.*"}`), which still knows the origin
+(`node_os_security_upgrades`). `node_os_upgrades_pending` = total upgradable;
+`node_os_upgrades_excluded` = how many match `upgrade_blacklist`. If node-exporter
+is not yet reachable when the timer runs, the security count falls back to 0.
+
+Maintenance window for the blacklisted items (docker/nvidia/kernel): update only
+after (1) a current PBS restore point, (2) reading upstream release notes, and
+(3) notifying consumers / confirming no critical jobs, then upgrade + reboot and
+verify (`systemctl status docker`, `docker ps`, healthchecks, `nvidia-smi`).
+
 ## PVE Web/API RBAC (Ansible-owned)
 
 The pve role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:

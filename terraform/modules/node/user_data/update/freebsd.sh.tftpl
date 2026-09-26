@@ -1,0 +1,65 @@
+#!/bin/sh
+# Managed by proxmox-iac: FreeBSD guest upgrade policy + metrics (nuageinit).
+# policy=${policy}
+set -u
+D=/var/db/prometheus/node-exporter
+BLACKLIST='${blacklist_regex}'
+mkdir -p "$D"
+
+# --- node-exporter textfile collector -----------------------------------------
+sysrc node_exporter_args="--collector.textfile.directory=$D" >/dev/null 2>&1 || true
+service node_exporter restart >/dev/null 2>&1 || true
+
+# --- metric refresh + (optional) unattended upgrade via cron ------------------
+cat > /usr/local/sbin/proxmox-iac-upgrade-check <<'EOF'
+#!/bin/sh
+set -u
+D=/var/db/prometheus/node-exporter
+BLACKLIST='${blacklist_regex}'
+mkdir -p "$D"
+pkgs=$(pkg version -vL= 2>/dev/null | awk '{print $1}' | sed 's/-[0-9].*$//' | sort -u || true)
+pending=$(printf '%s\n' "$pkgs" | grep -c . || true)
+sec=$(pkg audit -F -q 2>/dev/null | grep -c . || true)
+if [ -n "$BLACKLIST" ]; then
+  excluded=$(printf '%s\n' "$pkgs" | grep -Ec "$BLACKLIST" || true)
+else
+  excluded=0
+fi
+reboot=0
+[ "$(uname -r)" != "$(uname -K)" ] && reboot=1
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+{
+  printf '# TYPE node_os_upgrades_pending gauge\nnode_os_upgrades_pending %s\n' "$pending"
+  printf '# TYPE node_os_upgrades_excluded gauge\nnode_os_upgrades_excluded %s\n' "$excluded"
+  printf '# TYPE node_os_security_upgrades gauge\nnode_os_security_upgrades %s\n' "$sec"
+  printf '# TYPE node_os_reboot_required gauge\nnode_os_reboot_required %s\n' "$reboot"
+} > "$tmp"
+chmod 0644 "$tmp"
+mv "$tmp" "$D/proxmox-iac-upgrades.prom"
+EOF
+chmod 0755 /usr/local/sbin/proxmox-iac-upgrade-check
+
+%{ if apply }
+# Unattended upgrade: freebsd-update (OS) + pkg (ports).
+cat > /usr/local/sbin/proxmox-iac-upgrade <<'EOF'
+#!/bin/sh
+set -u
+ASSUME_ALWAYS_YES=yes freebsd-update cron || true
+ASSUME_ALWAYS_YES=yes pkg upgrade -y || true
+%{ if reboot }
+[ "$(uname -r)" != "$(uname -K)" ] && /sbin/shutdown -r +1 || true
+%{ endif }
+EOF
+chmod 0755 /usr/local/sbin/proxmox-iac-upgrade
+%{ endif }
+
+mkdir -p /etc/cron.d
+{
+  printf '%s\n' 'SHELL=/bin/sh' 'PATH=/etc:/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin:/usr/local/sbin'
+  printf '%s %s * * * root /usr/local/sbin/proxmox-iac-upgrade-check\n' '${minute}' '${hour}'
+%{ if apply }
+  printf '%s %s * * * root /usr/local/sbin/proxmox-iac-upgrade\n' '${minute}' '${hour}'
+%{ endif }
+} > /etc/cron.d/proxmox-iac
+/usr/local/sbin/proxmox-iac-upgrade-check >/dev/null 2>&1 || true

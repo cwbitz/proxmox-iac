@@ -1,0 +1,110 @@
+#!/bin/sh
+# Managed by proxmox-iac: Arch Linux guest upgrade policy + metrics.
+# policy=${policy}
+#
+# NOTE: Arch is rolling and has NO security-only channel. `upgrade`/
+# `upgrade-reboot` therefore perform a FULL system upgrade (`pacman -Syu`),
+# which is riskier — use `notify` unless you accept that.
+set -u
+export LC_ALL=C
+D=/var/lib/prometheus/node-exporter
+BLACKLIST='${blacklist_regex}'
+install -d -m 0755 "$D"
+
+# --- node-exporter textfile collector (systemd drop-in) -----------------------
+for u in prometheus-node-exporter prometheus-node_exporter; do
+  if [ -e "/usr/lib/systemd/system/$u.service" ] || [ -e "/etc/systemd/system/$u.service" ]; then
+    install -d -m 0755 "/etc/systemd/system/$u.service.d"
+    printf '%s\n' '[Service]' "Environment=ARGS=--collector.textfile.directory=$D" "Environment=OPTIONS=--collector.textfile.directory=$D" > "/etc/systemd/system/$u.service.d/10-textfile.conf"
+  fi
+done
+systemctl daemon-reload
+systemctl restart prometheus-node-exporter >/dev/null 2>&1 || true
+
+# --- full system upgrade via a timer ------------------------------------------
+cat > /usr/local/sbin/proxmox-iac-upgrade <<'EOF'
+#!/bin/sh
+set -u
+/usr/bin/pacman -Syu --noconfirm || true
+%{ if reboot }
+[ -f /var/run/reboot-required ] && /sbin/reboot
+%{ endif }
+EOF
+chmod 0755 /usr/local/sbin/proxmox-iac-upgrade
+cat > /etc/systemd/system/proxmox-iac-upgrade.service <<'EOF'
+[Unit]
+Description=Arch full system upgrade
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/proxmox-iac-upgrade
+EOF
+cat > /etc/systemd/system/proxmox-iac-upgrade.timer <<'EOF'
+[Unit]
+Description=Daily Arch full system upgrade
+[Timer]
+OnCalendar=*-*-* ${time}:00
+RandomizedDelaySec=1h
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+%{ if apply }
+systemctl daemon-reload
+systemctl enable --now proxmox-iac-upgrade.timer >/dev/null 2>&1 || true
+%{ else }
+systemctl disable --now proxmox-iac-upgrade.timer >/dev/null 2>&1 || true
+%{ endif }
+
+# --- update metrics -----------------------------------------------------------
+cat > /usr/local/sbin/proxmox-iac-upgrade-check <<'EOF'
+#!/bin/sh
+set -u
+export LC_ALL=C
+D=/var/lib/prometheus/node-exporter
+BLACKLIST='${blacklist_regex}'
+install -d -m 0755 "$D"
+if command -v checkupdates >/dev/null 2>&1; then
+  pkgs=$(checkupdates 2>/dev/null | awk '{print $1}' | sort -u || true)
+else
+  pkgs=$(pacman -Qu 2>/dev/null | awk '{print $1}' | sort -u || true)
+fi
+pending=$(printf '%s\n' "$pkgs" | grep -c . || true)
+if [ -n "$BLACKLIST" ]; then
+  excluded=$(printf '%s\n' "$pkgs" | grep -Ec "$BLACKLIST" || true)
+else
+  excluded=0
+fi
+reboot=0
+newest=$(ls /usr/lib/modules 2>/dev/null | sort -V | tail -1)
+[ -n "$newest" ] && [ "$(uname -r)" != "$newest" ] && reboot=1
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+{
+  printf '# TYPE node_os_upgrades_pending gauge\nnode_os_upgrades_pending %s\n' "$pending"
+  printf '# TYPE node_os_upgrades_excluded gauge\nnode_os_upgrades_excluded %s\n' "$excluded"
+  printf '# TYPE node_os_reboot_required gauge\nnode_os_reboot_required %s\n' "$reboot"
+} > "$tmp"
+chmod 0644 "$tmp"
+mv "$tmp" "$D/proxmox-iac-upgrades.prom"
+EOF
+chmod 0755 /usr/local/sbin/proxmox-iac-upgrade-check
+cat > /etc/systemd/system/proxmox-iac-upgrade-check.service <<'EOF'
+[Unit]
+Description=Refresh guest OS update metrics for node-exporter
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/proxmox-iac-upgrade-check
+EOF
+cat > /etc/systemd/system/proxmox-iac-upgrade-check.timer <<'EOF'
+[Unit]
+Description=Daily guest OS update metric refresh
+[Timer]
+OnCalendar=*-*-* ${time}:00
+RandomizedDelaySec=1h
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now proxmox-iac-upgrade-check.timer
+/usr/local/sbin/proxmox-iac-upgrade-check >/dev/null 2>&1 || true

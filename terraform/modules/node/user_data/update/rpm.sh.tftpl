@@ -1,0 +1,94 @@
+#!/bin/sh
+# Managed by proxmox-iac: RHEL-family (dnf) guest upgrade policy + metrics.
+# policy=${policy}
+set -u
+export LC_ALL=C
+D=/var/lib/prometheus/node-exporter
+BLACKLIST='${blacklist_regex}'
+install -d -m 0755 "$D"
+
+# --- node-exporter textfile collector (systemd drop-in; covers both unit names)
+for u in prometheus-node-exporter node_exporter; do
+  if [ -e "/usr/lib/systemd/system/$u.service" ] || [ -e "/etc/systemd/system/$u.service" ]; then
+    install -d -m 0755 "/etc/systemd/system/$u.service.d"
+    printf '%s\n' '[Service]' "Environment=ARGS=--collector.textfile.directory=$D" "Environment=OPTIONS=--collector.textfile.directory=$D" > "/etc/systemd/system/$u.service.d/10-textfile.conf"
+  fi
+done
+systemctl daemon-reload
+systemctl restart prometheus-node-exporter >/dev/null 2>&1 || systemctl restart node_exporter >/dev/null 2>&1 || true
+
+# --- dnf-automatic (security updates only) ------------------------------------
+dnf -y install dnf-automatic >/dev/null 2>&1 || true
+%{ if apply }
+cat > /etc/dnf/automatic.conf <<'EOF'
+[commands]
+upgrade_type = security
+apply_updates = yes
+random_sleep = 300
+reboot = %{ if reboot }when-needed%{ else }never%{ endif }
+EOF
+systemctl enable --now dnf-automatic.timer >/dev/null 2>&1 || true
+%{ else }
+cat > /etc/dnf/automatic.conf <<'EOF'
+[commands]
+upgrade_type = security
+apply_updates = no
+EOF
+systemctl disable --now dnf-automatic.timer >/dev/null 2>&1 || true
+%{ endif }
+
+# --- update metrics -----------------------------------------------------------
+cat > /usr/local/sbin/proxmox-iac-upgrade-check <<'EOF'
+#!/bin/sh
+set -u
+export LC_ALL=C
+D=/var/lib/prometheus/node-exporter
+BLACKLIST='${blacklist_regex}'
+install -d -m 0755 "$D"
+pkgs=$(dnf -q check-update 2>/dev/null | awk 'NF>=3 && $1 !~ /^Obsoleting/ {print $1}' | sort -u || true)
+pending=$(printf '%s\n' "$pkgs" | grep -c . || true)
+sec=$(dnf -q updateinfo list security 2>/dev/null | grep -c . || true)
+if [ -n "$BLACKLIST" ]; then
+  excluded=$(printf '%s\n' "$pkgs" | grep -Ec "$BLACKLIST" || true)
+else
+  excluded=0
+fi
+reboot=0
+if command -v needs-restarting >/dev/null 2>&1; then
+  needs-restarting -r >/dev/null 2>&1 || reboot=1
+elif [ -f /var/run/reboot-required ]; then
+  reboot=1
+fi
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+{
+  printf '# TYPE node_os_upgrades_pending gauge\nnode_os_upgrades_pending %s\n' "$pending"
+  printf '# TYPE node_os_upgrades_excluded gauge\nnode_os_upgrades_excluded %s\n' "$excluded"
+  printf '# TYPE node_os_security_upgrades gauge\nnode_os_security_upgrades %s\n' "$sec"
+  printf '# TYPE node_os_reboot_required gauge\nnode_os_reboot_required %s\n' "$reboot"
+} > "$tmp"
+chmod 0644 "$tmp"
+mv "$tmp" "$D/proxmox-iac-upgrades.prom"
+EOF
+chmod 0755 /usr/local/sbin/proxmox-iac-upgrade-check
+
+cat > /etc/systemd/system/proxmox-iac-upgrade-check.service <<'EOF'
+[Unit]
+Description=Refresh guest OS update metrics for node-exporter
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/proxmox-iac-upgrade-check
+EOF
+cat > /etc/systemd/system/proxmox-iac-upgrade-check.timer <<'EOF'
+[Unit]
+Description=Daily guest OS update metric refresh
+[Timer]
+OnCalendar=*-*-* ${time}:00
+RandomizedDelaySec=1h
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now proxmox-iac-upgrade-check.timer
+/usr/local/sbin/proxmox-iac-upgrade-check >/dev/null 2>&1 || true

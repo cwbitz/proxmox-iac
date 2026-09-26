@@ -102,6 +102,7 @@ runcmd:
   - rm -f /var/log/*.log
 
 ${extra_runcmd_yaml}
+${upgrade_runcmd_yaml}
   # Fail the runcmd (so cloud-init reports `error`) if any scoped step marked a
   # failure, WITHOUT aborting the earlier steps.
   - |

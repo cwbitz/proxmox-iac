@@ -410,6 +410,7 @@ locals {
           hardening               = local.vm_has_key[name] && local.vm_harden[name]
           node_exporter           = local.vm_node_exporter[name]
           extra_runcmd_yaml       = local.vm_extra_runcmd_yaml[name]
+          upgrade_runcmd_yaml     = local.vm_upgrade_runcmd_yaml[name]
         }
       )
     )
@@ -446,6 +447,67 @@ locals {
     for name, cmds in local.vm_extra_runcmd_wrapped : name => join("\n", [
       for c in cmds : "  - |\n${join("\n", [for line in split("\n", chomp(c)) : "    ${line}"])}"
     ])
+  }
+
+  # --- Guest OS upgrade policy -------------------------------------------------
+  # `off` installs nothing; `notify` writes node-exporter metrics only;
+  # `upgrade`/`upgrade-reboot` also auto-apply SECURITY updates (blacklist
+  # excluded, never reboot) and `upgrade-reboot` reboots when required. Rendered
+  # as a single failure-isolated runcmd item (same pattern as extra_runcmd). The
+  # script is selected per OS family; nixos is declarative (baked into the image).
+  vm_upgrade_policy = {
+    for name, vm in var.vms : name => (
+      vm.upgrade_policy != null ? vm.upgrade_policy : var.vm_defaults.upgrade_policy
+    )
+  }
+  vm_upgrade_blacklist = {
+    for name, vm in var.vms : name => (
+      vm.upgrade_blacklist != null ? vm.upgrade_blacklist : var.vm_defaults.upgrade_blacklist
+    )
+  }
+  vm_upgrade_blacklist_regex = {
+    for name, l in local.vm_upgrade_blacklist : name => join("|", l)
+  }
+  vm_upgrade_time = {
+    for name, vm in var.vms : name => (
+      vm.upgrade_time != null ? vm.upgrade_time : var.vm_defaults.upgrade_time
+    )
+  }
+  # OS family -> cloud-init upgrade script basename ("" => no cloud-init script;
+  # nixos is declarative and none/windows are rejected by validation).
+  upgrade_script_os = {
+    debian  = "apt"
+    kali    = "apt"
+    rhel    = "rpm"
+    suse    = "zypper"
+    arch    = "pacman"
+    freebsd = "freebsd"
+  }
+  vm_upgrade_script_os = {
+    for name, vm in var.vms : name => try(local.upgrade_script_os[local.vm_os[name]], "")
+  }
+  vm_upgrade_script = {
+    for name, admin in local.vm_admin : name => (
+      local.vm_upgrade_policy[name] == "off" || local.vm_upgrade_script_os[name] == ""
+      ? ""
+      : templatefile("${path.module}/user_data/update/${local.vm_upgrade_script_os[name]}.sh.tftpl", {
+        policy          = local.vm_upgrade_policy[name]
+        apply           = contains(["upgrade", "upgrade-reboot"], local.vm_upgrade_policy[name])
+        reboot          = local.vm_upgrade_policy[name] == "upgrade-reboot"
+        time            = local.vm_upgrade_time[name]
+        hour            = split(":", local.vm_upgrade_time[name])[0]
+        minute          = split(":", local.vm_upgrade_time[name])[1]
+        blacklist       = local.vm_upgrade_blacklist[name]
+        blacklist_regex = local.vm_upgrade_blacklist_regex[name]
+      })
+    )
+  }
+  vm_upgrade_runcmd_yaml = {
+    for name, script in local.vm_upgrade_script : name => (
+      script == "" ? "" : "  - |\n${join("\n", [
+        for line in split("\n", chomp("(\n${script}\n) || { echo \"[upgrade:${name}] setup failed; continuing\" >&2; touch /run/proxmox-iac-runcmd.failed; }")) : "    ${line}"
+      ])}"
+    )
   }
 
   # Final user-data = the single base document (with the extra runcmd appended).
