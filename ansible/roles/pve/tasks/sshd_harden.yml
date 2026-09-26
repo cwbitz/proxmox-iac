@@ -1,11 +1,4 @@
 ---
-- name: Read the effective sshd configuration
-  ansible.builtin.command: sshd -T
-  become: true
-  changed_when: false
-  register: sshd_effective
-  when: host_sshd_hardening_enabled | default(true)
-
 - name: Resolve the root SSH login policy
   ansible.builtin.set_fact:
     sshd_permit_root_login: "{{ permit_root_login | default('prohibit-password') }}"
@@ -18,9 +11,17 @@
       permit_root_login must be 'prohibit-password' or 'no'
       (got '{{ sshd_permit_root_login }}').
 
-# Hardening is applied via a drop-in file (only when the effective value
-# differs) and validated with `sshd -t` before writing to avoid lockouts.
-
+# Hardening is applied via a drop-in file, validated with `sshd -t` before
+# writing to avoid lockouts. The drop-in is ALWAYS rendered when hardening is on
+# (the copy module provides idempotency) so the per-user Match block below is
+# guaranteed to be present even when the global values already match.
+#
+# The Match block is the per-USER layer of the key restrictions: it applies to
+# every key (and any future auth method) of the ansible/terraform automation
+# accounts, complementing the per-KEY `restrict` in authorized_keys (users.yml).
+# It is safe in a drop-in: verified that OpenSSH does NOT leak a Match block
+# opened in an included file onto the directives that follow the
+# `Include /etc/ssh/sshd_config.d/*.conf` line in the main file.
 - name: Apply sshd hardening via a drop-in file
   ansible.builtin.copy:
     dest: /etc/ssh/sshd_config.d/99-security-hardening.conf
@@ -31,11 +32,16 @@
       # Managed by Ansible - proxmox-iac sshd hardening
       PasswordAuthentication no
       PermitRootLogin {{ sshd_permit_root_login }}
+
+      # Automation accounts: no interactive TTY, no agent/TCP/X11 forwarding,
+      # no ~/.ssh/rc (equivalent to `restrict` in authorized_keys).
+      Match User ansible,terraform
+          PermitTTY no
+          AllowAgentForwarding no
+          AllowTcpForwarding no
+          X11Forwarding no
+          PermitUserRC no
     validate: /usr/sbin/sshd -t -f %s
   become: true
-  when:
-    - host_sshd_hardening_enabled | default(true)
-    - >-
-      'passwordauthentication no' not in (sshd_effective.stdout | lower) or
-      ('permitrootlogin ' ~ sshd_permit_root_login) not in (sshd_effective.stdout | lower)
+  when: host_sshd_hardening_enabled | default(true)
   notify: Restart ssh

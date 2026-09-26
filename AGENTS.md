@@ -132,7 +132,16 @@ whenever a new converged convention is decided.
   governed by the group var `permit_root_login` (`prohibit-password` default |
   `no`; overridable per host in `host_vars/<host>/main.yml`): with `no`, root
   SSH is disabled, the root key is NOT installed, and a configured root key
-  triggers a warning (root stays reachable via console/sudo). The
+  triggers a warning (root stays reachable via console/sudo). The `ansible` and
+  `terraform` automation users get **both** SSH restriction layers: `restrict`
+  on their authorized_keys entry (key-level: no PTY, no agent/TCP/X11
+  forwarding, no `~/.ssh/rc`) AND an equivalent per-user
+  `Match User ansible,terraform` block in the sshd hardening drop-in
+  (`PermitTTY` / `AllowAgentForwarding` / `AllowTcpForwarding` / `X11Forwarding` /
+  `PermitUserRC` all `no`; user-level, covers future keys too). No `from=` pin
+  (the control-node address is not fixed). `admin`/root stay interactive. Ansible
+  (pipelining, no PTY) and the bpg provider (exec/sftp) are unaffected.
+  The
   ansible/terraform/admin users use the **UID:GID allocation scheme** (fixed
   numeric identities, kept explicit in `host_vars/<host>/main.yml`, defaults
   `host_admin_uid`/`host_admin_gid`=5000, `host_ansible_uid`/`host_ansible_gid`=6000,

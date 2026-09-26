@@ -61,10 +61,17 @@
     password: "{{ host_ansible_password | password_hash('sha512', 65534 | random(seed=inventory_hostname + host_ansible_password) | string) }}"
   no_log: true
 
+# `restrict` (authorized_keys) disables PTY + agent/TCP/X11 forwarding +
+# ~/.ssh/rc for THIS KEY only. It is equivalent to the per-user sshd Match block
+# in sshd_harden.yml, kept here as the key-level layer (the Match block covers
+# other/future keys). The automation users never need an interactive TTY or
+# forwarding; Ansible (pipelining, no PTY) and the bpg provider (exec/sftp) are
+# unaffected.
 - name: Install the ansible user's public key (when configured)
   ansible.posix.authorized_key:
     user: ansible
     key: "{{ lookup('file', host_ansible_ssh_pubkey_file) }}"
+    key_options: "restrict"
     state: present
   when: host_ansible_ssh_pubkey_file | default('') | string | length > 0
 
@@ -138,6 +145,7 @@
       ansible.posix.authorized_key:
         user: terraform
         key: "{{ lookup('file', host_terraform_ssh_pubkey_file) }}"
+        key_options: "restrict"
         state: present
 
     - name: Grant the terraform user passwordless sudo
