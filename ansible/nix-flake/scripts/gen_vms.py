@@ -25,7 +25,9 @@ from pathlib import Path
 EXPR = (
     "jsonencode([for n, v in var.vms : "
     "{ name = n, packages = v.nixos.packages, docker = v.nixos.docker, "
-    "node_exporter = coalesce(v.node_exporter, var.vm_defaults.node_exporter, true) } "
+    "node_exporter = coalesce(v.node_exporter, var.vm_defaults.node_exporter, true), "
+    'upgrade_policy = coalesce(v.upgrade_policy, var.vm_defaults.upgrade_policy, "off"), '
+    'upgrade_time = coalesce(v.upgrade_time, var.vm_defaults.upgrade_time, "03:00") } '
     "if try(v.nixos, null) != null])"
 )
 
@@ -77,11 +79,19 @@ def normalize(vms: list) -> list:
         node_exporter = vm.get("node_exporter", True)
         if not isinstance(node_exporter, bool):
             raise SystemExit(f"ERROR: {name}.node_exporter must be a boolean")
+        upgrade_policy = vm.get("upgrade_policy", "off")
+        if upgrade_policy not in ("off", "notify", "upgrade", "upgrade-reboot"):
+            raise SystemExit(f"ERROR: {name}.upgrade_policy must be off|notify|upgrade|upgrade-reboot")
+        upgrade_time = vm.get("upgrade_time", "03:00")
+        if not isinstance(upgrade_time, str):
+            raise SystemExit(f"ERROR: {name}.upgrade_time must be an HH:MM string")
         out.append({
             "name": name,
             "packages": packages,
             "docker": docker,
             "node_exporter": node_exporter,
+            "upgrade_policy": upgrade_policy,
+            "upgrade_time": upgrade_time,
         })
     out.sort(key=lambda v: v["name"])
     return out

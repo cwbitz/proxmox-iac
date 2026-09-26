@@ -76,7 +76,43 @@
         # (vms.<name>.node_exporter / vm_defaults.node_exporter). Baked into the
         # image: changing it needs `make ans-nixos-templates` (rebuild). `or
         # true` keeps a stale generated bridge (no node_exporter key) working.
-        services.prometheus.exporters.node.enable = vm.node_exporter or true;
+        # The textfile collector dir mirrors the other families so the guest
+        # upgrade-metrics script is scraped.
+        services.prometheus.exporters.node = {
+          enable = vm.node_exporter or true;
+          extraFlags = [ "--collector.textfile.directory=/var/lib/prometheus/node-exporter" ];
+        };
+        # Guest upgrade policy, fed from Terraform (vms.<name>.upgrade_policy /
+        # upgrade_time via the generated bridge). `off`/`notify` do NOT enable
+        # declarative auto-upgrade (notify is metrics-only); `upgrade` /
+        # `upgrade-reboot` enable system.autoUpgrade (reboot only when asked).
+        system.autoUpgrade = {
+          enable = (vm.upgrade_policy or "off") == "upgrade" || (vm.upgrade_policy or "off") == "upgrade-reboot";
+          allowReboot = (vm.upgrade_policy or "off") == "upgrade-reboot";
+          dates = vm.upgrade_time or "03:00";
+        };
+        # Reboot-required metric for node-exporter (NixOS has no "pending
+        # updates" list; system.autoUpgrade owns applying them).
+        systemd.services.proxmox-iac-upgrade-check = {
+          description = "Refresh guest OS update metrics for node-exporter";
+          serviceConfig.Type = "oneshot";
+          script = ''
+            D=/var/lib/prometheus/node-exporter
+            mkdir -p "$D"
+            reboot=0
+            if [ "$(readlink -f /run/booted-system 2>/dev/null)" != "$(readlink -f /run/current-system 2>/dev/null)" ]; then reboot=1; fi
+            printf '# TYPE node_os_reboot_required gauge\nnode_os_reboot_required %s\n' "$reboot" > "$D/proxmox-iac-upgrades.prom.tmp"
+            mv "$D/proxmox-iac-upgrades.prom.tmp" "$D/proxmox-iac-upgrades.prom"
+          '';
+        };
+        systemd.timers.proxmox-iac-upgrade-check = {
+          wantedBy = [ "timers.target" ];
+          timerConfig = {
+            OnCalendar = "daily";
+            Persistent = true;
+            RandomizedDelaySec = "1h";
+          };
+        };
         environment.systemPackages =
           basePackages pkgs
           ++ map
