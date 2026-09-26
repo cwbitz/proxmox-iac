@@ -211,6 +211,7 @@
           echo "safe:${safe# }"
           echo "shared:${shared# }"
           echo "notvfio:${notvfio# }"
+        executable: /bin/bash
       changed_when: false
       register: vfio_driver_analysis
       when:
@@ -321,6 +322,7 @@
             done
             if [ -n "$extra" ]; then echo "$b (group $g) not covered:${extra}"; fi
           done
+        executable: /bin/bash
       changed_when: false
       register: pcie_group_precheck
       when:
@@ -372,6 +374,7 @@
               echo "$drv is built-in: blacklist is ineffective; use a device-scoped udev 'driver_override' rule (else it may not be passable)"
             fi
           done
+        executable: /bin/bash
       changed_when: false
       register: pcie_builtin_precheck
       when:
