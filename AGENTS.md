@@ -170,9 +170,9 @@ whenever a new converged convention is decided.
   per-host `host_vars/<host>/vault.yml`); generates missing secrets
   with openssl on the control node, never rotates existing values, and prints
   generated secrets at run end. **Vault-key naming (MANDATORY)**: every
-  project/group vault key is prefixed `vault_`; per-host generated OS-user
-  passwords use `host_<user>_password`. Vault keys are therefore `host_admin_password` /
-  `host_ansible_password` (per-host, auto-generated), `vault_host_admin_user` /
+  project/group vault key is prefixed `vault_`, including the per-host
+  auto-generated OS-user passwords. Vault keys are therefore `vault_host_admin_password` /
+  `vault_host_ansible_password` (per-host, auto-generated), `vault_host_admin_user` /
   `vault_host_ansible_ssh_pubkey_file` / `vault_host_admin_ssh_pubkey_file` /
   `vault_host_root_ssh_pubkey_file` / `vault_host_terraform_ssh_pubkey_file`
   (installed to the host as authorized_keys) / `vault_host_{ansible,admin,root,terraform}_ssh_privkey_file`
@@ -183,11 +183,12 @@ whenever a new converged convention is decided.
   `vault_nut_admin_password` (pve/group vault, auto-generated). The `vault_*` name is
   echoed verbatim into `ensure_secrets_list` and all task/template references so
   a secret's provenance is unambiguous. (`vault_host_root_password` is operator-set
-  group-vault data, NOT a per-host generated `host_<user>_password`.)
+  group-vault data, in contrast to the per-host auto-generated
+  `vault_host_admin_password` / `vault_host_ansible_password`.)
 - **Connection selection (per-host probe)**: `pve.yml` starts with a localhost
   play that probes EVERY host in `groups['pve']` and picks a working credential
   per host, in order: `root` password (`vault_host_root_password`), `root` key via
-  the Keychain ssh-agent, `ansible` password (`host_ansible_password`), then
+  the Keychain ssh-agent, `ansible` password (`vault_host_ansible_password`), then
   `ansible` key via the Keychain ssh-agent. All key probes use `BatchMode`;
   root/ansible KEY auth always goes through the agent, so there is no key-path
   variable. `make ssh-agent-load`

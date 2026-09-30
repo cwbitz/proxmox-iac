@@ -7,7 +7,7 @@
     name: sudo
     state: present
 
-- name: Ensure per-host user secrets (host_admin_password / host_ansible_password)
+- name: Ensure per-host user secrets (vault_host_admin_password / vault_host_ansible_password)
   ansible.builtin.include_tasks: ensure_secrets.yml
   vars:
     ensure_secrets_component: users
@@ -15,10 +15,10 @@
     ensure_secrets_vault_file: >-
       {{ project_ansible_dir }}/inventory/host_vars/{{ inventory_hostname }}/vault.yml
     ensure_secrets_list:
-      - var: host_admin_password
+      - var: vault_host_admin_password
         type: hex
         length: 24
-      - var: host_ansible_password
+      - var: vault_host_ansible_password
         type: hex
         length: 24
 
@@ -39,7 +39,7 @@
     msg: >-
       host_ansible_ssh_pubkey_file is unset and sshd hardening is disabled, so
       password authentication stays enabled: the 'ansible' user logs in with its
-      generated password only (host_ansible_password). Setting a key is
+      generated password only (vault_host_ansible_password). Setting a key is
       recommended.
   when:
     - not (host_sshd_hardening_enabled | default(true) | bool)
@@ -58,7 +58,7 @@
     shell: /bin/bash
     create_home: true
     home: /home/ansible
-    password: "{{ host_ansible_password | password_hash('sha512', 65534 | random(seed=inventory_hostname + host_ansible_password) | string) }}"
+    password: "{{ vault_host_ansible_password | password_hash('sha512', 65534 | random(seed=inventory_hostname + vault_host_ansible_password) | string) }}"
   no_log: true
 
 # `restrict` (authorized_keys) disables PTY + agent/TCP/X11 forwarding +
@@ -191,7 +191,7 @@
         home: "/home/{{ host_admin_user }}"
         groups: "{{ host_admin_groups | default('sudo') }}"
         append: true
-        password: "{{ host_admin_password | password_hash('sha512', 65534 | random(seed=inventory_hostname + host_admin_password) | string) }}"
+        password: "{{ vault_host_admin_password | password_hash('sha512', 65534 | random(seed=inventory_hostname + vault_host_admin_password) | string) }}"
       no_log: true
 
     - name: Install the admin user's public key

@@ -45,7 +45,7 @@
         label: "{{ item }}"
       environment:
         ROOT_PASSWORD: "{{ hostvars[item].vault_host_root_password | default('') }}"
-        ANS_PASSWORD: "{{ hostvars[item].host_ansible_password | default('') }}"
+        ANS_PASSWORD: "{{ hostvars[item].vault_host_ansible_password | default('') }}"
       changed_when: false
       failed_when: false
       no_log: true
@@ -74,7 +74,7 @@
         ansible_password: >-
           {{ (hostvars[item.item].vault_host_root_password | default(''))
              if (item.stdout | trim) == 'root:password'
-             else (hostvars[item.item].host_ansible_password | default(''))
+             else (hostvars[item.item].vault_host_ansible_password | default(''))
                   if (item.stdout | trim) == 'ansible:password'
                   else omit }}
         ansible_ssh_common_args: >-

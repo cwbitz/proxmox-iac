@@ -84,7 +84,8 @@ The PVE host keeps its user-facing variables in TWO files:
   convention.
 - `ansible/inventory/host_vars/<host>/vault.yml` — encrypted per-host
   vault (gitignored, NOT committed) holding the `vault_*` values
-  (operator-set) and auto-generated `host_admin_password` / `host_ansible_password`.
+  (operator-set) and auto-generated `vault_host_admin_password` /
+  `vault_host_ansible_password`.
   Copy `host_vars/example/vault.yml.example` to create it.
 
 **Only the PVE host needs a `host_vars/<host>/main.yml`.** Terraform-managed
