@@ -79,11 +79,26 @@ export ANSIBLE_VAULT_PASSWORD_FILE := $(ANSIBLE_VAULT_PASSWORD)
         ans-nixos-templates nixos-images-sync ssh-agent-load ans-vault-init ans-vault-edit ans-vault-view \
         deploy-all clean
 
-help: ## Show available targets
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+##@ General
 
-# ------------------------------------------------------------- Terraform ----
+help: ## Show grouped targets and overridable variables
+	@printf '\nUsage: make <target> [VAR=value ...]\n'
+	@awk 'BEGIN {FS = ":.*?## "} \
+		/^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5); next } \
+		/^[a-zA-Z0-9_-]+:.*?## / { printf "  \033[36m%-25s\033[0m %s\n", $$1, $$2 }' \
+		$(MAKEFILE_LIST)
+	@printf '\n\033[1mVariables (override on the command line)\033[0m\n'
+	@printf '  \033[36m%-25s\033[0m %s\n' \
+		'TF'             'terraform | tofu (default: terraform)' \
+		'TF_BACKEND'     'local | s3 (default: local); see make tf-backend' \
+		'ENCRYPTION'     'pbkdf2 | openbao | *-migrate/-rollback (default: pbkdf2)' \
+		'STATE_KEY_FILE' 'OpenTofu state passphrase file (default: ~/.config/projects/proxmox-iac/state_encryption_passphrase)' \
+		'ANS_EXTRA'      "extra Ansible -e vars, e.g. ANS_EXTRA='-e key=value'" \
+		'VAULT_FILE'     'vault for ans-vault-edit/view (default: group_vars/pve/vault.yml)' \
+		'KEYCHAIN_PYZ'   'path to a local Keychain asset (offline install)'
+	@printf '\n'
+
+##@ Terraform
 
 tf-backend: ## Generate terraform/backend.auto.tf for TF_BACKEND (local|s3)
 	@if [ "$(TF_BACKEND)" = "local" ]; then \
@@ -137,7 +152,7 @@ tf-destroy: ssh-agent-load check-ssh-agent tf-init ## Destroy all resources of t
 	@$(KEYCHAIN_AGENT); \
 	$(TF) -chdir=$(TF_DIR) destroy $(TFVARS)
 
-# ------------------------------------------------------------ Automation paths ----
+##@ Automation paths
 # End-to-end flows (details in docs/runbooks.md -> Automation Paths):
 #   A. host-bootstrap  provision the PVE host (auto-connects root/ansible)
 #   B. vm-fleet    create VMs + backup jobs (Terraform)
@@ -157,7 +172,7 @@ host-bootstrap: check-deps check-ansible-collections check-keychain ## Path A: P
 vm-fleet: tf-apply ## Path B: create VMs (Terraform; cloud-init injects users/groups/keys/hardening)
 	@echo "vm-fleet done: VMs created; backup jobs + RBAC managed by Terraform"
 
-# ------------------------------------------------------ Keychain (SSH agent) ----
+##@ Keychain (SSH agent)
 
 keychain-fetch: ## (internal) download the pinned Keychain asset into the cache
 	@set -e; \
@@ -204,7 +219,7 @@ agent-setup: check-keychain ## Append Keychain agent startup to ~/.bashrc (idemp
 	} >> "$$rc"; \
 	echo "agent-setup: appended Keychain block to $$rc (run: source $$rc)"
 
-# -------------------------------------------------------------- Ansible ----
+##@ Ansible
 
 # sshpass and passlib are control-node prerequisites. When passwordless sudo is
 # unavailable (fully automated runs), fall back to a rootless install:
@@ -340,7 +355,7 @@ ans-nixos-templates: check-ansible-collections check-keychain nixos-images-sync 
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos-templates.yml $(ANS_EXTRA)
 
-# ------------------------------------------------------------- Vault ----
+##@ Vault
 
 ans-vault-init: ## One-time: generate vault password (idempotent)
 	@mkdir -p $(dir $(ANSIBLE_VAULT_PASSWORD))
@@ -359,7 +374,7 @@ ans-vault-edit: ## Edit a vault file (vi); pass FILE=<path> (default pve vault)
 ans-vault-view: ## View a vault file (read-only); pass FILE=<path>
 	@ansible-vault view $(VAULT_FILE)
 
-# ------------------------------------------------------------ Pipeline ----
+##@ Pipeline & maintenance
 
 deploy-all: host-bootstrap vm-fleet ## PVE host bootstrap -> Terraform VM lifecycle
 	@echo "deploy-all done: PVE host + VM fleet provisioned"
