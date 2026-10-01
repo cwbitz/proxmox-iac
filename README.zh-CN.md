@@ -3,7 +3,7 @@
 统一管理个人机房基础设施的 IaC 仓库：**PVE 宿主机**（Ansible）与**其上的虚拟机**（Terraform）。
 其他物理设备（OpenWrt、TrueNAS、PBS 等）不在本仓库范围，由各自独立项目管理。
 
-> English docs: [README.md](./README.md)
+[English](README.md) | [简体中文](README.zh-CN.md)
 
 ## 技术分工与边界
 
@@ -61,7 +61,7 @@ proxmox-iac/
 ├── docs/                      # runbooks / 设计文档
 ├── .tool-versions              # 固定的控制机工具链（asdf/mise）
 ├── Makefile                   # 统一调度
-├── README.md / README-zh.md
+├── README.md / README.zh-CN.md
 ```
 
 ## 快速开始

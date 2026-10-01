@@ -4,7 +4,7 @@ IaC for a personal homelab: manages the **PVE hypervisor host** (Ansible) and th
 **VMs on it** (Terraform). Other physical devices (OpenWrt, TrueNAS, PBS, ...)
 are out of scope and live in their own projects.
 
-> Chinese version: [README-zh.md](./README-zh.md)
+[English](README.md) | [简体中文](README.zh-CN.md)
 
 ## Tooling Split & Boundaries
 
@@ -68,7 +68,7 @@ proxmox-iac/
 ├── docs/                      # runbooks / design docs
 ├── .tool-versions              # pinned control-node toolchain (asdf/mise)
 ├── Makefile                   # unified orchestration
-├── README.md / README-zh.md
+├── README.md / README.zh-CN.md
 ```
 
 ## Quick Start

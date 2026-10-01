@@ -43,8 +43,8 @@ version is `VERSION` (bootstrapped at `0.1.0`).
 ## Language Convention
 
 - All source files, comments, and markdown docs must be **English**.
-- Exception: only `README.md` (English) and `README-zh.md` (Chinese) are the
-  bilingual README pair.
+- Exception: only `README.md` (English) and `README.zh-CN.md` (Simplified
+  Chinese) are the bilingual README pair (BCP 47 tag + dot separator).
 
 ## Project Scope (Mandatory)
 
