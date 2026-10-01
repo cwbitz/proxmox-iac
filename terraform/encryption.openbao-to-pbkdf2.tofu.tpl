@@ -3,9 +3,9 @@
 # OPTIONAL / NOT WIRED BY DEFAULT. One-time bridge to move an existing
 # OpenBao-encrypted state/plan back to the local PBKDF2 key provider (e.g. to
 # drop the OpenBao runtime dependency):
-#   make tf-init  TF=tofu ENCRYPTION=openbao-to-pbkdf2
-#   make tf-apply TF=tofu ENCRYPTION=openbao-to-pbkdf2   # re-wraps under PBKDF2
-#   make tf-init  TF=tofu ENCRYPTION=pbkdf2              # enforced pbkdf2
+#   make init  TF=tofu ENCRYPTION=openbao-to-pbkdf2
+#   make apply TF=tofu ENCRYPTION=openbao-to-pbkdf2   # re-wraps under PBKDF2
+#   make init  TF=tofu ENCRYPTION=pbkdf2              # enforced pbkdf2
 #
 # Both providers are declared and named `state` for the same reason as the
 # forward rollover: the `fallback` must find the existing OpenBao metadata

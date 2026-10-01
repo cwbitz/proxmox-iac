@@ -9,7 +9,7 @@
 #
 # VM base images are NOT built here anymore: Terraform imports cloud images
 # directly (terraform/images.tf). NixOS is the only exception (control-node Nix
-# builder -> `make ans-nixos-templates`).
+# builder -> `make nixos-images`).
 
 - name: Include fresh-run preflight (root credential check)
   ansible.builtin.import_tasks: preflight.yml

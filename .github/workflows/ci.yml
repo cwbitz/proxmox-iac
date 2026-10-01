@@ -30,6 +30,10 @@ jobs:
   ansible:
     name: Ansible lint / syntax
     runs-on: ubuntu-latest
+    env:
+      # Use the canonical playbook config (collections_paths = ./collections),
+      # so `make install`'s project-local collections resolve here too.
+      ANSIBLE_CONFIG: ansible/ansible.cfg
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -42,8 +46,10 @@ jobs:
           cache: true
       - name: Install lint tooling
         run: pip install ansible-lint yamllint
-      - name: Install collections
-        run: ansible-galaxy collection install -r ansible/requirements.yml
+      # Single source of truth for prerequisites + collections: same target as
+      # local (`make install`), so CI never re-implements ansible-galaxy.
+      - name: Install dependencies
+        run: make install
       - name: Prepare inventory from example
         run: cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
       - name: Syntax check
@@ -77,7 +83,7 @@ jobs:
 
   # Refresh the COMMITTED per-tool provider locks on Renovate PRs. The working
   # `.terraform.lock.hcl` is gitignored; the tracked artifacts are
-  # `.terraform.lock.hcl.terraform` / `.opentofu` (written by `make tf-lock-save`).
+  # `.terraform.lock.hcl.terraform` / `.opentofu` (written by `make lock-save`).
   # Locks are generated for this project's supported control-node platforms
   # (Linux: native Debian / WSL Ubuntu) so `init` is reproducible on them:
   #   linux_amd64, linux_arm64.
@@ -102,7 +108,7 @@ jobs:
           terraform -chdir=terraform init -upgrade -backend=false -input=false
           terraform -chdir=terraform providers lock -platform=linux_amd64 -platform=linux_arm64
       - name: Save the per-tool lock
-        run: make tf-lock-save TF=terraform
+        run: make lock-save TF=terraform
       - name: Commit the lockfile
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
@@ -131,7 +137,7 @@ jobs:
           tofu -chdir=terraform init -upgrade -backend=false -input=false
           tofu -chdir=terraform providers lock -platform=linux_amd64 -platform=linux_arm64
       - name: Save the per-tool lock
-        run: make tf-lock-save TF=tofu
+        run: make lock-save TF=tofu
       - name: Commit the lockfile
         uses: stefanzweifel/git-auto-commit-action@v5
         with:

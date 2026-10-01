@@ -93,7 +93,7 @@ node_exporter_args: >-
   --collector.textfile.directory=/var/lib/prometheus/node-exporter
 
 # --- upgrade ---------------------------------------------------------------
-# [OPTIONAL] Upgrade behaviour. Defaults are safe; `make ans-upgrade` forces
+# [OPTIONAL] Upgrade behaviour. Defaults are safe; `make upgrade` forces
 # the dist-upgrade regardless of the fresh-install guard.
 run_dist_upgrade: true
 upgrade_autoremove: true
@@ -220,7 +220,7 @@ pbs_user: backup@pbs
 pbs_role: DatastorePowerUser
 
 # --- Prebuilt VM images (NixOS) -----------------------------------------------
-# Internal: iso-content directory on the PVE host where `make ans-nixos-templates`
+# Internal: iso-content directory on the PVE host where `make nixos-images`
 # places the built qcow2 for Terraform to import via disk.file_id. This matches
 # the Terraform `image_storage_id` (default `local`). NixOS is the ONLY image
 # still built outside Terraform (control-node Nix builder); all other OSes are

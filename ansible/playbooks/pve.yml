@@ -1,6 +1,6 @@
 ---
 # Provision the PVE host (users, base, upgrade, NUT, PBS).
-# Run it via `make host-bootstrap` / `make ans-pve`.
+# Run it via `make host-bootstrap` / `make pve`.
 # VMs (and their base images) are managed by Terraform, not here.
 #
 # No connection flag is needed: the first play probes EVERY PVE host and picks a
@@ -61,7 +61,7 @@
           (password, then SSH-agent key) and the 'ansible' user (password, then
           SSH-agent key). Load the keys into the SSH agent (`ssh-add`) or set
           vault_host_root_password in group_vars/pve/vault.yml
-          (`make ans-vault-edit`), then re-run.
+          (`make vault-edit`), then re-run.
         success_msg: "{{ item.item }}: connecting as {{ item.stdout | trim }}"
       loop: "{{ pve_probe.results }}"
       loop_control:

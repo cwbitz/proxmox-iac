@@ -16,7 +16,7 @@
 ## 架构总览
 
 ```
-make deploy-all
+make deploy
   ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
   │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs
   │           └── PVE RBAC：terraform@pve token + <host_admin_user>@pam（Administrator）
@@ -80,19 +80,19 @@ cp ansible/inventory/host_vars/example/main.yml \
 cp ansible/inventory/host_vars/example/vault.yml.example \
    ansible/inventory/host_vars/pve-node-1/vault.yml
 #    加密该 per-host vault：
-#    make ans-vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
+#    make vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 3) 凭据
 cp terraform/terraform.tfvars.example \
    terraform/terraform.tfvars   # 填 token / 密钥 / 地址
 
-make ans-deps        # 安装 collections + 控制机前置（sshpass、passlib）
-make ans-vault-init  # 一次性: 生成 vault 口令（记得备份）
+make install         # 安装 collections + 控制机前置（sshpass、passlib）
+make vault-init      # 一次性: 生成 vault 口令（记得备份）
 make agent-setup     # ssh-agent = Keychain 3（自动安装）；写入 ~/.bashrc
 
 # 4) PVE day-0（新机自动以 root 连接，否则用 ansible 用户）:
 #    一次性填入 root 凭据：
-make ans-vault-edit                  # 在 group_vars/pve/vault.yml 加 vault_host_root_password
+make vault-edit      # 在 group_vars/pve/vault.yml 加 vault_host_root_password
 #    由 Keychain 提供 ssh-agent；先把 PVE 密钥载入其中：
 make ssh-agent-load
 make host-bootstrap
@@ -116,26 +116,26 @@ make vm-fleet
 > （见 `example/` 模板）。`-e ansible_user=root -e ansible_password=...`
 > 仍是支持的备选方式。控制机工具链（`python` + `ansible-core`）固定在
 > `.tool-versions`（`mise install` 或 `asdf install`）；`sshpass` + `passlib`
-> 由 `make ans-deps` 安装。
+> 由 `make install` 安装。
 
 ## Makefile 目标
 
 | 命令 | 作用 |
 |------|------|
-| `make tf-plan/apply/destroy` | Terraform 规划 / 应用 / 销毁（不渲染清单） |
-| `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
+| `make plan/apply/destroy` | Terraform 规划 / 应用 / 销毁（不渲染清单） |
+| `make lint` | ansible-playbook --syntax-check + ansible-lint |
 | `make host-bootstrap` | **路径 A**：PVE 宿主 bootstrap — base、升级、NUT、PBS-local + 存储 |
 | `make vm-fleet` | **路径 B**：创建 VM（Terraform）+ 逐台备份任务 |
-| `make ans-pve` | PVE 宿主：用户、base、升级、NUT、PBS-local + 存储 |
-| `make ans-nixos-templates` | 构建 NixOS 镜像供 Terraform 导入（控制节点 Nix 构建器） |
-| `make ans-upgrade` | PVE 在线 dist-upgrade（强制；重启会中断运行中 VM） |
-| `make deploy-all` | 端到端：host-bootstrap + vm-fleet |
+| `make pve` | PVE 宿主：用户、base、升级、NUT、PBS-local + 存储 |
+| `make nixos-images` | 构建 NixOS 镜像供 Terraform 导入（控制节点 Nix 构建器） |
+| `make upgrade` | PVE 在线 dist-upgrade（强制；重启会中断运行中 VM） |
+| `make deploy` | 端到端：host-bootstrap + vm-fleet |
 
 ## 扩展路径（平滑升级）
 
 - **多台 PVE**：在 `ansible/inventory/hosts.yml` 的 `[pve]` 中追加（`group_vars/pve` 为共享配置）。
 - **更多 VM**：在 tfvars 的 `vms` map 中新增条目（逐台 `admin_*` 覆盖 + 可选 `backup`），
-  然后 `make tf-apply`。
+  然后 `make apply`。
 - **多环境**：需要独立 state/后端时，复制 `terraform/` 到新目录（如 `terraform-dev/`），
   以 `TF_DIR=terraform-dev` 运行 Makefile 目标；代码与环境无耦合。
 - **远程 state**：providers.tf 已内置 pg / S3 后端注释，多人协作时启用即可。

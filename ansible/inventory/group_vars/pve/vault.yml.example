@@ -2,7 +2,7 @@
 # Example group-wide PVE vault (group_vars/pve/vault.yml). Copy to `vault.yml`
 # in this same directory, fill in real values, then encrypt it:
 #   cp vault.yml.example vault.yml
-#   make ans-vault-edit            # edits group_vars/pve/vault.yml
+#   make vault-edit            # edits group_vars/pve/vault.yml
 # The real vault.yml is gitignored (secrets stay local-only); only this
 # *.example template is committed. Keys are referenced from vars.yml as
 # {{ vault_* }}.
@@ -14,7 +14,7 @@ vault_host_root_password: ""
 # NOTE: root/ansible KEY auth goes through the SSH agent (`ssh-add`); there is
 # no key path variable. vault_host_root_password above is only for a fresh host
 # where password login is still the way in.
-# [OPTIONAL] Nix flake reference used by `make ans-nixos-templates` (only needed
+# [OPTIONAL] Nix flake reference used by `make nixos-images` (only needed
 # when `nixos_templates`/per-VM `nixos` VMs are used). Form:
 #   "<flake-dir-or-URL>#<attribute-path>", e.g.
 #   "path:/path/to/ansible/nix-flake#nixosConfigurations.template".

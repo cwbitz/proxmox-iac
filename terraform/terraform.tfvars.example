@@ -114,7 +114,7 @@ vm_defaults = {
 # extra_runcmd / nixos.
 # node_exporter (default true) installs+enables prometheus-node-exporter in the
 # guest; set false to skip it entirely. NixOS bakes it into the image (rebuild
-# with `make ans-nixos-templates` to change); os="none"/windows ignore it.
+# with `make nixos-images` to change); os="none"/windows ignore it.
 # Per-VM backup (OPTIONAL): backup = { storage, schedule?, keep_*, mode, compress }
 # (storage is a PVE storage id such as "pbs-local" — distinct from the PBS
 # datastore). Alternatively set `backup_enabled = true` to use vm_backup_defaults.
@@ -122,7 +122,7 @@ vm_defaults = {
 # NixOS images: `image = "nixos-generic"` uses the SHARED fallback image (one
 # image for all NixOS VMs). For per-VM packages use the first-class `nixos`
 # block instead of `image`; each such VM gets its OWN image (`<name>.qcow2`)
-# built by `make ans-nixos-templates` (which first runs `make nixos-images-sync`,
+# built by `make nixos-images` (which first runs `make nixos-sync`,
 # the generated Terraform -> Nix bridge). The flake ref must be a local `path:`
 # (see group_vars/pve/vault.example -> vault_nixos_flake_ref).
 vms = {
@@ -203,7 +203,7 @@ vms = {
 
   # Compressed/archive images are prepared on the PVE host and imported via
   # disk.file_id automatically (e.g. image = "kali-2026.2-genericcloud" or
-  # "freebsd-15.1-basic-cloudinit-ufs"). NixOS: run `make ans-nixos-templates`
+  # "freebsd-15.1-basic-cloudinit-ufs"). NixOS: run `make nixos-images`
   # first, then image = "nixos-generic".
 }
 

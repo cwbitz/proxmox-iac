@@ -11,7 +11,7 @@
 #                     selected on the Terraform side with image = "nixos-generic").
 #   * `<vm-name>`   - one DEDICATED image per VM declared with the first-class
 #                     `nixos` block in terraform.tfvars. The list is a GENERATED
-#                     bridge (Terraform -> Nix): `make nixos-images-sync` writes
+#                     bridge (Terraform -> Nix): `make nixos-sync` writes
 #                     generated/vms.json (gitignored) from `terraform console`;
 #                     absent => no per-VM images. `generated/vms.json` must be
 #                     present at eval time, so the flake ref must be a LOCAL path
@@ -87,7 +87,7 @@
         networking.useDHCP = vm.dhcp or true;
         # prometheus-node-exporter, driven by the same Terraform toggle
         # (vms.<name>.node_exporter / vm_defaults.node_exporter). Baked into the
-        # image: changing it needs `make ans-nixos-templates` (rebuild). `or
+        # image: changing it needs `make nixos-images` (rebuild). `or
         # true` keeps a stale generated bridge (no node_exporter key) working.
         # The textfile collector dir mirrors the other families so the guest
         # upgrade-metrics script is scraped.

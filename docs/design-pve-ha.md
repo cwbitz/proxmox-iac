@@ -21,7 +21,7 @@
 - Deploying or operating Kubernetes. K8s is out of scope for this repo; this
   design only concerns the PVE layer (VMs + shared storage).
 - A "one-command chain". PVE clustering is an ordered, partially destructive,
-  day-0 operation that must be run deliberately, not part of `deploy-all`.
+  day-0 operation that must be run deliberately, not part of `deploy`.
 - Ceph on the current hardware today. Phase 3 is design work that must be
   reconciled with the storage conventions before any code exists.
 
@@ -98,7 +98,7 @@ no live migration, no self-heal.
 - Place VMs on either node via the REQUIRED `node_name` in
   `terraform/terraform.tfvars`; the per-node storage / SSH hosts are
   generated automatically by the pve role (`nodes`, `nodes.auto.tf`).
-- Run `make ans-pve` / `make deploy-all` as usual; the auto-connect probe picks
+- Run `make pve` / `make deploy` as usual; the auto-connect probe picks
   the right user per host.
 
 Expected result: two independent PVE hosts, each with its own fleet slice, one

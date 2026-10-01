@@ -1,6 +1,6 @@
 # OpenTofu-only client-side state/plan encryption — PBKDF2 key provider.
 #
-# This is a TEMPLATE. `make encryption` (run by `tf-init`) copies it to the
+# This is a TEMPLATE. `make encryption` (run by `init`) copies it to the
 # gitignored `terraform/encryption.auto.tofu`, which is what OpenTofu actually
 # loads. The generated file uses the `.tofu` extension: OpenTofu loads `.tofu`
 # files and, per its "Files and Directories" docs, prefers them over a

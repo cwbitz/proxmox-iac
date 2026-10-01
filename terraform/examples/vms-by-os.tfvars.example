@@ -251,7 +251,7 @@ vms = {
   # ==========================================================================
   # NixOS (family: nixos | method: iso + prepare none | min disk 6 GB)
   # Build the image FIRST on the control node, then reference it:
-  #   make ans-nixos-templates
+  #   make nixos-images
   # NixOS is declarative: package management stays in the flake; Terraform only
   # injects users / keys / sshd hardening.
   # ==========================================================================

@@ -74,7 +74,7 @@ whenever a new converged convention is decided.
   (`upgrade` / `nut` / `pbs` / `passthrough`). Adding a slice =
   add one task file + one `import_tasks` line in `main.yml` (reserved future
   slices: cluster / ceph / ha / watchdog are documented there, NOT implemented).
-  `pve.yml` is the single execution entry (`make ans-pve`); there is NO
+  `pve.yml` is the single execution entry (`make pve`); there is NO
   `site.yml` aggregator (it was merged into `pve.yml` when the scope shrank to
   one playbook).
 - **There is NO shared `common` role anymore** — it was folded into `pve`
@@ -202,7 +202,7 @@ whenever a new converged convention is decided.
   The chosen connection vars are injected per-run with `add_host`,
   so hosts.yml does NOT set a connection user; the fallback default
   `remote_user = ansible` lives in `ansible.cfg`, and no flags are needed.
-  Password auth is non-interactive via `sshpass`; `deploy-all` is idempotent and
+  Password auth is non-interactive via `sshpass`; `deploy` is idempotent and
   re-runnable. `hosts.yml` is local-only (gitignored, like `host_vars/`); the
   committed template is `inventory/hosts.yml.example`.
   The **control-node toolchain is pinned in `.tool-versions`** (standard asdf
@@ -216,7 +216,7 @@ whenever a new converged convention is decided.
   `jdx/mise-action`, so local == CI; the `asdf` manager is enabled in
   `renovate.json` so the pinned versions are auto-updated. `sshpass` and
   `passlib` are control-node prerequisites (`make
-  check-deps` / `ans-deps`, rootless auto-installed: sshpass into `~/.local/bin`,
+  check-deps` / `install`, rootless auto-installed: sshpass into `~/.local/bin`,
   passlib into the **interpreter that actually runs `ansible-playbook`** — the
   mise/pipx tool venv when Ansible is tool-managed, else the user
   site-packages; passlib is required by ansible-core 2.19's `password_hash`).
@@ -227,7 +227,7 @@ whenever a new converged convention is decided.
   Renovate to track — the interpreter is a system package, version-guarded in
   the Makefile). The ssh-agent is provided by **Keychain 3** — the ONLY agent
   solution (auto-installed to `~/.local/bin/keychain`; version + SHA256 pinned
-  in `keychain.pin`, tracked by Renovate). `tf-apply`/`tf-destroy` start/reuse
+  in `keychain.pin`, tracked by Renovate). `apply`/`destroy` start/reuse
   the Keychain agent themselves and auto-run `make ssh-agent-load` (loads the
   ansible/terraform/admin keys from the vault pubkey paths) before
   `check-ssh-agent`; the bpg provider uses `agent = true`, and the precheck
@@ -309,7 +309,7 @@ whenever a new converged convention is decided.
   entirely Ansible-owned (see below), so the per-node modules are interchangeable
   and there is no cluster-singleton concern. Adding a host
   to `hosts.yml` + `host_vars/<host>/` is enough — the generated topology and
-  tfvars refresh on the next `make host-bootstrap` / `make ans-pve` (no HCL edits).
+  tfvars refresh on the next `make host-bootstrap` / `make pve` (no HCL edits).
 - **Provider endpoints (bridge)**: the operator does NOT set endpoints in
   tfvars. The pve role builds them from the inventory: standalone mode emits
   `node_endpoint = { <node> = "<scheme>://<ansible_host>:<port>/" }` (one per
@@ -373,18 +373,18 @@ whenever a new converged convention is decided.
     `docs/runbooks.md` -> GPU passthrough. AMD/Intel and
     other OS/vendor examples are illustrative only.
 - **Automation paths** are named end-to-end flows, one Make target each
-  (`host-bootstrap`, `vm-fleet`, `deploy-all`), documented in
+  (`host-bootstrap`, `vm-fleet`, `deploy`), documented in
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
   decoupled: `host-bootstrap` (Ansible: base + upgrade + NUT + PBS)
   runs before `vm-fleet` (Terraform: create VMs + backup jobs). Makefile
   prechecks gate the flows: `check-deps` (install `sshpass` if missing) and
   `check-keychain` (auto-install the pinned Keychain agent) on the Ansible paths;
-  on `tf-apply`/`tf-destroy` (and thus `vm-fleet`) `ssh-agent-load` first
+  on `apply`/`destroy` (and thus `vm-fleet`) `ssh-agent-load` first
   auto-loads the PVE keys from the per-host vault private-key paths, then
   `check-ssh-agent` verifies the Keychain agent holds identities (the bpg
   provider uses `agent = true`); the agent is started/reused by the Make targets
   themselves (`keychain agent start --eval`), so no manual `eval` is needed.
-  `check-nix-deps` gates `ans-nixos-templates`.
+  `check-nix-deps` gates `nixos-images`.
 - **PVE RBAC (Ansible-owned)**: the pve role's `rbac` slice owns ALL PVE-side
   RBAC on day-0: (a) the **`terraform@pve` bootstrap API token**, granted a
   least-privilege **custom role** (`TerraformProvisioner`): all VM.* + Datastore.*
@@ -497,7 +497,7 @@ whenever a new converged convention is decided.
   - **OpenTofu** gets client-side state/plan encryption from the generated
     `terraform/encryption.auto.tofu`. Because it is a `.tofu` file, OpenTofu
     loads it and **Terraform ignores it** — no conditional HCL. `make encryption`
-    (run by `tf-init`) renders it from a committed
+    (run by `init`) renders it from a committed
     `terraform/encryption.<provider>.tofu.tpl`; the generated file is gitignored.
     The **default** provider is `pbkdf2` (local passphrase + AES-GCM,
     `enforced`); `pbkdf2-migrate` / `pbkdf2-rollback` convert state to/from
@@ -520,13 +520,13 @@ whenever a new converged convention is decided.
     (FreeBSD nuageinit) — the snippet never contains the plaintext. The
     plaintext remains in tfvars and state, so state encryption still matters.
   - **State backend is the operator's choice** (`TF_BACKEND=local|s3`, default
-    `local`; never forced). `make tf-backend` generates the gitignored
+    `local`; never forced). `make backend` generates the gitignored
     `terraform/backend.auto.tf`; `s3` covers AWS S3 and any S3-compatible store
     via `terraform/backends/s3.tfbackend`. Full design:
     `docs/design-secrets-state.md`.
   - **Provider locks are per tool** (`.terraform.lock.hcl.terraform` /
     `.opentofu`); the active `.terraform.lock.hcl` is gitignored and restored by
-    `make tf-lock-restore` (`make tf-lock-save` records after `init`).
+    `make lock-restore` (`make lock-save` records after `init`).
 - **Package mirror (pve role `mirror` slice, PVE host)**: configures the PVE
   host's **Debian archive** sources (deb.debian.org / security.debian.org,
   one-line and deb822, TUNA by default via `package_mirror_provider: tuna` in
@@ -638,7 +638,7 @@ whenever a new converged convention is decided.
   enabled (so `agent_enabled` is `true` like the other families). Never add a
   new device role/playbook for a VM OS — extend the Terraform catalog instead.
   NixOS is the only image still built by Ansible
-  (`make ans-nixos-templates`, `nixos-templates.yml`): it is COMPILED with
+  (`make nixos-images`, `nixos-templates.yml`): it is COMPILED with
   nixos-generators inside a **dedicated, disposable builder LXC** on the PVE
   host (`nixos_builder_*` knobs; the LXC template is chosen by PATTERN so no
   point-release is pinned), which keeps `/nix`, the `nixbld` users and the
@@ -651,7 +651,7 @@ whenever a new converged convention is decided.
   shared flake output) and a **dedicated per-VM image** declared with the
   first-class `vms.<name>.nixos = { packages, docker }` block (image
   `<name>.img`, built from the generated bridge
-  `ansible/nix-flake/generated/vms.json`, which `make nixos-images-sync` writes
+  `ansible/nix-flake/generated/vms.json`, which `make nixos-sync` writes
   from `terraform console`). Each VM MUST set EXACTLY ONE of
   `vms.<name>.image` / `vms.<name>.nixos` (validated). The flake ref MUST be a
   local `path:` ref (the generated bridge is gitignored, so a git-based ref
@@ -765,7 +765,7 @@ whenever a new converged convention is decided.
   instance exists (future, running inside the container stack), Terraform
   writes IPAM/DCIM objects **one-way** into NetBox
   (`netbox-community/netbox` provider) from the same `vms` map. Ordering in
-  `deploy-all`: tf-apply (creates VMs) → external stack deploys NetBox →
+  `deploy`: apply (creates VMs) → external stack deploys NetBox →
   second Terraform pass syncs NetBox objects. DNS record sync is covered by
   the "DNS authoritative layer" item below. Direction B (NetBox as the actual
   source of truth driving tfvars) is explicitly deferred for now.

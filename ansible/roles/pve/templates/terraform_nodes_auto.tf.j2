@@ -3,7 +3,7 @@
 #   * standalone mode: each module gets a provider alias bound to that node's
 #     endpoint (node_endpoint);
 #   * cluster mode:  all modules share the default provider (cluster_endpoint).
-# GITIGNORED. Regenerate with `make ans-pve` (or `make host-bootstrap`).
+# GITIGNORED. Regenerate with `make pve` (or `make host-bootstrap`).
 
 {% for node, prof in node_topology | dictsort %}
 {% if not cluster_mode %}

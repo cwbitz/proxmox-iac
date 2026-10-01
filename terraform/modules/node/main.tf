@@ -624,7 +624,7 @@ resource "terraform_data" "image_precheck" {
       ssh $ssh_opts ${var.ssh_user}@${var.node.host} "test -f \"$iso_root/template/iso/${img.file_name}\"" \
         || { echo "ERROR: prebuilt image for '${k}' not found: <${var.image_storage_id}>:iso/${img.file_name} (expected at $iso_root/template/iso/${img.file_name} on ${var.node_hostname})." >&2; \
              echo "       Place the installed disk there as '<name>.img' (content may be qcow2/raw/vhdx/vmdk; auto-detected). Only ARCHIVES need a prepare mode + url: \"xz\" (.qcow2.xz) or \"tar-qcow2\" (.tar.xz)." >&2; \
-             echo "       For a per-VM NixOS image (key 'nixos-<vm>'), build it with 'make ans-nixos-templates' (generated bridge), or use image = \"nixos-generic\" for the shared fallback." >&2; exit 1; }
+             echo "       For a per-VM NixOS image (key 'nixos-<vm>'), build it with 'make nixos-images' (generated bridge), or use image = \"nixos-generic\" for the shared fallback." >&2; exit 1; }
       %{endfor}
       %{endif}
       echo "image precheck OK on ${var.node_hostname}"
@@ -819,7 +819,7 @@ resource "proxmox_virtual_environment_vm" "this" {
         ? contains(keys(var.usb_mappings), p.name)
         : contains(keys(var.pci_mappings), p.name)
       ])
-      error_message = "vms.<name>.passthrough references a mapping name that does not exist in the generated PVE resource-mapping tables. Run `make ans-pve --tags passthrough` (or `--tags terraform_bridge`) to refresh terraform/passthrough.auto.tfvars.json, or fix the name."
+      error_message = "vms.<name>.passthrough references a mapping name that does not exist in the generated PVE resource-mapping tables. Run `make pve --tags passthrough` (or `--tags terraform_bridge`) to refresh terraform/passthrough.auto.tfvars.json, or fix the name."
     }
 
     # ... and that mapping must belong to THIS VM's node.

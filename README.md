@@ -17,7 +17,7 @@ are out of scope and live in their own projects.
 ## Architecture Overview
 
 ```
-make deploy-all
+make deploy
   ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
   │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs
   │           └── PVE RBAC: terraform@pve token + <host_admin_user>@pam (Administrator)
@@ -88,19 +88,19 @@ cp ansible/inventory/host_vars/example/main.yml \
 cp ansible/inventory/host_vars/example/vault.yml.example \
    ansible/inventory/host_vars/pve-node-1/vault.yml
 #    encrypt the per-host vault:
-#    make ans-vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
+#    make vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 3) Credentials
 cp terraform/terraform.tfvars.example \
    terraform/terraform.tfvars   # fill token / keys / addresses
 
-make ans-deps        # install collections + control-node prereqs (sshpass, passlib)
-make ans-vault-init  # one-time: vault password (back it up)
+make install         # install collections + control-node prereqs (sshpass, passlib)
+make vault-init      # one-time: vault password (back it up)
 make agent-setup     # ssh-agent = Keychain 3 (auto-installed); wire it into ~/.bashrc
 
 # 4) PVE day-0 (auto-connects as root on a fresh host, 'ansible' otherwise):
 #    fill root credentials ONCE:
-make ans-vault-edit                  # add vault_host_root_password to group_vars/pve/vault.yml
+make vault-edit      # add vault_host_root_password to group_vars/pve/vault.yml
 #    Keychain provides the ssh-agent; load the PVE keys into it:
 make ssh-agent-load
 make host-bootstrap
@@ -129,27 +129,27 @@ make vm-fleet
 > -e ansible_password=...` remains a supported alternative. The control-node
 > toolchain (`python` + `ansible-core`) is pinned in `.tool-versions`
 > (`mise install` or `asdf install`); `sshpass` + `passlib` are installed by
-> `make ans-deps`.
+> `make install`.
 
 ## Makefile Targets
 
 | Command | Purpose |
 |---------|---------|
-| `make tf-plan/apply/destroy` | Terraform plan / apply / destroy (no inventory render) |
-| `make ans-lint` | ansible-playbook --syntax-check + ansible-lint |
+| `make plan/apply/destroy` | Terraform plan / apply / destroy (no inventory render) |
+| `make lint` | ansible-playbook --syntax-check + ansible-lint |
 | `make host-bootstrap` | **Path A**: PVE host bootstrap — base, upgrade, NUT, PBS-local + storage |
 | `make vm-fleet` | **Path B**: create VMs (Terraform) + per-VM backup jobs |
-| `make ans-pve` | PVE host (users, base, upgrade, NUT, PBS-local + storage) |
-| `make ans-nixos-templates` | Build NixOS images for Terraform import (control-node Nix builder) |
-| `make ans-upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
-| `make deploy-all` | End-to-end: host-bootstrap + vm-fleet |
+| `make pve` | PVE host (users, base, upgrade, NUT, PBS-local + storage) |
+| `make nixos-images` | Build NixOS images for Terraform import (control-node Nix builder) |
+| `make upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
+| `make deploy` | End-to-end: host-bootstrap + vm-fleet |
 
 ## Growth Path (smooth scaling)
 
 - **More PVE hosts**: add them to `ansible/inventory/hosts.yml` `[pve]`
   (`group_vars/pve` is shared across hosts).
 - **More VMs**: add an entry to the `vms` map in tfvars (per-VM `admin_*`
-  overrides + optional `backup` block), then `make tf-apply`.
+  overrides + optional `backup` block), then `make apply`.
 - **More environments**: for a separate state/backend, copy `terraform/` to a
   new directory (e.g. `terraform-dev/`) and run the Makefile targets with
   `TF_DIR=terraform-dev`; the code has no environment coupling.

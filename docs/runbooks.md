@@ -19,11 +19,11 @@ cp ansible/inventory/host_vars/example/main.yml \
    ansible/inventory/host_vars/pve-node-1/main.yml                  # fill vault_* key paths
 cp ansible/inventory/host_vars/example/vault.yml.example \
    ansible/inventory/host_vars/pve-node-1/vault.yml
-#   encrypt it: make ans-vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
+#   encrypt it: make vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 2) Control-node prerequisites + vault password (once)
-make ans-deps         # collections + sshpass + passlib (installed into the Ansible interpreter: mise/pipx venv or user site)
-make ans-vault-init
+make install         # collections + sshpass + passlib (installed into the Ansible interpreter: mise/pipx venv or user site)
+make vault-init
 #    The control node's long-running ssh-agent is provided by Keychain 3
 #    (auto-installed to ~/.local/bin/keychain; version+sha256 pinned in
 #    keychain.pin). It is the ONLY ssh-agent solution this project uses.
@@ -31,7 +31,7 @@ make ans-vault-init
 #      make agent-setup        # idempotently adds the Keychain startup to ~/.bashrc
 #      exec bash               # or: source ~/.bashrc
 #      make ssh-agent-load     # loads the PVE keys (vault pubkey paths) into the agent
-#    `make tf-apply`/`tf-destroy` start/reuse the Keychain agent themselves and
+#    `make apply`/`destroy` start/reuse the Keychain agent themselves and
 #    run `ssh-agent-load` + `check-ssh-agent` first, so no manual `eval` is
 #    needed. To install only (no profile change):
 #      make check-keychain     # download + SHA256 verify + install
@@ -39,7 +39,7 @@ make ans-vault-init
 #    /mnt/c is mode 755 by default and Keychain cannot bypass this. The
 #    ssh-agent-load playbook loads such keys via stdin (`ssh-add - < key`), so
 #    no copy/chmod is needed. Check the pinned asset with `make verify-keychain-pin`.
-#    NixOS templates (make ans-nixos-templates) build inside a disposable LXC
+#    NixOS templates (make nixos-images) build inside a disposable LXC
 #    on the PVE host; no Nix toolchain is needed on the control node.
 
 # 3) First bootstrap on a fresh PVE host: fill root credentials ONCE, then run.
@@ -47,7 +47,7 @@ make ans-vault-init
 #    reachable, otherwise the 'ansible' user (password then agent key). After
 #    hardening, root PASSWORD login stops working — subsequent runs use the
 #    'ansible' user (or a root key loaded in the Keychain ssh-agent).
-make ans-vault-edit                  # add vault_host_root_password to group_vars/pve/vault.yml
+make vault-edit      # add vault_host_root_password to group_vars/pve/vault.yml
 #    Keychain provides the agent; `make ssh-agent-load` loads the PVE keys.
 make host-bootstrap
 
@@ -110,7 +110,7 @@ Two **independent** settings:
   (cloud-init, default `UTC`), applied at first boot. Unrelated to the host value.
 
 ```bash
-make ans-pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # applies the host tz
+make pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # applies the host tz
 # group override: group_vars/pve/vars.yml    -> timezone: UTC
 # per-host override: host_vars/<host>/main.yml -> timezone: Europe/Berlin
 ```
@@ -293,8 +293,8 @@ any GPU metrics exporter — is deployed by the external container-stack project
    (set EXACTLY ONE of `image` = a key of the `vm_images` catalog in
    `terraform/images.tf`, or `nixos` = a per-VM NixOS block, plus optional
    per-VM `admin_*` overrides and a `backup` block)
-3. `make tf-apply` (runs the image precheck + on-host preparation, then creates the VM).
-   For a per-VM `nixos` entry, first `make ans-nixos-templates` (builds the
+3. `make apply` (runs the image precheck + on-host preparation, then creates the VM).
+   For a per-VM `nixos` entry, first `make nixos-images` (builds the
    dedicated `<name>.img`; it also refreshes the generated bridge)
 
 > Copy-paste starting points: `terraform/examples/vms-by-os.tfvars.example`
@@ -348,7 +348,7 @@ Notes:
 
 ## Resize an Existing VM (vertical scaling)
 
-Edit `cores` / `memory_mb` / `disk_size_gb`, then preview with `make tf-plan`:
+Edit `cores` / `memory_mb` / `disk_size_gb`, then preview with `make plan`:
 - Memory / CPU changes -> effective after reboot
 - Disk growth -> live resize on ZFS, then `growpart + resize2fs` inside the VM
   (qemu-guest-agent keeps the device topology visible)
@@ -358,7 +358,7 @@ Edit `cores` / `memory_mb` / `disk_size_gb`, then preview with `make tf-plan`:
 The single PVE playbook selects slices with tags (`--tags ...`):
 
 ```bash
-make ans-pve                 # full PVE host (all slices)
+make pve  # full PVE host (all slices)
 ansible-playbook -i ansible/inventory/hosts.yml \
   ansible/playbooks/pve.yml --tags nut   # just the NUT slice
 ansible-playbook -i ansible/inventory/hosts.yml \
@@ -373,7 +373,7 @@ decoupled: `host-bootstrap` (Ansible, the PVE host) runs before `vm-fleet`
 
 **Path A — PVE host bootstrap** (bare metal, BEFORE creating VMs)
 ```bash
-make host-bootstrap    # ans-pve: base/users, guarded upgrade, NUT, PBS-local
+make host-bootstrap    # pve: base/users, guarded upgrade, NUT, PBS-local
                  # + PBS storage registration
 ```
 - Connection user is selected PER HOST by a localhost probe, trying root first
@@ -388,7 +388,7 @@ make host-bootstrap    # ans-pve: base/users, guarded upgrade, NUT, PBS-local
 
 **Path B — VM lifecycle** (Terraform)
 ```bash
-make vm-fleet    # tf-apply: create VMs + per-VM backup jobs
+make vm-fleet    # apply: create VMs + per-VM backup jobs
 ```
 - Per-VM backup is declared in tfvars (`backup = { storage = "pbs-local" }`)
   and created by Terraform (`proxmox_backup_job`) — one job per VM.
@@ -397,13 +397,13 @@ make vm-fleet    # tf-apply: create VMs + per-VM backup jobs
 
 **Path C — operational**
 ```bash
-make ans-upgrade          # PVE online dist-upgrade (guarded; forced variant warns)
-make ans-nixos-templates  # NixOS images only (control-node Nix builder)
+make upgrade       # PVE online dist-upgrade (guarded; forced variant warns)
+make nixos-images  # NixOS images only (control-node Nix builder)
 ```
 
 **Path D — full converge**
 ```bash
-make deploy-all    # host-bootstrap (PVE host) + vm-fleet (Terraform VMs)
+make deploy    # host-bootstrap (PVE host) + vm-fleet (Terraform VMs)
 ```
 
 ## SSH agent (Keychain 3)
@@ -437,8 +437,8 @@ PVE host or VMs.
 - **Troubleshoot:** `keychain list` (loaded identities), `keychain inspect`
   (state snapshot), `keychain agent stop --all` (stop), `keychain wipe` (evict
   identities).
-- **Interop:** `make tf-apply` / `tf-destroy` / `ans-pve` / `host-bootstrap` /
-  `ans-nixos-templates` start/reuse the agent in their own subshell, so they work even
+- **Interop:** `make apply` / `destroy` / `pve` / `host-bootstrap` /
+  `nixos-images` start/reuse the agent in their own subshell, so they work even
   if your shell has not yet run the `.bashrc` block.
 
 ## Cloud-Init VM user-data (first-boot bootstrap)
@@ -551,7 +551,7 @@ Notes:
 | `arch-latest` | arch | import | yes |
 | `kali-2026.2-genericcloud` | kali | iso / `tar-qcow2` | yes |
 | `freebsd-15.1-basic-cloudinit-ufs` | freebsd | iso / `xz` | yes |
-| `nixos-generic` | nixos | iso / none (shared fallback; built by `make ans-nixos-templates`) | needs builder |
+| `nixos-generic` | nixos | iso / none (shared fallback; built by `make nixos-images`) | needs builder |
 | `nixos-<vm>` (synthesized) | nixos | iso / none (per-VM, from `vms.<name>.nixos`) | needs builder |
 | `windows-11` | windows | iso / none (hand-built installed disk, see design doc) | needs image |
 | `truenas-scale` | none | iso / none (prebuilt installed disk; NO cloud-init) | place image |
@@ -613,7 +613,7 @@ Notes:
 ### NixOS images (opt-in, separate path)
 
 NixOS has no official prebuilt cloud image, so it is the **only** image still
-built outside Terraform: `make ans-nixos-templates` (`nixos-templates.yml`)
+built outside Terraform: `make nixos-images` (`nixos-templates.yml`)
 COMPILES it with nixos-generators inside a **dedicated, disposable builder LXC**
 on the PVE host, then places the qcow2 on the PVE host's iso storage. Terraform
 imports it via `disk.file_id`. This keeps `/nix`, the `nixbld` users and the
@@ -638,10 +638,10 @@ Two modes (each VM sets EXACTLY ONE of `vms.<name>.image` / `vms.<name>.nixos`):
   destroyed after the build unless `nixos_builder_keep: true`.
 
 - **Generated bridge (Terraform -> Nix)**: the per-VM list is NOT written by
-  hand. `make nixos-images-sync` evaluates `terraform console` (the `vms` map is
+  hand. `make nixos-sync` evaluates `terraform console` (the `vms` map is
   the single source of truth) and writes the gitignored
   `ansible/nix-flake/generated/vms.json`, which the flake imports.
-  `make ans-nixos-templates` runs `nixos-images-sync` first automatically. See
+  `make nixos-images` runs `nixos-sync` first automatically. See
   AGENTS.md -> "Cross-domain data exchange (generated bridge)".
 
 - Configure the shared `nixos_templates` in `group_vars/pve/vars.yml`
@@ -713,7 +713,7 @@ tools as follows:
 
 **OpenTofu — client-side state/plan encryption (recommended).**
 
-- `make encryption` (run automatically by `make tf-init`) renders the gitignored
+- `make encryption` (run automatically by `make init`) renders the gitignored
   `terraform/encryption.auto.tofu` from the committed
   `terraform/encryption.pbkdf2.tofu.tpl` template. It enables AES-GCM
   state/plan encryption with a PBKDF2 key. Because it is a `.tofu` file,
@@ -733,8 +733,8 @@ tools as follows:
 - Run everything with `TF=tofu`:
 
   ```bash
-  make tf-plan TF=tofu
-  make tf-apply TF=tofu
+  make plan TF=tofu
+  make apply TF=tofu
   ```
 - **Migrating an existing plaintext state** (one-time): use the dedicated
   fallback template, then switch back to the enforced one. `make` regenerates
@@ -742,9 +742,9 @@ tools as follows:
   clobbered — always select a template via `ENCRYPTION`:
 
   ```bash
-  make tf-init TF=tofu ENCRYPTION=pbkdf2-migrate
-  make tf-apply TF=tofu ENCRYPTION=pbkdf2-migrate   # writes the state encrypted
-  make tf-init TF=tofu                              # back to enforced pbkdf2
+  make init TF=tofu ENCRYPTION=pbkdf2-migrate
+  make apply TF=tofu ENCRYPTION=pbkdf2-migrate   # writes the state encrypted
+  make init TF=tofu                              # back to enforced pbkdf2
   ```
 
   Teardown is the reverse: `ENCRYPTION=pbkdf2-rollback` writes the state back to
@@ -772,9 +772,9 @@ Then export the connection and select the provider:
 export BAO_ADDR=https://bao.example.lan:8200
 export BAO_TOKEN=<token with datakey + decrypt on the key>
 # first time over an existing plaintext state:
-make tf-init  TF=tofu ENCRYPTION=openbao-migrate
-make tf-apply TF=tofu ENCRYPTION=openbao-migrate
-make tf-init  TF=tofu ENCRYPTION=openbao
+make init  TF=tofu ENCRYPTION=openbao-migrate
+make apply TF=tofu ENCRYPTION=openbao-migrate
+make init  TF=tofu ENCRYPTION=openbao
 ```
 
 The key name defaults to `proxmox-iac-state` (override with
@@ -794,9 +794,9 @@ as a `fallback`, so nothing is lost; all verified end-to-end):
 | PBKDF2 → OpenBao | `ENCRYPTION=pbkdf2-to-openbao` | `ENCRYPTION=openbao` |
 | OpenBao → PBKDF2 | `ENCRYPTION=openbao-to-pbkdf2` | `ENCRYPTION=pbkdf2` |
 
-Run `make tf-init TF=tofu ENCRYPTION=<transition>` then
-`make tf-apply TF=tofu ENCRYPTION=<transition>` for the transition, then
-`make tf-init TF=tofu ENCRYPTION=<target>` to enforce the target. A mismatch
+Run `make init TF=tofu ENCRYPTION=<transition>` then
+`make apply TF=tofu ENCRYPTION=<transition>` for the transition, then
+`make init TF=tofu ENCRYPTION=<target>` to enforce the target. A mismatch
 (e.g. the enforced PBKDF2 config against an OpenBao-encrypted state) fails
 decryption by design — use the transition template. Terraform can only consume
 a **plaintext** state, hence the rollback templates.
@@ -809,8 +809,8 @@ state is protected only by a backend with encryption at rest (e.g. S3 `encrypt`
 
 ```bash
 cp terraform/backends/s3.tfbackend.example terraform/backends/s3.tfbackend  # fill in
-make tf-init  TF_BACKEND=s3     # generates terraform/backend.auto.tf, then init
-make tf-apply TF_BACKEND=s3
+make init  TF_BACKEND=s3     # generates terraform/backend.auto.tf, then init
+make apply TF_BACKEND=s3
 ```
 
 `TF_BACKEND=s3` covers AWS S3 **and** any S3-compatible store (MinIO, Ceph RGW,
@@ -819,9 +819,9 @@ the `.tfbackend`. Migrate with `init -migrate-state`. Set `TF_BACKEND=local` to
 go back. `gcs` / `azurerm` are future additions.
 
 **Provider lock files are per tool.** The active `terraform/.terraform.lock.hcl`
-is gitignored; `make tf-lock-restore` restores the correct one for `TF`
+is gitignored; `make lock-restore` restores the correct one for `TF`
 (`.terraform.lock.hcl.terraform` / `.terraform.lock.hcl.opentofu`) and
-`make tf-lock-save` records the active one after `init`.
+`make lock-save` records the active one after `init`.
 
 > **Tool switch rewrites state provider addresses.** OpenTofu rewrites the
 > provider addresses **stored in the state** to `registry.opentofu.org/*`.
@@ -835,7 +835,7 @@ is gitignored; `make tf-lock-restore` restores the correct one for `TF`
 >   registry.opentofu.org/bpg/proxmox registry.terraform.io/bpg/proxmox
 > terraform state replace-provider \
 >   registry.opentofu.org/hashicorp/external registry.terraform.io/hashicorp/external
-> make tf-lock-restore TF=terraform   # active lock == .terraform.lock.hcl.terraform
+> make lock-restore TF=terraform   # active lock == .terraform.lock.hcl.terraform
 > ```
 
 ### Terraform state & drift
@@ -892,7 +892,7 @@ node has any RUNNING guests it is skipped.
 On-demand upgrade of existing (production) nodes:
 
 ```bash
-make ans-upgrade                 # FORCED; prints a risk warning first
+make upgrade  # FORCED; prints a risk warning first
 ansible-playbook -i ansible/inventory/hosts.yml \
   ansible/playbooks/pve.yml --limit pve-node-1 -e require_fresh_install=false
 ```
@@ -908,7 +908,7 @@ Behavior:
   purged (the running + newest are always kept)
 - Prints `pveversion -v` at the end
 - Guard variable `require_fresh_install` (default `true`) toggles
-  the fresh-install check; `make ans-upgrade` sets it to `false`
+  the fresh-install check; `make upgrade` sets it to `false`
 
 ## Guest OS upgrade policy (unattended-upgrades-class + node-exporter metrics)
 
@@ -986,7 +986,7 @@ registers PVE resource mappings; VMs then reference a device by mapping
 `host_vars/example/main.yml`.
 
 ```bash
-make ans-pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # base + passthrough
+make pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # base + passthrough
 # NOTE: do NOT use `--tags passthrough` — the connection-probe tasks are
 # untagged and would be skipped. --skip-tags keeps probe + base + passthrough.
 ```
@@ -1342,7 +1342,7 @@ the host loses the disks behind it, so verify before you flip it.
    ```
 6. **Apply + reboot**, then verify the card moved to vfio:
    ```bash
-   make ans-pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'
+   make pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'
    ssh <pve> 'lspci -nnk -s 02:00.0 | grep -i "driver in use"'   # expect vfio-pci
    ```
 7. **Attach in Terraform**: `passthrough = [{ name = "hba" }]` on the TrueNAS VM.
@@ -1457,14 +1457,14 @@ backing model:
   Examples (both destroy data on the datastore device):
 
   ```bash
-  make ans-pve -e pbs_datastore_format=true                            # format if not already correct
-  make ans-pve -e pbs_datastore_format=true -e pbs_datastore_format_force=true  # force rebuild
+  make pve -e pbs_datastore_format=true                            # format if not already correct
+  make pve -e pbs_datastore_format=true -e pbs_datastore_format_force=true  # force rebuild
   ```
 
   The slice always **refuses to format a mounted device** and prints a warning
   before writing. There is deliberately **no interactive "format this disk?"
   prompt**: a question mid-run breaks idempotency (and `--check`, CI,
-  `deploy-all`) and cannot protect a non-interactive operator from
+  `deploy`) and cannot protect a non-interactive operator from
   fat-fingering the wrong disk; the explicit opt-in variable is the safe
   automation path.
 - The dedicated **`backup@pbs`** user (`pbs_user`) gets a `DatastorePowerUser`
@@ -1521,7 +1521,7 @@ After the PBS side is ready:
 1. **Register the repository as PVE storage** (Ansible, pve role pbs slice):
    the local datastore is registered AUTOMATICALLY as PVE storage id
    `pbs-local` (fingerprint read from the local PBS cert) — nothing to fill.
-   Then `make ans-pve`.
+   Then `make pve`.
 
 2. **Per-VM backup jobs** (Terraform, `proxmox_backup_job`): declare a
    `backup = { storage = ..., schedule?, keep_daily?, keep_weekly?,
@@ -1561,9 +1561,9 @@ they are configured by the `pve` role.
   (e.g. `host_vars/example/vault.yml.example`).
 
 ```bash
-make ans-vault-init   # generate the 256-bit vault password (once)
+make vault-init   # generate the 256-bit vault password (once)
 # BACK UP the password: cat ~/.config/projects/proxmox-iac/ansible_vault_password
-make ans-vault-view FILE=ansible/inventory/group_vars/pve/vault.yml
+make vault-view FILE=ansible/inventory/group_vars/pve/vault.yml
 ```
 
 Safety notes:
@@ -1580,4 +1580,4 @@ Safety notes:
 | SSH refused right after VM creation | Check Cloud-Init ran (PVE: Cloud-Init status) and key format |
 | Ansible can't find a host | The PVE host is in `ansible/inventory/hosts.yml` (`[pve]`); VMs are NOT in the Ansible inventory |
 | No qemu-agent data in PVE | Guest agent enabled in VM options (module sets it); service must be started inside the VM |
-| Subscription popup reappears | Re-run `make ans-pve` (or `--tags nag`) after a PVE upgrade (replace keeps a backup) |
+| Subscription popup reappears | Re-run `make pve` (or `--tags nag`) after a PVE upgrade (replace keeps a backup) |

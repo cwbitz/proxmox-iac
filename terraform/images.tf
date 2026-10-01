@@ -119,7 +119,7 @@ variable "vm_images" {
       ostype       = "other"
       checksum     = "e4ca4db889f8559c9b9dfcacc70405c038476f4b6d41649b152d3809a2ed9e1f"
     }
-    # Built by `make ans-nixos-templates` (control-node Nix builder) and placed
+    # Built by `make nixos-images` (control-node Nix builder) and placed
     # on the PVE host's iso storage; Terraform imports it via file_id.
     "nixos-generic" = {
       os      = "nixos"

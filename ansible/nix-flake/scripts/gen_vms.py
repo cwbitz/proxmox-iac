@@ -120,7 +120,7 @@ def main() -> int:
     vms = normalize(decode(raw))
 
     payload = {
-        "_generated": "make nixos-images-sync (Terraform -> Nix bridge; DO NOT EDIT)",
+        "_generated": "make nixos-sync (Terraform -> Nix bridge; DO NOT EDIT)",
         "vms": vms,
     }
     out = Path(args.out)

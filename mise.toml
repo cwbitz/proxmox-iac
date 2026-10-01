@@ -1,0 +1,83 @@
+# mise tasks — thin wrappers over the Make targets. The Makefile remains the
+# single source of truth for the actual logic; toolchain pins stay in
+# `.tool-versions` (do NOT add a [tools] section here).
+#
+# Usage: mise run <task>   (e.g. `mise run install`, `mise run apply`)
+# For VAR=value overrides (TF=, ENCRYPTION=, VAULT_FILE=, ...) call make
+# directly, e.g. `make plan TF=tofu`.
+
+[tasks.install]
+description = "Install control-node prerequisites + Ansible collections"
+run = "make install"
+
+[tasks.lint]
+description = "Ansible syntax check + ansible-lint"
+run = "make lint"
+
+[tasks.init]
+description = "Init Terraform/OpenTofu (backend + lock + encryption)"
+run = "make init"
+
+[tasks.fmt]
+description = "Format all Terraform code"
+run = "make fmt"
+
+[tasks.plan]
+description = "Plan Terraform changes (read-only)"
+run = "make plan"
+
+[tasks.apply]
+description = "Apply Terraform (creates VMs + backup jobs + RBAC)"
+run = "make apply"
+
+[tasks.destroy]
+description = "Destroy all Terraform resources"
+run = "make destroy"
+
+[tasks.host-bootstrap]
+description = "Path A: bootstrap the PVE host (base, upgrade, NUT, PBS-local)"
+run = "make host-bootstrap"
+
+[tasks.pve]
+description = "Configure the PVE host (all slices)"
+run = "make pve"
+
+[tasks.upgrade]
+description = "PVE online dist-upgrade (forced; reboots running VMs)"
+run = "make upgrade"
+
+[tasks.vm-fleet]
+description = "Path B: create the VM fleet (Terraform)"
+run = "make vm-fleet"
+
+[tasks.deploy]
+description = "End-to-end: PVE host bootstrap -> VM fleet"
+run = "make deploy"
+
+[tasks.nixos-sync]
+description = "Generate the Terraform -> Nix per-VM NixOS bridge"
+run = "make nixos-sync"
+
+[tasks.nixos-images]
+description = "Build the NixOS images for Terraform import"
+run = "make nixos-images"
+
+[tasks.ssh-agent-load]
+description = "Load the PVE OS-user keys into the Keychain ssh-agent"
+run = "make ssh-agent-load"
+
+[tasks.vault-init]
+description = "Generate the Ansible vault password (once)"
+run = "make vault-init"
+
+[tasks.vault-edit]
+description = "Edit a vault file"
+run = "make vault-edit"
+
+[tasks.vault-view]
+description = "View a vault file (read-only)"
+run = "make vault-view"
+
+[tasks.clean]
+description = "Remove caches and collections"
+run = "make clean"

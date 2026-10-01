@@ -23,14 +23,14 @@ terraform/*.auto.tofu
 
 # Active provider lock is tool-specific (Terraform vs OpenTofu). The per-tool
 # copies (terraform/.terraform.lock.hcl.terraform|opentofu) are committed and
-# restored by `make tf-lock`.
+# restored by `make lock-restore` / recorded by `make lock-save`.
 terraform/.terraform.lock.hcl
 # Real S3/backend configs carry endpoints/keys; only *.example is committed.
 terraform/backends/*.tfbackend
 
 # ===== Ansible =====
 # Generated Terraform -> Nix bridge for the per-VM NixOS images (see AGENTS.md
-# "generated bridge"). Produced by `make nixos-images-sync` from terraform
+# "generated bridge"). Produced by `make nixos-sync` from terraform
 # console; consumed (never hand-edited) by the flake.
 ansible/nix-flake/generated/
 # hosts.yml is local-only (contains your real host/IP); hosts.yml.example is committed.

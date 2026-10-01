@@ -7,9 +7,9 @@
 #
 # Usage (`make` regenerates encryption.auto.tofu from the selected template, so
 # a hand-edit would be clobbered — use this variant instead):
-#   make tf-init TF=tofu ENCRYPTION=pbkdf2-migrate
-#   make tf-plan TF=tofu ENCRYPTION=pbkdf2-migrate   # or tf-apply
-#   make tf-init TF=tofu                              # back to enforced pbkdf2
+#   make init TF=tofu ENCRYPTION=pbkdf2-migrate
+#   make plan TF=tofu ENCRYPTION=pbkdf2-migrate   # or apply
+#   make init TF=tofu                              # back to enforced pbkdf2
 #
 # `enforced` is intentionally omitted here (per the OpenTofu "Pre-existing
 # project" guide); the enforced `encryption.pbkdf2.tofu.tpl` is used afterwards.

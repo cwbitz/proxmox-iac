@@ -128,7 +128,7 @@ encryption block.
 ### 4.1 Encryption: OpenTofu-only, via generated `encryption.auto.tofu`
 
 Commit `terraform/encryption.pbkdf2.tofu.tpl` (a template) and let
-`make encryption` (run by `tf-init`, `ENCRYPTION=pbkdf2` default) render the
+`make encryption` (run by `init`, `ENCRYPTION=pbkdf2` default) render the
 gitignored `terraform/encryption.auto.tofu`:
 
 ```hcl
@@ -224,7 +224,7 @@ land in state (data sources are persisted), so it only removes them from
 
 **Phase 1 — OpenTofu encryption (additive, no backend change) — DONE**
 - `terraform/encryption.pbkdf2.tofu.tpl` (PBKDF2 + AES-GCM, `enforced`) rendered
-  by `make encryption` (run by `tf-init`, `ENCRYPTION=pbkdf2` default) into the
+  by `make encryption` (run by `init`, `ENCRYPTION=pbkdf2` default) into the
   gitignored `terraform/encryption.auto.tofu`; `make state-key`; passphrase at
   `~/.config/projects/proxmox-iac/state_encryption_passphrase`.
 - Existing plaintext state: operator runs the one-time `unencrypted` fallback
@@ -233,9 +233,9 @@ land in state (data sources are persisted), so it only removes them from
   outside the repo.
 
 **Phase 2 — optional S3-compatible backend — DONE**
-- Makefile: `TF_BACKEND` (`local` | `s3`), `make tf-backend` generates
+- Makefile: `TF_BACKEND` (`local` | `s3`), `make backend` generates
   `terraform/backend.auto.tf`; `backends/s3.tfbackend.example` (S3 + MinIO).
-- Per-tool lock files (`make tf-lock-restore` / `make tf-lock-save`).
+- Per-tool lock files (`make lock-restore` / `make lock-save`).
 - Documented `init -migrate-state` and MinIO/S3 setup in `docs/runbooks.md`.
 
 **Phase 3a — `openbao` key provider (opt-in, NOT wired) — DONE**
@@ -289,7 +289,7 @@ the target is enforced. Verified matrix (needs a state backup first):
 - `.tofu` precedence: never create `encryption.tf` with the same base name, or
   OpenTofu would ignore one of them.
 - Generated `backend.auto.tf` and `encryption.auto.tofu` must exist before
-  `init`; the Makefile (`make tf-init`) owns both.
+  `init`; the Makefile (`make init`) owns both.
 
 ## 8. Decisions and remaining questions
 

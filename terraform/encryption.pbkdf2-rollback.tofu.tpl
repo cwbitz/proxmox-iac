@@ -7,9 +7,9 @@
 # ciphertext once; the next state/plan write is plaintext.
 #
 # Usage:
-#   make tf-init TF=tofu ENCRYPTION=pbkdf2-rollback
-#   make tf-plan TF=tofu ENCRYPTION=pbkdf2-rollback   # or tf-apply
-#   make tf-init TF=tofu                              # back to enforced pbkdf2
+#   make init TF=tofu ENCRYPTION=pbkdf2-rollback
+#   make plan TF=tofu ENCRYPTION=pbkdf2-rollback   # or apply
+#   make init TF=tofu                              # back to enforced pbkdf2
 #
 # WARNING: the resulting state/plan is plaintext. Prefer a backend with
 # encryption at rest when running Terraform (see docs/design-secrets-state.md).

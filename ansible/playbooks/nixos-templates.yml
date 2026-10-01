@@ -1,8 +1,8 @@
 ---
 # Build NixOS cloud-init VM images on a DEDICATED, disposable LXC builder on the
 # PVE host, then place them in `vm_image_iso_dir` for Terraform to import
-# (disk.file_id). Run via `make ans-nixos-templates` (which first runs
-# `nixos-images-sync` to regenerate the gitignored Terraform -> Nix bridge).
+# (disk.file_id). Run via `make nixos-images` (which first runs
+# `nixos-sync` to regenerate the gitignored Terraform -> Nix bridge).
 #
 # Why a builder LXC: NixOS has no prebuilt cloud image and must be COMPILED; a
 # container keeps the Nix store/toolchain/build users OFF the hypervisor, gives
@@ -52,7 +52,7 @@
         - "{{ playbook_dir }}/../roles/pve/defaults/main.yml"
 
     # The generated bridge lives on the CONTROL node (it is produced by
-    # `nixos-images-sync` there), so the check MUST run locally — otherwise the
+    # `nixos-sync` there), so the check MUST run locally — otherwise the
     # stat runs on the PVE host, never finds the file, and the per-VM images are
     # silently skipped.
     - name: Check for the generated per-VM NixOS bridge (control node)

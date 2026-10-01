@@ -6,7 +6,7 @@
 # they live in the encrypted vault.yml next to this file and are referenced as
 # {{ vault_* }}. Copy vault.yml.example -> vault.yml, fill the values, then
 # edit/encrypt with:
-#   make ans-vault-edit FILE=ansible/inventory/host_vars/<host>/vault.yml
+#   make vault-edit FILE=ansible/inventory/host_vars/<host>/vault.yml
 # (vault.yml is gitignored; only the *.example templates are committed.)
 # vault_host_admin_password / vault_host_ansible_password are auto-generated there by the role.
 # Non-sensitive settings stay inline below.

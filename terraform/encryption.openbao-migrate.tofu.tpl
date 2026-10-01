@@ -6,9 +6,9 @@
 # plaintext once; the next state/plan write is encrypted with OpenBao.
 #
 # Usage (make regenerates encryption.auto.tofu from the selected template):
-#   make tf-init  TF=tofu ENCRYPTION=openbao-migrate
-#   make tf-apply TF=tofu ENCRYPTION=openbao-migrate   # writes the state encrypted
-#   make tf-init  TF=tofu ENCRYPTION=openbao           # back to enforced openbao
+#   make init  TF=tofu ENCRYPTION=openbao-migrate
+#   make apply TF=tofu ENCRYPTION=openbao-migrate   # writes the state encrypted
+#   make init  TF=tofu ENCRYPTION=openbao           # back to enforced openbao
 #
 # Switching an already PBKDF2-ENCRYPTED state to OpenBao is a separate case:
 # use ENCRYPTION=pbkdf2-to-openbao (keeps PBKDF2 as the fallback, and both key

@@ -2,7 +2,7 @@
 # Example per-host vault. Copy to host_vars/<host>/vault.yml and fill in real
 # values, then encrypt it:
 #   cp vault.yml.example <host>/vault.yml
-#   make ans-vault-edit FILE=ansible/inventory/host_vars/<host>/vault.yml
+#   make vault-edit FILE=ansible/inventory/host_vars/<host>/vault.yml
 # The real vault.yml is gitignored (secrets stay local-only); only this
 # *.example template is committed. Keys are referenced from main.yml as
 # {{ vault_* }}.
