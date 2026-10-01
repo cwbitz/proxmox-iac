@@ -17,7 +17,7 @@
 #   host_terraform_ssh_pubkey_file is set (bpg provider node access).
 # 'admin' user: for your personal daily maintenance (password sudo);
 #   leave vault_host_admin_user empty to skip it.
-host_admin_user: "{{ vault_host_admin_user }}"
+host_admin_user: "{{ vault_host_admin_user | default('', true) }}"
 host_admin_groups: "sudo"
 # [OPTIONAL] Fixed UID:GID allocation scheme (defaults below), kept explicit per
 # host so ownership stays stable across rebuilds. The admin user is the "shared
@@ -36,10 +36,10 @@ host_terraform_gid: 6001
 #   vault_host_admin_ssh_pubkey_file     = your key (admin user)    [REQUIRED if host_admin_user is set]
 #   vault_host_ansible_ssh_pubkey_file   = automation key           [REQUIRED while sshd hardening is on]
 #   vault_host_terraform_ssh_pubkey_file = provider key (terraform) [OPTIONAL]
-host_admin_ssh_pubkey_file: "{{ vault_host_admin_ssh_pubkey_file }}"
-host_root_ssh_pubkey_file: "{{ vault_host_root_ssh_pubkey_file | default('') }}"
-host_ansible_ssh_pubkey_file: "{{ vault_host_ansible_ssh_pubkey_file }}"
-host_terraform_ssh_pubkey_file: "{{ vault_host_terraform_ssh_pubkey_file }}"
+host_admin_ssh_pubkey_file: "{{ vault_host_admin_ssh_pubkey_file | default('', true) }}"
+host_root_ssh_pubkey_file: "{{ vault_host_root_ssh_pubkey_file | default('', true) }}"
+host_ansible_ssh_pubkey_file: "{{ vault_host_ansible_ssh_pubkey_file | default('', true) }}"
+host_terraform_ssh_pubkey_file: "{{ vault_host_terraform_ssh_pubkey_file | default('', true) }}"
 
 # --- sshd hardening ----------------------------------------------------------
 # [OPTIONAL] true  = disable password login + root password login (only applied

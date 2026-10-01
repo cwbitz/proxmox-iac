@@ -25,7 +25,7 @@
 - name: Assert the ansible public key is configured when sshd hardening is enabled
   ansible.builtin.assert:
     that:
-      - host_ansible_ssh_pubkey_file | default('') | string | length > 0
+      - host_ansible_ssh_pubkey_file | default('', true) | string | length > 0
     fail_msg: >-
       host_ansible_ssh_pubkey_file is unset, but sshd hardening is enabled and
       sets 'PasswordAuthentication no' — the 'ansible' user would become
@@ -43,7 +43,7 @@
       recommended.
   when:
     - not (host_sshd_hardening_enabled | default(true) | bool)
-    - host_ansible_ssh_pubkey_file | default('') | string | length == 0
+    - host_ansible_ssh_pubkey_file | default('', true) | string | length == 0
 
 - name: Create the ansible automation group
   ansible.builtin.group:
@@ -73,7 +73,7 @@
     key: "{{ lookup('file', host_ansible_ssh_pubkey_file) }}"
     key_options: "restrict"
     state: present
-  when: host_ansible_ssh_pubkey_file | default('') | string | length > 0
+  when: host_ansible_ssh_pubkey_file | default('', true) | string | length > 0
 
 - name: Grant the ansible user passwordless sudo
   ansible.builtin.copy:
@@ -95,7 +95,7 @@
     - name: Assert the root public key file is configured
       ansible.builtin.assert:
         that:
-          - host_root_ssh_pubkey_file | default('') | string | length > 0
+          - host_root_ssh_pubkey_file | default('', true) | string | length > 0
         fail_msg: >-
           Set host_root_ssh_pubkey_file to the path of the root user's public key
           on the control node (vault_host_root_ssh_pubkey_file in the per-host
@@ -117,14 +117,14 @@
       to enable key-only root, or remove host_root_ssh_pubkey_file.
   when:
     - (permit_root_login | default('prohibit-password')) == 'no'
-    - host_root_ssh_pubkey_file | default('') | string | length > 0
+    - host_root_ssh_pubkey_file | default('', true) | string | length > 0
 
 # --- terraform SSH user (provider node access, key-only + NOPASSWD sudo) ----
 # The bpg provider connects as this user (file uploads / disk imports).
 # Created only when host_terraform_ssh_pubkey_file is set.
 
 - name: Provision the terraform SSH user
-  when: host_terraform_ssh_pubkey_file | default('') | string | length > 0
+  when: host_terraform_ssh_pubkey_file | default('', true) | string | length > 0
   block:
     - name: Create the terraform group
       ansible.builtin.group:
@@ -158,7 +158,7 @@
 # --- Optional admin user (created only when host_admin_user is set) -----------
 
 - name: Provision the admin user
-  when: host_admin_user | default('') | string | trim | length > 0
+  when: host_admin_user | default('', true) | string | trim | length > 0
   block:
     - name: Assert the admin user name is a valid Linux username
       ansible.builtin.assert:
@@ -171,7 +171,7 @@
     - name: Assert the admin public key file is configured
       ansible.builtin.assert:
         that:
-          - host_admin_ssh_pubkey_file | default('') | string | length > 0
+          - host_admin_ssh_pubkey_file | default('', true) | string | length > 0
         fail_msg: >-
           Set host_admin_ssh_pubkey_file to the path of the admin user's public key on
           the control node.

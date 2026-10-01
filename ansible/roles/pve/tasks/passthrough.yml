@@ -11,7 +11,7 @@
     - name: Resolve the PVE node name and host vfio device ids
       ansible.builtin.set_fact:
         passthrough_node: "{{ ansible_facts.hostname | default(inventory_hostname) }}"
-        pci_device_ids: "{{ (pcie_passthrough_devices | default([])) | map(attribute='vendor_device') | list }}"
+        pci_device_ids: "{{ (pcie_passthrough_devices | default([], true)) | map(attribute='vendor_device') | list }}"
 
     # --- BIOS prerequisite detection (gate) ---------------------------------
     - name: Check CPU virtualization extensions (vmx/svm)
@@ -74,7 +74,7 @@
           printf 'id=%s,node=%s,path=%s,subsystem-id=%s:%s,iommugroup=%s' \
             "{{ item.vendor_device }}" "{{ item.node | default(passthrough_node) }}" \
             "$bdf" "${sv#0x}" "${sd#0x}" "$grp"
-      loop: "{{ pcie_passthrough_devices | default([]) }}"
+      loop: "{{ pcie_passthrough_devices | default([], true) }}"
       loop_control:
         label: "{{ item.name }}"
       changed_when: false
@@ -182,7 +182,7 @@
         cmd: |
           set -euo pipefail
           declare -A pt
-          for b in {{ (pcie_passthrough_devices | default([])) | map(attribute='pci_address') | map('quote') | join(' ') }}; do
+          for b in {{ (pcie_passthrough_devices | default([], true)) | map(attribute='pci_address') | map('quote') | join(' ') }}; do
             if [ -n "$b" ]; then pt["$b"]=1; fi
           done
           cand=""
@@ -216,7 +216,7 @@
       register: vfio_driver_analysis
       when:
         - pcie_prereqs_ok
-        - (pcie_passthrough_devices | default([])) | length > 0
+        - (pcie_passthrough_devices | default([], true)) | length > 0
 
     - name: Parse the driver ownership analysis
       ansible.builtin.set_fact:
@@ -237,10 +237,10 @@
     - name: Select the effective blacklist (operator list, else auto-detected)
       ansible.builtin.set_fact:
         vfio_blacklist_effective: >-
-          {{ vfio_blacklist_drivers if (vfio_blacklist_drivers is defined)
+          {{ vfio_blacklist_drivers if (vfio_blacklist_drivers is defined and vfio_blacklist_drivers is not none)
              else vfio_safe_drivers | default([]) }}
         vfio_blacklist_conflicts: >-
-          {{ (vfio_blacklist_drivers if (vfio_blacklist_drivers is defined)
+          {{ (vfio_blacklist_drivers if (vfio_blacklist_drivers is defined and vfio_blacklist_drivers is not none)
               else vfio_safe_drivers | default([]))
              | intersect(vfio_shared_drivers | default([])) }}
       when: pcie_prereqs_ok
@@ -267,7 +267,7 @@
           vfio blacklist =>
           {{ (vfio_blacklist_effective | default([])) | join(', ') or '<none>' }}.
           Source:
-          {{ 'operator list' if (vfio_blacklist_drivers is defined) else 'auto-detected (exclusive drivers)' }}.
+          {{ 'operator list' if (vfio_blacklist_drivers is defined and vfio_blacklist_drivers is not none) else 'auto-detected (exclusive drivers)' }}.
           Skipped host-shared drivers (blacklisting would break the host):
           {{ (vfio_shared_drivers | default([])) | join(', ') or '<none>' }}.
           Devices still on their in-tree driver (expected before the reboot):
@@ -308,7 +308,7 @@
         cmd: |
           set -euo pipefail
           declare -A pt
-          for b in {{ (pcie_passthrough_devices | default([])) | map(attribute='pci_address') | map('quote') | join(' ') }}; do
+          for b in {{ (pcie_passthrough_devices | default([], true)) | map(attribute='pci_address') | map('quote') | join(' ') }}; do
             if [ -n "$b" ]; then pt["$b"]=1; fi
           done
           for b in "${!pt[@]}"; do
@@ -327,7 +327,7 @@
       register: pcie_group_precheck
       when:
         - pcie_prereqs_ok
-        - (pcie_passthrough_devices | default([])) | length > 0
+        - (pcie_passthrough_devices | default([], true)) | length > 0
 
     - name: Warn - IOMMU group not fully covered by the passthrough list
       ansible.builtin.debug:
@@ -379,7 +379,7 @@
       register: pcie_builtin_precheck
       when:
         - pcie_prereqs_ok
-        - (pcie_passthrough_devices | default([])) | length > 0
+        - (pcie_passthrough_devices | default([], true)) | length > 0
 
     - name: Warn - built-in drivers cannot be blacklisted
       ansible.builtin.debug:
@@ -427,7 +427,7 @@
         --id {{ item.name }}
         --description {{ (item.comment | default('Managed by Ansible (pve passthrough)')) | quote }}
         --map {{ pci_device_props.results[ansible_loop.index0].stdout | quote }}
-      loop: "{{ pcie_passthrough_devices | default([]) }}"
+      loop: "{{ pcie_passthrough_devices | default([], true) }}"
       loop_control:
         label: "{{ item.name }}"
         extended: true
@@ -445,7 +445,7 @@
       ansible.builtin.command: >-
         pvesh set /cluster/mapping/pci/{{ item.name }}
         --map {{ pci_device_props.results[ansible_loop.index0].stdout | quote }}
-      loop: "{{ pcie_passthrough_devices | default([]) }}"
+      loop: "{{ pcie_passthrough_devices | default([], true) }}"
       loop_control:
         label: "{{ item.name }}"
         extended: true

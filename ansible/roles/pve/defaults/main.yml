@@ -20,11 +20,11 @@ package_mirror_presets:
   tuna: "https://mirrors.tuna.tsinghua.edu.cn"
   ustc: "https://mirrors.ustc.edu.cn"
 package_mirror_active: >-
-  {{ (package_mirror_provider | default('') in package_mirror_presets) or (package_mirror_base_url | default('') | trim | length > 0) }}
+  {{ (package_mirror_provider | default('', true) in package_mirror_presets) or (package_mirror_base_url | default('', true) | trim | length > 0) }}
 package_mirror_root: >-
   {{
-    (package_mirror_base_url | default('') | trim | length > 0)
-    | ternary(package_mirror_base_url, package_mirror_presets.get(package_mirror_provider | default(''), ''))
+    (package_mirror_base_url | default('', true) | trim | length > 0)
+    | ternary(package_mirror_base_url, package_mirror_presets.get(package_mirror_provider | default('', true), ''))
   }}
 # Per-OS repository sub-path under the mirror ROOT. Only the PVE host's Debian
 # archive rewrite uses this now; VM guest mirrors are configured Terraform-side

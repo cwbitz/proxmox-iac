@@ -10,7 +10,7 @@
 - name: Assert every PVE host sets a VM storage (no default)
   ansible.builtin.assert:
     that:
-      - hostvars[item].vm_storage_id | default('') | length > 0
+      - hostvars[item].vm_storage_id | default('', true) | trim | length > 0
     fail_msg: >-
       Host '{{ item }}' must set vm_storage_id in
       host_vars/<host>/main.yml (there is no default VM storage).
@@ -57,7 +57,7 @@
             (hostvars[item].ansible_facts.hostname | default(item)): {
               'host': hostvars[item].ansible_host
                       | default(hostvars[item].ansible_facts.hostname | default(item)),
-              'storage_id': hostvars[item].vm_storage_id | default(''),
+              'storage_id': hostvars[item].vm_storage_id | default('', true),
               'alias': 'node_' ~ (hostvars[item].ansible_facts.hostname | default(item)
                                   | regex_replace('[^A-Za-z0-9_]', '_'))
             }

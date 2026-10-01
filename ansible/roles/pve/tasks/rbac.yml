@@ -22,14 +22,14 @@
     pveum user add {{ host_admin_user }}@pam
   changed_when: true
   when:
-    - host_admin_user | default('') | string | trim | length > 0
+    - host_admin_user | default('', true) | string | trim | length > 0
     - (host_admin_user ~ '@pam') not in (rbac_users.stdout | from_json | map(attribute='userid') | list)
 
 - name: Grant the operator admin PVE user Administrator
   ansible.builtin.command: >-
     pveum acl modify / -user {{ host_admin_user }}@pam -role Administrator
   changed_when: false
-  when: host_admin_user | default('') | string | trim | length > 0
+  when: host_admin_user | default('', true) | string | trim | length > 0
 
 - name: List existing PVE roles
   ansible.builtin.command: pveum role list --output-format json

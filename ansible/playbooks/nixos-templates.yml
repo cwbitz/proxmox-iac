@@ -32,8 +32,8 @@
     nb_bridge: "{{ nixos_builder_bridge | default('vmbr0') }}"
     nb_ip: "{{ nixos_builder_ip | default('dhcp') }}"
     nb_cidr: "{{ nixos_builder_cidr | default(24) }}"
-    nb_gw: "{{ nixos_builder_gateway | default('') }}"
-    nb_ns: "{{ nixos_builder_nameservers | default('') }}"
+    nb_gw: "{{ nixos_builder_gateway | default('', true) }}"
+    nb_ns: "{{ nixos_builder_nameservers | default('', true) }}"
     nb_features: "{{ nixos_builder_features | default('nesting=1,keyctl=1') }}"
     nb_template_pattern: "{{ nixos_builder_template_pattern | default('debian-13-standard_.*_amd64\\.tar\\.zst') }}"
     nb_keep: "{{ nixos_builder_keep | default(false) }}"
@@ -75,7 +75,7 @@
     - name: Determine the builder VMID (override, else auto in 80000-89999)
       ansible.builtin.shell: |
         set -euo pipefail
-        override="{{ nixos_builder_vmid | default('') }}"
+        override="{{ nixos_builder_vmid | default('', true) }}"
         if [ -n "$override" ]; then printf '%s\n' "$override"; exit 0; fi
         existing=$(pct list | awk 'NR>1 {print $1, $NF}' | grep -E "[[:space:]]{{ nb_hostname }}$" | awk '{print $1}' | head -1 || true)
         if [ -n "$existing" ]; then printf '%s\n' "$existing"; exit 0; fi
@@ -100,8 +100,8 @@
       ansible.builtin.set_fact:
         nb_subst_mirror: "{{ (package_mirror_active | default(false) | bool) | ternary(package_mirror_root ~ '/nix-channels/store ', '') }}"
         nb_builds: >-
-          {{ ((nixos_templates | default([]) | map(attribute='name') | list)
-              | zip(nixos_templates | default([]) | map(attribute='flake_ref')
+          {{ ((nixos_templates | default([], true) | map(attribute='name') | list)
+              | zip(nixos_templates | default([], true) | map(attribute='flake_ref')
                     | map('regex_replace', '^.*#', '')
                     | map('regex_replace', '^nixosConfigurations[.]', '') | list)
               | list)
@@ -112,18 +112,18 @@
     - name: Assert every shared NixOS template has a non-empty flake_ref (from the vault)
       ansible.builtin.assert:
         that:
-          - item.flake_ref | default('') | length > 0
+          - item.flake_ref | default('', true) | length > 0
         fail_msg: >-
           nixos_templates '{{ item.name }}' has an empty flake_ref. Set
           vault_nixos_flake_ref in group_vars/pve/vault.yml (see vault.yml.example).
-      loop: "{{ nixos_templates | default([]) }}"
+      loop: "{{ nixos_templates | default([], true) }}"
       loop_control:
         label: "{{ item.name }}"
 
     - name: Assert at least one shared NixOS template is configured (the flake source)
       ansible.builtin.assert:
         that:
-          - nixos_templates | default([]) | length > 0
+          - nixos_templates | default([], true) | length > 0
         fail_msg: >-
           Configure at least one entry in nixos_templates (group_vars/pve/vars.yml)
           as the flake source; the shared fallback `nixos-generic` entry also

@@ -9,7 +9,7 @@
   ansible.builtin.set_fact:
     pbs_configured: >-
       {{
-        (pbs_datastore_device_id | default('') != '')
+        (pbs_datastore_device_id | default('', true) | trim | length > 0)
         or (pbs_datastore_fs == 'zfs')
       }}
 
@@ -186,7 +186,7 @@
           ansible.builtin.assert:
             that:
               - pbs_zfs_check.rc == 0
-              - pbs_datastore_device_id | default('') == ''
+              - pbs_datastore_device_id | default('', true) | trim | length == 0
             fail_msg: >-
               pbs_datastore_fs is 'zfs': {{ pbs_datastore_path }} must be an
               already-mounted ZFS dataset (create the zpool/dataset first) and

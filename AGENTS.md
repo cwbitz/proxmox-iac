@@ -185,6 +185,21 @@ whenever a new converged convention is decided.
   a secret's provenance is unambiguous. (`vault_host_root_password` is operator-set
   group-vault data, in contrast to the per-host auto-generated
   `vault_host_admin_password` / `vault_host_ansible_password`.)
+- **Vault quoting + null/empty handling (MANDATORY)**: in the vault files
+  (`group_vars/pve/vault.yml`, `host_vars/<host>/vault.yml`) every empty string
+  MUST be written `""` — never a bare `key:` (that is YAML null, which defeats
+  `| default(...)` and can render `None` into templates/requests). Non-empty
+  hand-written strings use double quotes (`"..."`) to avoid YAML type coercion
+  (`yes`/`no`/`true`/numbers/`*`/`&`/`!`/`%`/`@`/`:`/`#`); numbers and booleans
+  stay unquoted. `ensure_secrets.yml` writes each generated secret as
+  `key: "value"` to match. Operator knobs in the vars/main files
+  (`group_vars/pve/vars.yml`, `host_vars/<host>/main.yml`) are instead resolved
+  with `| default('', true)` so a null falls back to `""`, and "missing" checks
+  treat null and empty alike (`| default('', true) | string | trim | length > 0`).
+  List/object knobs likewise use `| default([], true)` / `| default({}, true)`
+  (a bare `key:` is null, not an empty list), and a knob read via `is defined`
+  must also guard `is not none`. An empty string emitted by a YAML serializer
+  (`''`) is equivalent to `""` and accepted.
 - **Connection selection (per-host probe)**: `pve.yml` starts with a localhost
   play that probes EVERY host in `groups['pve']` and picks a working credential
   per host, in order: `root` password (`vault_host_root_password`), `root` key via
