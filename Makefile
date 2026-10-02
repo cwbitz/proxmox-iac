@@ -28,8 +28,8 @@ STATE_KEY_FILE ?= $(HOME)/.config/projects/proxmox-iac/state_encryption_passphra
 #   pbkdf2-migrate / pbkdf2-rollback        plaintext <-> pbkdf2
 #   openbao-migrate / openbao-rollback      plaintext <-> openbao
 #   pbkdf2-to-openbao / openbao-to-pbkdf2   pbkdf2 <-> openbao (key rollover)
-# `make encryption` renders terraform/encryption.auto.tofu from
-# encryption.<name>.tofu.tpl.
+# `make encryption` renders terraform/encryption.auto.tofu from the committed
+# terraform/templates/encryption.<name>.tofu.tpl.
 ENCRYPTION ?= pbkdf2
 
 # Per-tool provider lock (Terraform vs OpenTofu); restored/saved by make.
@@ -103,9 +103,9 @@ backend: ## Generate terraform/backend.auto.tf for TF_BACKEND (local|s3)
 	fi
 
 encryption: ## Generate terraform/encryption.auto.tofu from ENCRYPTION=<key provider / transition>
-	@test -f $(TF_DIR)/encryption.$(ENCRYPTION).tofu.tpl || { \
-		echo "ERROR: $(TF_DIR)/encryption.$(ENCRYPTION).tofu.tpl not found (implemented: pbkdf2, pbkdf2-migrate, pbkdf2-rollback, pbkdf2-to-openbao, openbao, openbao-migrate, openbao-rollback, openbao-to-pbkdf2)."; exit 1; }; \
-	cp $(TF_DIR)/encryption.$(ENCRYPTION).tofu.tpl $(TF_DIR)/encryption.auto.tofu; \
+	@test -f $(TF_DIR)/templates/encryption.$(ENCRYPTION).tofu.tpl || { \
+		echo "ERROR: $(TF_DIR)/templates/encryption.$(ENCRYPTION).tofu.tpl not found (implemented: pbkdf2, pbkdf2-migrate, pbkdf2-rollback, pbkdf2-to-openbao, openbao, openbao-migrate, openbao-rollback, openbao-to-pbkdf2)."; exit 1; }; \
+	cp $(TF_DIR)/templates/encryption.$(ENCRYPTION).tofu.tpl $(TF_DIR)/encryption.auto.tofu; \
 	echo "encryption: $(ENCRYPTION) (terraform/encryption.auto.tofu)"
 
 lock-restore: ## Restore the per-tool provider lock (.terraform.lock.hcl.terraform|opentofu)
