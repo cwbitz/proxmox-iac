@@ -167,6 +167,10 @@ variable "vms" {
     upgrade_policy    = optional(string)
     upgrade_blacklist = optional(list(string))
     upgrade_time      = optional(string)
+    # Per-VM guest swap size in GiB (unset => vm_defaults.swap_size_gb => 0).
+    # Backed by a /swapfile created at first boot; unsupported for os = "none"
+    # / "windows" (validated). 0 => no swap.
+    swap_size_gb = optional(number)
     dns = optional(object({
       domain  = optional(string)
       servers = optional(list(string))
@@ -224,6 +228,26 @@ variable "vms" {
       vm.upgrade_time == null || can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", vm.upgrade_time))
     ])
     error_message = "vms.<name>.upgrade_time must be HH:MM (24-hour), e.g. 03:00."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      coalesce(vm.swap_size_gb, var.vm_defaults.swap_size_gb, 0) >= 0
+    ])
+    error_message = "vms.<name>.swap_size_gb must be >= 0 (GiB; 0 disables swap)."
+  }
+  validation {
+    # Swap is backed by a guest /swapfile; os = "none" / "windows" have no
+    # cloud-init family template, so swap must stay 0 for them.
+    condition = alltrue([
+      for name, vm in var.vms :
+      coalesce(vm.swap_size_gb, var.vm_defaults.swap_size_gb, 0) == 0 ||
+      contains(
+        ["debian", "kali", "rhel", "suse", "arch", "freebsd", "nixos"],
+        vm.nixos != null ? "nixos" : try(var.images[vm.image].os, ""),
+      )
+    ])
+    error_message = "vms.<name>.swap_size_gb is not implemented for os = \"none\" / \"windows\"; leave it 0 for those."
   }
   validation {
     # Static networking needs BOTH ip_cidr and gateway; DHCP needs neither.
@@ -359,6 +383,9 @@ variable "vm_defaults" {
     ])
     # Preferred upgrade / reboot window (HH:MM). Per-VM override: vms.<name>.upgrade_time.
     upgrade_time = optional(string, "03:00")
+    # Guest swap size in GiB, backed by a /swapfile. 0 => no swap. Per-VM
+    # override: vms.<name>.swap_size_gb.
+    swap_size_gb = optional(number, 0)
   })
   validation {
     condition = contains(

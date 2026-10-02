@@ -79,7 +79,7 @@
       # and wires DOCKER_CLI_PLUGIN_DIRS, so `docker compose` / `docker buildx`
       # work with no extra packages. `nixos.packages` adds extra nixpkgs
       # attribute names (top-level attributes, e.g. "git", "jq").
-      vmModule = vm: { pkgs, ... }: {
+      vmModule = vm: { pkgs, lib, ... }: {
         virtualisation.docker.enable = vm.docker;
         # DHCP only when Terraform says the VM has no static IP+gateway (the
         # bridge's `dhcp`); a static VM must not get a second DHCP address on the
@@ -103,6 +103,14 @@
           enable = (vm.upgrade_policy or "off") == "upgrade" || (vm.upgrade_policy or "off") == "upgrade-reboot";
           allowReboot = (vm.upgrade_policy or "off") == "upgrade-reboot";
           dates = vm.upgrade_time or "03:00";
+        };
+        # Guest swap, fed from Terraform (vms.<name>.swap_size_gb /
+        # vm_defaults.swap_size_gb via the generated bridge). Declarative: NixOS
+        # creates and mounts /swapfile. 0 (or a stale bridge without the key)
+        # => no swap.
+        swapDevices = lib.optional ((vm.swap_size_gb or 0) > 0) {
+          device = "/swapfile";
+          size = (vm.swap_size_gb or 0) * 1024; # MiB (NixOS swapDevices.size unit)
         };
         # Reboot-required metric for node-exporter (NixOS has no "pending
         # updates" list; system.autoUpgrade owns applying them).

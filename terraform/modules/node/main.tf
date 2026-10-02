@@ -414,6 +414,7 @@ locals {
           hardening               = local.vm_has_key[name] && local.vm_harden[name]
           node_exporter           = local.vm_node_exporter[name]
           extra_runcmd_yaml       = local.vm_extra_runcmd_yaml[name]
+          swap_runcmd_yaml        = local.vm_swap_runcmd_yaml[name]
           upgrade_runcmd_yaml     = local.vm_upgrade_runcmd_yaml[name]
         }
       )
@@ -528,6 +529,46 @@ locals {
     for name, script in local.vm_upgrade_script : name => (
       script == "" ? "" : "  - |\n${join("\n", [
         for line in split("\n", chomp("(\n${script}\n) || { echo \"[upgrade:${name}] setup failed; continuing\" >&2; touch /run/proxmox-iac-runcmd.failed; }")) : "    ${line}"
+      ])}"
+    )
+  }
+
+  # --- Guest swap (swap_size_gb) ------------------------------------------------
+  # A /swapfile created at first boot by a per-family shell script (cloud-init
+  # runcmd / FreeBSD nuageinit); NixOS is declarative via the generated bridge
+  # (see ansible/nix-flake). 0 => disabled. none/windows are rejected by
+  # validation. Rendered as a single failure-isolated runcmd item, like
+  # extra_runcmd / the upgrade script.
+  vm_swap_gb = {
+    for name, vm in var.vms : name => (
+      vm.swap_size_gb != null ? vm.swap_size_gb : var.vm_defaults.swap_size_gb
+    )
+  }
+  swap_script_flavour = {
+    debian  = "posix"
+    kali    = "posix"
+    rhel    = "posix"
+    suse    = "posix"
+    arch    = "posix"
+    freebsd = "freebsd"
+  }
+  vm_swap_script = {
+    for name in keys(var.vms) : name => (
+      local.vm_swap_gb[name] > 0 && try(local.swap_script_flavour[local.vm_os[name]], "") != ""
+      ? templatefile(
+        "${path.module}/user_data/swap/${local.swap_script_flavour[local.vm_os[name]]}.sh.tftpl",
+        {
+          size_gb = local.vm_swap_gb[name]
+          size_mb = local.vm_swap_gb[name] * 1024
+        }
+      )
+      : ""
+    )
+  }
+  vm_swap_runcmd_yaml = {
+    for name, script in local.vm_swap_script : name => (
+      script == "" ? "" : "  - |\n${join("\n", [
+        for line in split("\n", chomp("(\n${script}\n) || { echo \"[swap:${name}] swapfile setup failed; continuing\" >&2; touch /run/proxmox-iac-runcmd.failed; }")) : "    ${line}"
       ])}"
     )
   }

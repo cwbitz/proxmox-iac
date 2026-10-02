@@ -88,4 +88,5 @@ runcmd:
   - service sshd restart
 %{ endif }
   - rm -f /var/log/*.log
+${swap_runcmd_yaml}
 ${upgrade_runcmd_yaml}

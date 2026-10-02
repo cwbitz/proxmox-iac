@@ -354,6 +354,12 @@ Edit `cores` / `memory_mb` / `disk_size_gb`, then preview with `make plan`:
 - Disk growth -> live resize on ZFS, then `growpart + resize2fs` inside the VM
   (qemu-guest-agent keeps the device topology visible)
 
+Swap is a separate first-boot knob (`vm_defaults.swap_size_gb` /
+`vms.<name>.swap_size_gb`), backed by a guest `/swapfile`. It is created by
+cloud-init on the FIRST boot only, so changing it on an ALREADY-RUNNING VM does
+NOT add/remove swap automatically — create/edit the swapfile inside the guest
+(or re-run cloud-init) and keep the tfvars value for future rebuilds.
+
 ## Run a Subset of Ansible
 
 The single PVE playbook selects slices with tags (`--tags ...`):

@@ -1,0 +1,21 @@
+#!/bin/sh
+# Managed by proxmox-iac: create a ${size_gb} GiB guest swapfile at first boot
+# (vms.<name>.swap_size_gb). Idempotent: an existing /swapfile and fstab entry
+# are left untouched. `chattr +C` disables COW on btrfs (and is a no-op on
+# ext4/xfs) so dd writes real, non-sparse extents that swapon accepts.
+set -eu
+SWAPFILE=/swapfile
+SIZE_MB=${size_mb}
+
+if [ ! -e "$SWAPFILE" ]; then
+  touch "$SWAPFILE"
+  chattr +C "$SWAPFILE" 2>/dev/null || true
+  dd if=/dev/zero of="$SWAPFILE" bs=1M count="$SIZE_MB" status=none
+  chmod 600 "$SWAPFILE"
+  mkswap "$SWAPFILE" >/dev/null
+fi
+
+grep -qE "^$SWAPFILE[[:space:]]" /etc/fstab \
+  || printf '%s\n' "$SWAPFILE none swap sw 0 0" >> /etc/fstab
+
+swapon "$SWAPFILE" 2>/dev/null || /sbin/swapon "$SWAPFILE" 2>/dev/null || true

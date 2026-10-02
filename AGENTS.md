@@ -721,6 +721,19 @@ whenever a new converged convention is decided.
   pinned to list-only
   (`$nrconf{restart} = 'l'`) so an interactive apt run never restarts the
   container runtime.
+- **Guest swap (`swap_size_gb`)**: `vm_defaults.swap_size_gb` (per-VM
+  `vms.<name>.swap_size_gb`) sets the guest swap size in GiB (default `0` =
+  disabled). PVE has NO swap field for KVM VMs (the WebUI "Swap" applies to LXC
+  containers only), so swap is a guest-side `/swapfile` created at first boot:
+  a POSIX `dd`-backed swapfile + `/etc/fstab` entry for the cloud-init families
+  (debian/kali/rhel/suse/arch), a `md(4)` vnode swapfile for freebsd
+  (nuageinit), and a declarative NixOS `swapDevices` entry rendered into the
+  per-VM image via the generated bridge (`gen_vms.py` + `flake.nix`). `chattr +C`
+  keeps it btrfs-safe. `os = "none"` / `windows` must stay `0` (validated
+  loudly). Like every other first-boot knob, it only runs on a fresh VM; an
+  ALREADY-RUNNING VM keeps whatever swap it had (create/edit the swapfile in the
+  guest, or re-run cloud-init). Memory (`memory_mb`) is separate and takes
+  effect on the next VM reboot.
 - **VM console (noVNC / xterm.js / SPICE)**: two booleans, set per VM
   (Terraform: `vm_defaults.console` + per-VM `vms.<name>.console`). `xtermjs`
   (default **true** for OS families that expose a serial console; **false** for

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Managed by proxmox-iac: create a ${size_gb} GiB FreeBSD swapfile at first boot
+# (vms.<name>.swap_size_gb). Backed by a vnode md(4) device attached from fstab
+# (`late` = after the root filesystem is writable). Idempotent.
+set -eu
+SWAPFILE=/swapfile
+SIZE_MB=${size_mb}
+
+if [ ! -e "$SWAPFILE" ]; then
+  dd if=/dev/zero of="$SWAPFILE" bs=1m count="$SIZE_MB"
+  chmod 600 "$SWAPFILE"
+fi
+
+grep -q "$SWAPFILE" /etc/fstab \
+  || printf '%s\n' "md99 none swap sw,file=$SWAPFILE,late 0 0" >> /etc/fstab
+
+/sbin/mdconfig -a -t vnode -f "$SWAPFILE" -u 99 2>/dev/null || true
+/sbin/swapon /dev/md99 2>/dev/null || true

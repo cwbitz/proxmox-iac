@@ -84,6 +84,7 @@ runcmd:
 %{ endif }
   - rm -f /var/log/*.log
 
+${swap_runcmd_yaml}
 ${extra_runcmd_yaml}
 ${upgrade_runcmd_yaml}
   # Fail the runcmd (so cloud-init reports `error`) if any scoped step marked a

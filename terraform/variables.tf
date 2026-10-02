@@ -176,6 +176,10 @@ variable "vm_defaults" {
     # vms.<name>.upgrade_time. Used for the reboot time (apt) and the update
     # timers (rhel/suse/arch/freebsd) / system.autoUpgrade.dates (nixos).
     upgrade_time = optional(string, "03:00")
+    # Guest swap size in GiB, backed by a /swapfile created at first boot
+    # (cloud-init families / FreeBSD nuageinit) or declaratively (NixOS). 0
+    # (default) => no swap. Per-VM override: vms.<name>.swap_size_gb.
+    swap_size_gb = optional(number, 0)
   })
   default = {}
   validation {
@@ -195,6 +199,10 @@ variable "vm_defaults" {
   validation {
     condition     = can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", var.vm_defaults.upgrade_time))
     error_message = "vm_defaults.upgrade_time must be HH:MM (24-hour), e.g. 03:00."
+  }
+  validation {
+    condition     = var.vm_defaults.swap_size_gb >= 0
+    error_message = "vm_defaults.swap_size_gb must be >= 0 (GiB; 0 disables swap)."
   }
 }
 
@@ -366,6 +374,10 @@ variable "vms" {
     upgrade_policy    = optional(string)
     upgrade_blacklist = optional(list(string))
     upgrade_time      = optional(string)
+    # Per-VM guest swap size in GiB (unset => vm_defaults.swap_size_gb => 0).
+    # Backed by a /swapfile created at first boot; unsupported for
+    # os = "none" / "windows" (must resolve to 0). 0 => no swap.
+    swap_size_gb = optional(number)
     # Per-VM DNS override (unset => vm_defaults.dns => built-in default).
     dns = optional(object({
       domain  = optional(string)
@@ -443,6 +455,26 @@ variable "vms" {
       vm.upgrade_time == null || can(regex("^([01][0-9]|2[0-3]):[0-5][0-9]$", vm.upgrade_time))
     ])
     error_message = "vms.<name>.upgrade_time must be HH:MM (24-hour), e.g. 03:00."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      coalesce(vm.swap_size_gb, var.vm_defaults.swap_size_gb, 0) >= 0
+    ])
+    error_message = "vms.<name>.swap_size_gb must be >= 0 (GiB; 0 disables swap)."
+  }
+  validation {
+    # Swap is backed by a guest /swapfile; os = "none" (TrueNAS/OpenWrt) has no
+    # cloud-init at all and "windows" uses cloudbase-init, so swap must stay 0.
+    condition = alltrue([
+      for name, vm in var.vms :
+      coalesce(vm.swap_size_gb, var.vm_defaults.swap_size_gb, 0) == 0 ||
+      contains(
+        ["debian", "kali", "rhel", "suse", "arch", "freebsd", "nixos"],
+        vm.nixos != null ? "nixos" : try(var.vm_images[vm.image].os, ""),
+      )
+    ])
+    error_message = "vms.<name>.swap_size_gb is not implemented for os = \"none\" / \"windows\"; leave it 0 for those."
   }
   validation {
     # Static networking needs BOTH ip_cidr and gateway; DHCP needs neither.
