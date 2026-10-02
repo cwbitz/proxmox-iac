@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generated bridge: Terraform -> Nix for the per-VM NixOS images.
 
-Single source of truth: `terraform.tfvars` (the `vms` map). This script asks
+Single source of truth: `terraform/tfvars/terraform.tfvars` (the `vms` map). This script asks
 Terraform to evaluate the per-VM `nixos` blocks and writes the result to
 `ansible/nix-flake/generated/vms.json`, which the flake imports to build one
 NixOS image per VM. The output file is GENERATED; never hand-edit it (it is
@@ -108,7 +108,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--tf", default="terraform", help="terraform/tofu binary")
     ap.add_argument("--tf-dir", default="terraform", help="Terraform root module dir")
-    ap.add_argument("--var-file", default="terraform.tfvars", help="var file, relative to --tf-dir")
+    ap.add_argument("--var-file", default="tfvars/terraform.tfvars", help="var file, relative to --tf-dir")
     ap.add_argument(
         "--out",
         default="ansible/nix-flake/generated/vms.json",

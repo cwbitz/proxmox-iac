@@ -1,4 +1,4 @@
-# Terraform variables. Assign real values in terraform/terraform.tfvars
+# Terraform variables. Assign real values in terraform/tfvars/terraform.tfvars
 # (gitignored). [REQUIRED] = you must set it; [OPTIONAL] = has a working default.
 
 # --- Connection (one provider per node; see providers.tf / nodes.auto.tf) -----
@@ -89,7 +89,7 @@ variable "vm_freebsd_pkg_mirror" {
 # OS user and all PVE RBAC). Set explicitly to create the VM admin user; empty
 # => no admin user in the VM.
 # Both are sensitive: plan/apply output is redacted. NOTE: `sensitive` is display
-# redaction only — values remain plaintext in terraform.tfvars and in the state
+# redaction only — values remain plaintext in terraform/tfvars/terraform.tfvars and in the state
 # file. At-rest protection is a separate concern (roadmap: SOPS / encrypted state).
 
 variable "admin_user" {

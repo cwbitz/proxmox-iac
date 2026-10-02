@@ -11,7 +11,9 @@
 terraform.rc
 
 # Real tfvars files carry secrets; only *.example templates are committed.
-terraform/terraform.tfvars
+# Operator tfvars live in terraform/tfvars/ (generated *.auto.tfvars stay in the
+# Terraform root module dir, where Terraform auto-loads them).
+terraform/tfvars/terraform.tfvars
 terraform/*.auto.tfvars
 # Generated JSON tfvars (Ansible -> Terraform bridge, e.g. the PCI/USB
 # resource-mapping table passthrough.auto.tfvars.json).

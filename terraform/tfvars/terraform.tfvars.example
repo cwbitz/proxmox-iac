@@ -1,6 +1,6 @@
 # ============================================================
-# terraform.tfvars.example
-# Copy to terraform.tfvars (gitignored) and fill in real values.
+# terraform/tfvars/terraform.tfvars.example
+# Copy to terraform/tfvars/terraform.tfvars (gitignored) and fill in real values.
 # [REQUIRED] = must set; [OPTIONAL] = has a working default.
 #
 # Addresses below use the RFC 5737 documentation range (192.0.2.0/24) —
@@ -191,7 +191,7 @@ vms = {
     # per-OS/per-vendor drivers (they differ too much across OSes and hardware).
     # Put your own commands here. The only combo verified on real hardware is an
     # NVIDIA RTX 3050 [10de:2582] on Debian; the tested recipe (see
-    # terraform.tfvars) also registers the Docker nvidia runtime durably with a
+    # terraform/tfvars/terraform.tfvars) also registers the Docker nvidia runtime durably with a
     # systemd path+oneshot pair, so it survives reboots and daemon.json rewrites
     # (docs/runbooks.md -> GPU passthrough). AMD/Intel and other OS/vendor
     # combinations in these examples are ILLUSTRATIVE ONLY — configure and debug

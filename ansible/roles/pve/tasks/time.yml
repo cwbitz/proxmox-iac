@@ -4,7 +4,7 @@
 # (Ansible var precedence: host_vars wins). Falls back to UTC when unset.
 #
 # This sets ONLY the PVE hypervisor's OS timezone. Each VM's timezone is a
-# separate Terraform/cloud-init concern (terraform.tfvars `timezone`, default
+# separate Terraform/cloud-init concern (terraform/tfvars/terraform.tfvars `timezone`, default
 # "UTC"), injected at first boot — the two are intentionally independent.
 
 - name: Check that the configured timezone exists in the tz database

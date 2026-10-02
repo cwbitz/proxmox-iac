@@ -4,8 +4,8 @@
 #     VM-disk storage_id) plus either node_endpoint (standalone) or
 #     cluster_endpoint (cluster mode);
 #   * terraform/nodes.auto.tf         — provider aliases + one module per node.
-# Terraform auto-loads both (*.auto.tfvars / *.tf), so terraform.tfvars does
-# not restate any host data. VM images are defined Terraform-side (images.tf).
+# Terraform auto-loads both (*.auto.tfvars / *.tf), so terraform/tfvars/terraform.tfvars
+# does not restate any host data. VM images are defined Terraform-side (images.tf).
 
 - name: Assert every PVE host sets a VM storage (no default)
   ansible.builtin.assert:

@@ -10,7 +10,7 @@
 #   * `template`    - the SHARED fallback image (one image for every NixOS VM;
 #                     selected on the Terraform side with image = "nixos-generic").
 #   * `<vm-name>`   - one DEDICATED image per VM declared with the first-class
-#                     `nixos` block in terraform.tfvars. The list is a GENERATED
+#                     `nixos` block in terraform/tfvars/terraform.tfvars. The list is a GENERATED
 #                     bridge (Terraform -> Nix): `make nixos-sync` writes
 #                     generated/vms.json (gitignored) from `terraform console`;
 #                     absent => no per-VM images. `generated/vms.json` must be
@@ -25,7 +25,7 @@
 #   you pin (e.g. "26.05").
 #
 # To customize the shared template, extend the module list of `template`; to
-# customize a per-VM image, set `vms.<name>.nixos` in terraform.tfvars.
+# customize a per-VM image, set `vms.<name>.nixos` in terraform/tfvars/terraform.tfvars.
 
 {
   description = "NixOS cloud-init VM images (shared template + per-VM, openstack format)";

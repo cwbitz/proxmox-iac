@@ -201,7 +201,7 @@ pbs_mkfs_tool_packages:
   ext4: e2fsprogs
   xfs: xfsprogs
 # PVE storage id under which the local PBS datastore is auto-registered
-# (referenced by VM backup jobs' backup.storage in terraform.tfvars).
+# (referenced by VM backup jobs' backup.storage in terraform/tfvars/terraform.tfvars).
 pbs_local_storage_id: pbs-local
 # Internal: PBS systemd units to enable/start. PBS 4.x dropped the separate
 # gc/verify services (the proxy schedules them) and exposes daily updates via a

@@ -3,7 +3,9 @@ SHELL := /bin/bash
 
 TF       ?= tofu
 TF_DIR   := terraform
-TFVARS   := -var-file=terraform.tfvars
+# Operator tfvars live in terraform/tfvars/ (gitignored); passed explicitly
+# because Terraform only auto-loads files in the root module directory.
+TFVARS   := -var-file=tfvars/terraform.tfvars
 
 # Extra Ansible vars appended to every playbook invocation, e.g.
 #   make host-bootstrap ANS_EXTRA='-e pbs_datastore_format_force=true'
@@ -350,7 +352,7 @@ upgrade: install ## PVE online dist-upgrade (forced; reboots interrupt running V
 
 nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignored; see AGENTS.md "generated bridge")
 	@python3 $(ANS_DIR)/nix-flake/scripts/gen_vms.py \
-		--tf $(TF) --tf-dir $(TF_DIR) --var-file terraform.tfvars \
+		--tf $(TF) --tf-dir $(TF_DIR) --var-file tfvars/terraform.tfvars \
 		--out $(ANS_DIR)/nix-flake/generated/vms.json
 
 nixos-images: install nixos-sync ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import

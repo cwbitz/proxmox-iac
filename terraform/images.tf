@@ -31,7 +31,7 @@
 # PVE node); adjust if your network differs.
 
 variable "vm_images" {
-  description = "[OPTIONAL] Terraform-native VM image catalog. `vms.<name>.image` selects an entry. Override any entry in terraform.tfvars; add your own."
+  description = "[OPTIONAL] Terraform-native VM image catalog. `vms.<name>.image` selects an entry. Override any entry in terraform/tfvars/terraform.tfvars; add your own."
   type = map(object({
     os      = string
     method  = string
