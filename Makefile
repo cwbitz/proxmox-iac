@@ -63,7 +63,6 @@ KEYCHAIN_URL     ?= https://github.com/danielrobbins/keychain/releases/download/
 KEYCHAIN_BIN     ?= $(HOME)/.local/bin/keychain
 KEYCHAIN_CACHE   ?= $(HOME)/.cache/proxmox-iac
 KEYCHAIN_ASSET   := $(KEYCHAIN_CACHE)/keychain-$(KEYCHAIN_VERSION).pyz
-KEYCHAIN_PYZ     ?=
 # Start (or reuse) the Keychain agent in the CURRENT shell; --eval prints the
 # SSH_AUTH_SOCK / SSH_AGENT_PID exports on stdout (banner goes to stderr).
 KEYCHAIN_AGENT   := eval "$$($(KEYCHAIN_BIN) agent start --eval --quiet 2>/dev/null)"
@@ -73,18 +72,12 @@ export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 export ANSIBLE_VAULT_PASSWORD_FILE := $(ANSIBLE_VAULT_PASSWORD)
 
 .PHONY: help backend encryption lock-restore lock-save state-key init fmt plan apply destroy \
-        check-deps check-ansible-collections install-sshpass-local install-passlib-local check-ssh-agent check-keychain \
-        keychain-fetch verify-keychain-pin agent-setup \
-        install lint host-bootstrap pve upgrade \
-        nixos-images nixos-sync ssh-agent-load vault-init vault-edit vault-view \
-        deploy clean
+        agent-setup install lint host-bootstrap vm-fleet pve upgrade deploy \
+        nixos-images nixos-sync ssh-agent-load vault-init vault-edit vault-view
 
-##@ General
-
-help: ## Show grouped targets and overridable variables
-	@printf '\nUsage: make <target> [VAR=value ...]\n'
+help: ## Show targets and overridable variables
+	@printf '\nUsage: make <target> [VAR=value ...]\n\n'
 	@awk 'BEGIN {FS = ":.*?## "} \
-		/^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5); next } \
 		/^[a-zA-Z0-9_-]+:.*?## / { printf "  \033[36m%-25s\033[0m %s\n", $$1, $$2 }' \
 		$(MAKEFILE_LIST)
 	@printf '\n\033[1mVariables (override on the command line)\033[0m\n'
@@ -94,11 +87,8 @@ help: ## Show grouped targets and overridable variables
 		'ENCRYPTION'     'pbkdf2 | openbao | *-migrate/-rollback (default: pbkdf2)' \
 		'STATE_KEY_FILE' 'OpenTofu state passphrase file (default: ~/.config/projects/proxmox-iac/state_encryption_passphrase)' \
 		'ANS_EXTRA'      "extra Ansible -e vars, e.g. ANS_EXTRA='-e key=value'" \
-		'VAULT_FILE'     'vault for vault-edit/view (default: group_vars/pve/vault.yml)' \
-		'KEYCHAIN_PYZ'   'path to a local Keychain asset (offline install)'
+		'VAULT_FILE'     'vault file for vault-edit/view (default: group_vars/pve/vault.yml)'
 	@printf '\n'
-
-##@ Terraform
 
 backend: ## Generate terraform/backend.auto.tf for TF_BACKEND (local|s3)
 	@if [ "$(TF_BACKEND)" = "local" ]; then \
@@ -152,13 +142,12 @@ destroy: ssh-agent-load check-ssh-agent init ## Destroy all resources of the env
 	@$(KEYCHAIN_AGENT); \
 	$(TF) -chdir=$(TF_DIR) destroy $(TFVARS)
 
-##@ Automation paths
 # End-to-end flows (details in docs/runbooks.md -> Automation Paths):
 #   A. host-bootstrap  provision the PVE host (auto-connects root/ansible)
-#   B. vm-fleet    create VMs + backup jobs (Terraform)
+#   B. vm-fleet        alias of apply; create VMs + backup jobs (Terraform)
 #   C. Operational upgrade / pve / nixos-images
 
-host-bootstrap: install check-keychain ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local)
+host-bootstrap: install ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local)
 	@echo ""
 	@echo "!! Connection user is SELECTED PER HOST (localhost probe), trying:"
 	@echo "!!   root password -> root agent key -> ansible password -> ansible agent key"
@@ -169,38 +158,42 @@ host-bootstrap: install check-keychain ## Path A: PVE host bootstrap (base, upgr
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml $(ANS_EXTRA)
 
-vm-fleet: apply ## Path B: create VMs (Terraform; cloud-init injects users/groups/keys/hardening)
+vm-fleet: apply ## Path B: create VMs (equivalent to `apply`; Terraform cloud-init injects users/groups/keys/hardening)
 	@echo "vm-fleet done: VMs created; backup jobs + RBAC managed by Terraform"
 
-##@ Keychain (SSH agent)
-
+# Keychain internal helpers. `keychain-fetch` / `verify-keychain-pin` are NOT
+# part of the public API; `install` -> `ensure-keychain` is the entry point.
 keychain-fetch:
 	@set -e; \
 	mkdir -p "$(KEYCHAIN_CACHE)"; \
-	if [ -n "$(KEYCHAIN_PYZ)" ] || [ -f "$(KEYCHAIN_ASSET)" ]; then exit 0; fi; \
+	if [ -f "$(KEYCHAIN_ASSET)" ]; then exit 0; fi; \
 	echo "downloading keychain $(KEYCHAIN_VERSION)..."; \
-	curl -fsSL -o "$(KEYCHAIN_ASSET).tmp" "$(KEYCHAIN_URL)"; \
+	curl -fsSL -o "$(KEYCHAIN_ASSET).tmp" "$(KEYCHAIN_URL)" || { \
+		echo "ERROR: failed to download Keychain $(KEYCHAIN_VERSION)." >&2; \
+		echo "Download it manually and place it at:" >&2; \
+		echo "  $(KEYCHAIN_ASSET)" >&2; \
+		echo "then re-run 'make install'." >&2; \
+		rm -f "$(KEYCHAIN_ASSET).tmp"; \
+		exit 1; }; \
 	mv "$(KEYCHAIN_ASSET).tmp" "$(KEYCHAIN_ASSET)"
 
-verify-keychain-pin: keychain-fetch ## Verify the pinned Keychain asset SHA256 (no install)
+verify-keychain-pin: keychain-fetch
 	@set -e; \
-	src="$(if $(KEYCHAIN_PYZ),$(KEYCHAIN_PYZ),$(KEYCHAIN_ASSET))"; \
-	printf '%s  %s\n' "$(KEYCHAIN_SHA256)" "$$src" | sha256sum -c -; \
+	printf '%s  %s\n' "$(KEYCHAIN_SHA256)" "$(KEYCHAIN_ASSET)" | sha256sum -c -; \
 	echo "keychain pin OK: v$(KEYCHAIN_VERSION)"
 
-check-keychain: keychain-fetch ## Ensure Keychain 3 (pinned) is installed (auto-download + SHA256)
+ensure-keychain: keychain-fetch
 	@set -e; \
 	if [ -f "$(KEYCHAIN_BIN)" ] \
 	   && printf '%s  %s\n' "$(KEYCHAIN_SHA256)" "$(KEYCHAIN_BIN)" | sha256sum -c - >/dev/null 2>&1; then \
 		echo "keychain: v$(KEYCHAIN_VERSION) ($(KEYCHAIN_BIN))"; exit 0; \
 	fi; \
-	src="$(if $(KEYCHAIN_PYZ),$(KEYCHAIN_PYZ),$(KEYCHAIN_ASSET))"; \
-	printf '%s  %s\n' "$(KEYCHAIN_SHA256)" "$$src" | sha256sum -c -; \
+	printf '%s  %s\n' "$(KEYCHAIN_SHA256)" "$(KEYCHAIN_ASSET)" | sha256sum -c -; \
 	mkdir -p "$$(dirname "$(KEYCHAIN_BIN)")"; \
-	install -m 0755 "$$src" "$(KEYCHAIN_BIN)"; \
+	install -m 0755 "$(KEYCHAIN_ASSET)" "$(KEYCHAIN_BIN)"; \
 	echo "keychain installed: $(KEYCHAIN_BIN) (v$(KEYCHAIN_VERSION))"
 
-agent-setup: check-keychain ## Append Keychain agent startup to ~/.bashrc (idempotent)
+agent-setup: ensure-keychain ## Append Keychain agent startup to ~/.bashrc (idempotent)
 	@set -e; \
 	rc="$$HOME/.bashrc"; \
 	begin="# >>> proxmox-iac keychain >>>"; \
@@ -219,11 +212,9 @@ agent-setup: check-keychain ## Append Keychain agent startup to ~/.bashrc (idemp
 	} >> "$$rc"; \
 	echo "agent-setup: appended Keychain block to $$rc (run: source $$rc)"
 
-ssh-agent-load: check-keychain ## Load the PVE OS-user private keys into the Keychain ssh-agent
+ssh-agent-load: ensure-keychain ## Load the PVE OS-user private keys into the Keychain ssh-agent
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/ssh-agent-load.yml
-
-##@ Server
 
 # sshpass and passlib are control-node prerequisites. When passwordless sudo is
 # unavailable (fully automated runs), fall back to a rootless install:
@@ -243,7 +234,8 @@ ANSIBLE_PYTHON ?= $(shell \
 	if [ -n "$$p" ]; then f=$$(readlink -f "$$p" 2>/dev/null); \
 	  if [ -f "$$f" ] && head -c 2 "$$f" | grep -q '#!'; then head -1 "$$f" | sed -n 's|^#! *||; s| .*||p'; fi; fi)
 
-check-deps:
+# Internal dependency targets (not part of the public API; `install` calls them).
+ensure-python:
 	@command -v python3 >/dev/null 2>&1 || { \
 		echo "ERROR: python3 not found on the control node."; \
 		echo "  Required (standard library only) by:"; \
@@ -252,6 +244,8 @@ check-deps:
 		exit 1; }
 	@python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)' \
 		|| { echo "ERROR: python3 >= 3.8 required; found $$(python3 --version 2>&1)."; exit 1; }
+
+ensure-sshpass:
 	@if command -v sshpass >/dev/null 2>&1; then \
 		echo "sshpass: $$(command -v sshpass)"; \
 	elif [ -x "$(SSHPASS_BIN)" ]; then \
@@ -261,8 +255,10 @@ check-deps:
 		sudo -n apt-get install -y sshpass; \
 	else \
 		echo "sshpass not found and no passwordless sudo — installing rootless to ~/.local..."; \
-		$(MAKE) install-sshpass-local; \
+		$(MAKE) install-sshpass-local || exit 1; \
 	fi
+
+ensure-passlib:
 	@py="$(ANSIBLE_PYTHON)"; [ -n "$$py" ] || py=$$(command -v python3); \
 	if "$$py" -c 'import passlib' >/dev/null 2>&1; then \
 		echo "passlib: present ($$py)"; \
@@ -270,7 +266,7 @@ check-deps:
 		echo "passlib: installed with pip ($$py)"; \
 	else \
 		echo "passlib: pip unavailable for $$py — using rootless deb fallback..."; \
-		$(MAKE) install-passlib-local PY="$$py"; \
+		$(MAKE) install-passlib-local PY="$$py" || exit 1; \
 	fi
 
 install-sshpass-local:
@@ -304,7 +300,7 @@ install-passlib-local:
 
 # Install collections only when missing, so fully automated paths
 # (host-bootstrap / pve / upgrade / lint) do not need an explicit `make install`.
-check-ansible-collections:
+ensure-ansible-collections:
 	@cols="$$(ansible-galaxy collection list 2>/dev/null)"; \
 	if printf '%s\n' "$$cols" | grep -qE '^community\.general[[:space:]]' \
 	   && printf '%s\n' "$$cols" | grep -qE '^ansible\.posix[[:space:]]'; then \
@@ -314,7 +310,8 @@ check-ansible-collections:
 		ansible-galaxy collection install -r $(ANS_DIR)/requirements.yml -p $(ANS_DIR)/collections; \
 	fi
 
-check-ssh-agent: check-keychain
+# Internal: apply/destroy gate on a loaded agent; not part of the public API.
+check-ssh-agent: ensure-keychain
 	@$(KEYCHAIN_AGENT); \
 	if ssh-add -l >/dev/null 2>&1; then \
 		echo "ssh-agent: Keychain agent running with identities loaded"; \
@@ -325,7 +322,7 @@ check-ssh-agent: check-keychain
 		exit 1; \
 	fi
 
-install: check-deps check-keychain check-ansible-collections ## Install control-node prerequisites + collections (only if missing)
+install: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections ensure-keychain ## Install control-node prerequisites + collections (only if missing)
 
 lint: install ## Syntax check + ansible-lint
 	@for p in $(ANS_DIR)/playbooks/*.yml; do \
@@ -337,11 +334,11 @@ lint: install ## Syntax check + ansible-lint
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
 
-pve: install check-keychain ## PVE host (users, base, upgrade, NUT, PBS-local + storage)
+pve: install ## PVE host (users, base, upgrade, NUT, PBS-local + storage)
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml $(ANS_EXTRA)
 
-upgrade: install check-keychain ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
+upgrade: install ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
 	@echo ""
 	@echo "!! WARNING: 'make upgrade' FORCES dist-upgrade on the target nodes."
 	@echo "!!          Nodes with running VMs will be REBOOTED and those VMs interrupted."
@@ -356,11 +353,9 @@ nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignore
 		--tf $(TF) --tf-dir $(TF_DIR) --var-file terraform.tfvars \
 		--out $(ANS_DIR)/nix-flake/generated/vms.json
 
-nixos-images: install check-keychain nixos-sync ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import
+nixos-images: install nixos-sync ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos-templates.yml $(ANS_EXTRA)
-
-##@ Vault
 
 vault-init: ## One-time: generate vault password (idempotent)
 	@mkdir -p $(dir $(ANSIBLE_VAULT_PASSWORD))
@@ -373,18 +368,11 @@ vault-init: ## One-time: generate vault password (idempotent)
 	fi
 	@test "$$(wc -c < $(ANSIBLE_VAULT_PASSWORD))" -ge 44 || { echo "ERROR: vault password too weak"; exit 1; }
 
-vault-edit: ## Edit a vault file (vi); pass FILE=<path> (default pve vault)
+vault-edit: ## Edit a vault file via VAULT_FILE (default: group_vars/pve/vault.yml)
 	@ansible-vault edit $(VAULT_FILE)
 
-vault-view: ## View a vault file (read-only); pass FILE=<path>
+vault-view: ## View a vault file via VAULT_FILE (default: group_vars/pve/vault.yml)
 	@ansible-vault view $(VAULT_FILE)
 
-##@ Pipeline & maintenance
-
-deploy: host-bootstrap vm-fleet ## PVE host bootstrap -> Terraform VM lifecycle
+deploy: host-bootstrap apply ## End-to-end: PVE host bootstrap -> Terraform apply
 	@echo "deploy done: PVE host + VM fleet provisioned"
-
-clean: ## Remove caches and collections
-	rm -rf $(ANS_DIR)/.cache $(ANS_DIR)/collections
-	rm -rf $(TF_DIR)/.terraform
-	rm -f $(TF_DIR)/backend.auto.tf $(TF_DIR)/encryption.auto.tofu

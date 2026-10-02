@@ -226,34 +226,37 @@ whenever a new converged convention is decided.
   `ansible-core` (mise's pypi backend, an isolated venv) + **`terraform` +
   `opentofu`**, and shell activation selects them inside the repo; the lint
   tools (`ansible-lint` / `yamllint`) are deliberately NOT pinned (installed via
-  pip/pipx by `make check-deps` / CI). All CI jobs that need these tools
+  pip/pipx by `make install` / CI). All CI jobs that need these tools
   (`ansible`, `terraform`, `lockfile-*`) install the SAME pinned toolchain via
   `jdx/mise-action`, so local == CI; the `asdf` manager is enabled in
   `renovate.json` so the pinned versions are auto-updated. `sshpass` and
-  `passlib` are control-node prerequisites (`make
-  check-deps` / `install`, rootless auto-installed: sshpass into `~/.local/bin`,
+  `passlib` are control-node prerequisites (`make install`, which calls the
+  internal `ensure-*` targets; rootless auto-installed: sshpass into `~/.local/bin`,
   passlib into the **interpreter that actually runs `ansible-playbook`** — the
   mise/pipx tool venv when Ansible is tool-managed, else the user
   site-packages; passlib is required by ansible-core 2.19's `password_hash`).
   `python3` (>= 3.8) is also a control-node prerequisite,
-  asserted by `make check-deps`; the project's own scripts
+  asserted by `make install`; the project's own scripts
   (`hash_password.py`, the passthrough `mapping_bridge.py`) use the **standard
   library only**, so there is no `requirements.txt` to pin (nothing for
   Renovate to track — the interpreter is a system package, version-guarded in
   the Makefile). The ssh-agent is provided by **Keychain 3** — the ONLY agent
-  solution (auto-installed to `~/.local/bin/keychain`; version + SHA256 pinned
-  in `keychain.pin`, tracked by Renovate). `apply`/`destroy` start/reuse
+  solution (auto-installed to `~/.local/bin/keychain` by `make install`; version
+  + SHA256 pinned in `keychain.pin`, tracked by Renovate; a failed download
+  exits loudly so the operator can fetch the asset manually and re-run).
+  `apply`/`destroy` start/reuse
   the Keychain agent themselves and auto-run `make ssh-agent-load` (loads the
-  ansible/terraform/admin keys from the vault pubkey paths) before
-  `check-ssh-agent`; the bpg provider uses `agent = true`, and the precheck
+  ansible/terraform/admin keys from the vault pubkey paths) before the internal
+  `check-ssh-agent` gate; the bpg provider uses `agent = true`, and the precheck
   `ssh` also uses the agent. The key is the one matching
   `vault_host_terraform_ssh_pubkey_file`. Key loading stays in the Ansible
   playbook (NOT in Keychain) because Keychain cannot bypass OpenSSH's permission
   check for the `0700/0755` keys on the WSL `/mnt/c` mount; the playbook falls
   back to `ssh-add - < key`. Keychain is installed from the upstream release
   (pin + SHA256; not vendored; GPLv3).
-  The NixOS image flow additionally requires
-  `nix` + `nixos-generators` on the control node (Make target `check-nix-deps`).
+  The NixOS image flow builds inside a disposable builder LXC on the PVE host:
+  the container installs `nix` + `nixos-generators` itself, so no Nix toolchain
+  is needed on the control node.
   The project does
   NOT preset `PermitRootLogin`; sshd hardening (`PasswordAuthentication no` +
   `PermitRootLogin <permit_root_login>`, where the group var
@@ -391,15 +394,19 @@ whenever a new converged convention is decided.
   (`host-bootstrap`, `vm-fleet`, `deploy`), documented in
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
   decoupled: `host-bootstrap` (Ansible: base + upgrade + NUT + PBS)
-  runs before `vm-fleet` (Terraform: create VMs + backup jobs). Makefile
-  prechecks gate the flows: `check-deps` (install `sshpass` if missing) and
-  `check-keychain` (auto-install the pinned Keychain agent) on the Ansible paths;
-  on `apply`/`destroy` (and thus `vm-fleet`) `ssh-agent-load` first
-  auto-loads the PVE keys from the per-host vault private-key paths, then
-  `check-ssh-agent` verifies the Keychain agent holds identities (the bpg
-  provider uses `agent = true`); the agent is started/reused by the Make targets
-  themselves (`keychain agent start --eval`), so no manual `eval` is needed.
-  `check-nix-deps` gates `nixos-images`.
+  runs before `vm-fleet` (Terraform: create VMs + backup jobs; `vm-fleet` is an
+  alias of `apply`). `deploy` = `host-bootstrap` + `apply`. `make install` is
+  the single control-node dependency entry point and calls the internal
+  `ensure-*` targets (`ensure-python` / `ensure-sshpass` / `ensure-passlib` /
+  `ensure-ansible-collections` / `ensure-keychain`), failing loudly if a
+  dependency cannot be provisioned; the `check-*` / `keychain-fetch` /
+  `verify-keychain-pin` targets are internal helpers, not part of the public
+  API (`make help` lists only the public targets). On `apply`/`destroy` (and
+  thus `vm-fleet`/`deploy`) `ssh-agent-load` first auto-loads the PVE keys from
+  the per-host vault private-key paths, then the internal `check-ssh-agent`
+  verifies the Keychain agent holds identities (the bpg provider uses
+  `agent = true`); the agent is started/reused by the Make targets themselves
+  (`keychain agent start --eval`), so no manual `eval` is needed.
 - **PVE RBAC (Ansible-owned)**: the pve role's `rbac` slice owns ALL PVE-side
   RBAC on day-0: (a) the **`terraform@pve` bootstrap API token**, granted a
   least-privilege **custom role** (`TerraformProvisioner`): all VM.* + Datastore.*

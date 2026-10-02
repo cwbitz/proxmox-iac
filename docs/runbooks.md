@@ -19,7 +19,7 @@ cp ansible/inventory/host_vars/example/main.yml \
    ansible/inventory/host_vars/pve-node-1/main.yml                  # fill vault_* key paths
 cp ansible/inventory/host_vars/example/vault.yml.example \
    ansible/inventory/host_vars/pve-node-1/vault.yml
-#   encrypt it: make vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
+#   encrypt it: make vault-edit VAULT_FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 2) Control-node prerequisites + vault password (once)
 make install         # collections + sshpass + passlib + Keychain 3 (passlib installed into the Ansible interpreter: mise/pipx venv or user site)
@@ -32,13 +32,14 @@ make vault-init
 #      exec bash               # or: source ~/.bashrc
 #      make ssh-agent-load     # loads the PVE keys (vault pubkey paths) into the agent
 #    `make apply`/`destroy` start/reuse the Keychain agent themselves and
-#    run `ssh-agent-load` + `check-ssh-agent` first, so no manual `eval` is
-#    needed. To install only (no profile change):
-#      make check-keychain     # download + SHA256 verify + install
+#    run `ssh-agent-load` + the internal `check-ssh-agent` gate first, so no
+#    manual `eval` is needed. Keychain is installed by `make install` (the
+#    download step fails loudly if the release asset is unreachable; see the
+#    "SSH agent" section below for the manual fallback).
 #    NOTE (WSL /mnt/c keys): ssh-add rejects a private key readable by others;
 #    /mnt/c is mode 755 by default and Keychain cannot bypass this. The
 #    ssh-agent-load playbook loads such keys via stdin (`ssh-add - < key`), so
-#    no copy/chmod is needed. Check the pinned asset with `make verify-keychain-pin`.
+#    no copy/chmod is needed.
 #    NixOS templates (make nixos-images) build inside a disposable LXC
 #    on the PVE host; no Nix toolchain is needed on the control node.
 
@@ -369,7 +370,7 @@ ansible-playbook -i ansible/inventory/hosts.yml \
 
 Named end-to-end flows (one Make target each). PVE-host and VM lifecycles are
 decoupled: `host-bootstrap` (Ansible, the PVE host) runs before `vm-fleet`
-(Terraform, VM creation).
+(Terraform VM creation; `vm-fleet` is an alias of `apply`).
 
 **Path A — PVE host bootstrap** (bare metal, BEFORE creating VMs)
 ```bash
@@ -403,7 +404,7 @@ make nixos-images  # NixOS images only (control-node Nix builder)
 
 **Path D — full converge**
 ```bash
-make deploy    # host-bootstrap (PVE host) + vm-fleet (Terraform VMs)
+make deploy    # host-bootstrap (PVE host) + apply (Terraform VMs)
 ```
 
 ## SSH agent (Keychain 3)
@@ -413,12 +414,15 @@ only agent solution this project uses. PVE host and Terraform KEY auth read
 `SSH_AUTH_SOCK` from it; the agent runs on the **control node**, never on the
 PVE host or VMs.
 
-- **Install (automatic):** `make check-keychain` downloads the pinned zipapp,
-  verifies its SHA256 and installs it to `~/.local/bin/keychain`.
+- **Install (automatic):** `make install` (via the internal `ensure-keychain`
+  target) downloads the pinned zipapp, verifies its SHA256 and installs it to
+  `~/.local/bin/keychain`. If the download fails it exits loudly; fetch the
+  release asset manually, place it at
+  `~/.cache/proxmox-iac/keychain-<version>.pyz`, and re-run `make install`.
 - **Pin:** version + SHA256 live in `keychain.pin` (single line), kept in sync by
   Renovate via the `github-release-attachments` datasource. Verify the pin
-  without installing: `make verify-keychain-pin` (also a required CI check).
-  Offline install: `make check-keychain KEYCHAIN_PYZ=/path/keychain-3.0.4.pyz`.
+  without installing: the internal `make verify-keychain-pin` target (also a
+  required CI check).
 - **Per-shell startup:** `make agent-setup` idempotently appends a marked block
   to `~/.bashrc` that runs `eval "$(keychain agent start --eval --quiet)"`, so
   every new shell reconnects to the one long-running agent. Without the block,
@@ -1563,7 +1567,7 @@ they are configured by the `pve` role.
 ```bash
 make vault-init   # generate the 256-bit vault password (once)
 # BACK UP the password: cat ~/.config/projects/proxmox-iac/ansible_vault_password
-make vault-view FILE=ansible/inventory/group_vars/pve/vault.yml
+make vault-view VAULT_FILE=ansible/inventory/group_vars/pve/vault.yml
 ```
 
 Safety notes:

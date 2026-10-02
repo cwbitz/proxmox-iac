@@ -80,7 +80,7 @@ cp ansible/inventory/host_vars/example/main.yml \
 cp ansible/inventory/host_vars/example/vault.yml.example \
    ansible/inventory/host_vars/pve-node-1/vault.yml
 #    加密该 per-host vault：
-#    make vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
+#    make vault-edit VAULT_FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 3) 凭据
 cp terraform/terraform.tfvars.example \
@@ -125,11 +125,11 @@ make vm-fleet
 | `make plan/apply/destroy` | Terraform 规划 / 应用 / 销毁（不渲染清单） |
 | `make lint` | ansible-playbook --syntax-check + ansible-lint |
 | `make host-bootstrap` | **路径 A**：PVE 宿主 bootstrap — base、升级、NUT、PBS-local + 存储 |
-| `make vm-fleet` | **路径 B**：创建 VM（Terraform）+ 逐台备份任务 |
+| `make vm-fleet` | **路径 B**：创建 VM（Terraform）+ 逐台备份任务；等价于 `apply` |
 | `make pve` | PVE 宿主：用户、base、升级、NUT、PBS-local + 存储 |
 | `make nixos-images` | 构建 NixOS 镜像供 Terraform 导入（控制节点 Nix 构建器） |
 | `make upgrade` | PVE 在线 dist-upgrade（强制；重启会中断运行中 VM） |
-| `make deploy` | 端到端：host-bootstrap + vm-fleet |
+| `make deploy` | 端到端：host-bootstrap + apply |
 
 ## 扩展路径（平滑升级）
 

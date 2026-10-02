@@ -88,7 +88,7 @@ cp ansible/inventory/host_vars/example/main.yml \
 cp ansible/inventory/host_vars/example/vault.yml.example \
    ansible/inventory/host_vars/pve-node-1/vault.yml
 #    encrypt the per-host vault:
-#    make vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
+#    make vault-edit VAULT_FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 3) Credentials
 cp terraform/terraform.tfvars.example \
@@ -138,11 +138,11 @@ make vm-fleet
 | `make plan/apply/destroy` | Terraform plan / apply / destroy (no inventory render) |
 | `make lint` | ansible-playbook --syntax-check + ansible-lint |
 | `make host-bootstrap` | **Path A**: PVE host bootstrap — base, upgrade, NUT, PBS-local + storage |
-| `make vm-fleet` | **Path B**: create VMs (Terraform) + per-VM backup jobs |
+| `make vm-fleet` | **Path B**: create VMs (Terraform) + per-VM backup jobs; alias of `apply` |
 | `make pve` | PVE host (users, base, upgrade, NUT, PBS-local + storage) |
 | `make nixos-images` | Build NixOS images for Terraform import (control-node Nix builder) |
 | `make upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
-| `make deploy` | End-to-end: host-bootstrap + vm-fleet |
+| `make deploy` | End-to-end: host-bootstrap + apply |
 
 ## Growth Path (smooth scaling)
 
