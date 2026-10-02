@@ -28,7 +28,7 @@ make deploy
 核心设计决策：
 - **只有两层**：PVE 宿主是唯一被 Ansible 管理的设备；VM 完全归 Terraform，
   永不被 Ansible 管理（VM 上没有 `ansible` 用户）。
-- **IPAM 即事实源**：静态 IP 只写在 `terraform/terraform.tfvars`
+- **IPAM 即事实源**：静态 IP 只写在 `terraform/tfvars/terraform.tfvars`
   （`vms` map）；PVE 宿主静态写在 `ansible/inventory/hosts.yml`。Terraform 不渲染清单。
 - **cloud-init user-data 片段**：用户在创建 VM 时以 `#cloud-config` 对象（`yamlencode`，
   位于 `terraform/modules/node`）注入（用户名/密码/组/公钥/sshd 加固）；
@@ -40,17 +40,21 @@ make deploy
   渲染的 cloud-init user-data 注入。唯一例外是 NixOS（控制节点 Nix 构建器）。
 - **PVE 单一 playbook + 单一 role**：`pve.yml`（hosts `pve`）+ `roles/pve`；
   用 tags 选择切片（`--tags base`、`--tags nut` ...）。
-- **敏感信息隔离**：terraform.tfvars 被 gitignore；vault 口令与 `terraform@pve`
+- **敏感信息隔离**：terraform/tfvars/terraform.tfvars 被 gitignore；vault 口令与 `terraform@pve`
   API token 均留在仓库外（环境变量 / `~/.config/projects/proxmox-iac/`）。
 
 ## 目录结构
 
 ```
 proxmox-iac/
-├── terraform/                  # 单层扁平配置（无 environments/modules 拆分）
+├── terraform/                  # 单层扁平模块（无 environments 拆分）
 │   ├── main.tf                 # VM 资源（for_each 遍历 vms）+ 备份任务
-│   ├── variables.tf / terraform.tfvars.example
+│   ├── variables.tf            # 变量声明
 │   ├── providers.tf            # bpg/proxmox（ssh 用户 = terraform）
+│   ├── tfvars/                 # terraform.tfvars(.example)：运维 IPAM/密钥
+│   ├── templates/              # encryption.*.tofu.tpl（OpenTofu 密钥提供者）
+│   ├── state/                  # 本地后端 state + 备份（gitignored）
+│   ├── backends/               # S3 后端配置（*.tfbackend.example）
 │   └── modules/node/           # 单节点 VM/snippet/备份模块
 ├── ansible/
 │   ├── inventory/             # hosts.yml（本地，由 .example 复制）+ group_vars/pve + host_vars/
@@ -83,8 +87,8 @@ cp ansible/inventory/host_vars/example/vault.yml.example \
 #    make vault-edit VAULT_FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 3) 凭据
-cp terraform/terraform.tfvars.example \
-   terraform/terraform.tfvars   # 填 token / 密钥 / 地址
+cp terraform/tfvars/terraform.tfvars.example \
+   terraform/tfvars/terraform.tfvars   # 填 token / 密钥 / 地址
 
 make install         # 安装 collections + 控制机前置（sshpass、passlib、Keychain）
 make vault-init      # 一次性: 生成 vault 口令（记得备份）

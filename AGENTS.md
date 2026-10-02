@@ -81,7 +81,7 @@ whenever a new converged convention is decided.
   (single consumer). All logic lives in `roles/pve/tasks/*.yml` and `pve_*`
   variables. Do NOT recreate a `common` role.
 - **Variable naming across the two tool domains**: Ansible (`inventory/`) and
-  Terraform (`terraform.tfvars`) are separate namespaces that never share a
+  Terraform (`terraform/tfvars/terraform.tfvars`) are separate namespaces that never share a
   **hand-maintained** file. Ansible variables are named naturally **without a
   blanket `pve_` prefix** (the role only manages the PVE host, so there is no
   in-domain collision); prefix only to avoid a real collision with a Terraform
@@ -266,7 +266,7 @@ whenever a new converged convention is decided.
   filename as the cloud-init hardening in VMs). Root PASSWORD login stops
   working after hardening (one-shot); a root KEY survives it.
 - **Terraform-managed VMs (image import, no PVE templates)**: add an entry to
-  the `vms` map in `terraform/terraform.tfvars` (keep your own IPAM; the
+  the `vms` map in `terraform/tfvars/terraform.tfvars` (keep your own IPAM; the
   `ip_cidr` values in this file are the code-side source of truth — omit
   `ip_cidr`/`gateway` for DHCP). Each VM MUST set `image` (a key of the
   Terraform-native `vm_images` catalog in `terraform/images.tf`) and `node_name`
@@ -520,14 +520,14 @@ whenever a new converged convention is decided.
     `terraform/encryption.auto.tofu`. Because it is a `.tofu` file, OpenTofu
     loads it and **Terraform ignores it** — no conditional HCL. `make encryption`
     (run by `init`) renders it from a committed
-    `terraform/encryption.<provider>.tofu.tpl`; the generated file is gitignored.
+    `terraform/templates/encryption.<provider>.tofu.tpl`; the generated file is gitignored.
     The **default** provider is `pbkdf2` (local passphrase + AES-GCM,
     `enforced`); `pbkdf2-migrate` / `pbkdf2-rollback` convert state to/from
     plaintext. The passphrase lives OUTSIDE the repo
     (`~/.config/projects/proxmox-iac/state_encryption_passphrase`), created once
     by `make state-key` (never overwritten; back it up). **`openbao`** (remote
     self-hosted KMS via the Transit engine) is an **available but opt-in,
-    non-default** alternative — `encryption.openbao.tofu.tpl` plus transition
+    non-default** alternative — `templates/encryption.openbao.tofu.tpl` plus transition
     templates (`openbao-migrate` / `openbao-rollback` /
     `pbkdf2-to-openbao` / `openbao-to-pbkdf2`), selected with `ENCRYPTION=<name>`
     (`BAO_ADDR` / `BAO_TOKEN`; the OpenBao server itself is OUTSIDE this repo).
@@ -540,10 +540,11 @@ whenever a new converged convention is decided.
     deterministic-salt SHA-512 crypt hash at plan time (needs `python3` +
     `openssl`) and the user-data uses `hashed_passwd` (cloud-init) / `passwd`
     (FreeBSD nuageinit) — the snippet never contains the plaintext. The
-    plaintext remains in tfvars and state, so state encryption still matters.
+    plaintext remains in `terraform/tfvars/terraform.tfvars` and state, so state encryption still matters.
   - **State backend is the operator's choice** (`TF_BACKEND=local|s3`, default
     `local`; never forced). `make backend` generates the gitignored
-    `terraform/backend.auto.tf`; `s3` covers AWS S3 and any S3-compatible store
+    `terraform/backend.auto.tf` (the `local` backend keeps state under
+    `terraform/state/`); `s3` covers AWS S3 and any S3-compatible store
     via `terraform/backends/s3.tfbackend`. Full design:
     `docs/design-secrets-state.md`.
   - **Provider locks are per tool** (`.terraform.lock.hcl.terraform` /
@@ -620,7 +621,7 @@ whenever a new converged convention is decided.
     `vault_pbs_backup_password`; no tfvars mirroring.
   - **Per-VM backup jobs are created by TERRAFORM** (`proxmox_backup_job`):
     each VM declares `backup = { storage, schedule?, keep_daily?,
-    keep_weekly?, keep_monthly? }` in the `vms` map of `terraform.tfvars`.
+    keep_weekly?, keep_monthly? }` in the `vms` map of `terraform/tfvars/terraform.tfvars`.
     Defaults: snapshot/zstd, nightly `02:00` (PVE systemd-calendar event, NOT
     cron), GFS retention (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`).
 - **VM images (Terraform image import — NO Ansible templates)**: Terraform owns
@@ -783,7 +784,7 @@ whenever a new converged convention is decided.
   `ansible-docker-stack-deployer` — NOT by adding per-container Terraform
   resources.
 - **NetBox sync (Direction A — one-way from tfvars)**: decision made. Keep
-  `terraform.tfvars` as the single source of truth (IPAM). When a NetBox
+  `terraform/tfvars/terraform.tfvars` as the single source of truth (IPAM). When a NetBox
   instance exists (future, running inside the container stack), Terraform
   writes IPAM/DCIM objects **one-way** into NetBox
   (`netbox-community/netbox` provider) from the same `vms` map. Ordering in

@@ -107,7 +107,7 @@ Two **independent** settings:
   (host_vars wins). Applied by the base slice's `time` task
   (`community.general.timezone` → `timedatectl` / `/etc/localtime`). An unknown
   IANA name is **warned about and skipped** (the current host timezone is kept).
-- **VM guests** — the Terraform `timezone` variable in `terraform.tfvars`
+- **VM guests** — the Terraform `timezone` variable in `terraform/tfvars/terraform.tfvars`
   (cloud-init, default `UTC`), applied at first boot. Unrelated to the host value.
 
 ```bash
@@ -118,7 +118,7 @@ make pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # applies the host tz
 
 ## Mirrors (global, all VM guests)
 
-Global Terraform variables in `terraform.tfvars` exposed to every VM's first-boot
+Global Terraform variables in `terraform/tfvars/terraform.tfvars` exposed to every VM's first-boot
 cloud-init (per-OS family; empty => official sources):
 
 - **`vm_mirror_root`** — OS distro package mirror ROOT (apt/pacman/suse), e.g.
@@ -180,7 +180,7 @@ same cloud-config document).
 
 ### Verified on real hardware
 **NVIDIA RTX 3050 [10de:2582] on Debian 13** — the recipe in
-`terraform/terraform.tfvars` (`docker-1.extra_runcmd`) was real-machine
+`terraform/tfvars/terraform.tfvars` (`docker-1.extra_runcmd`) was real-machine
 tested: purge any Debian-packaged NVIDIA driver, install the latest driver via
 NVIDIA's **CUDA apt repo** using the **open kernel modules** metapackage
 (`nvidia-open`) + `nvidia-smi` + `nvidia-container-toolkit`, then register the
@@ -290,7 +290,7 @@ any GPU metrics exporter — is deployed by the external container-stack project
 ## Add a New VM
 
 1. Pick a free IP / VMID and record it in your own IPAM
-2. Add an entry to the `vms` map in `terraform/terraform.tfvars`
+2. Add an entry to the `vms` map in `terraform/tfvars/terraform.tfvars`
    (set EXACTLY ONE of `image` = a key of the `vm_images` catalog in
    `terraform/images.tf`, or `nixos` = a per-VM NixOS block, plus optional
    per-VM `admin_*` overrides and a `backup` block)
@@ -325,7 +325,7 @@ compatible with each other:
 Two booleans, configurable per VM (Terraform) with a fleet default:
 
 ```hcl
-# terraform/terraform.tfvars
+# terraform/tfvars/terraform.tfvars
 vm_defaults = { console = { xtermjs = true, spice = false } }  # fleet default
 vms = {
   desktop = { ..., console = { spice = true } }  # per-VM override (SPICE)
@@ -494,7 +494,7 @@ snippet as plaintext. Terraform hashes them at plan time (SHA-512 crypt, `$6$…
 via `modules/node/scripts/hash_password.py` (needs `python3` + `openssl` on the
 control node) with a deterministic per-VM salt, and the user-data uses
 `hashed_passwd` (cloud-init) / `passwd` (FreeBSD nuageinit). The plaintext still
-lives in `terraform.tfvars` and in the Terraform **state** — protect those with
+lives in `terraform/tfvars/terraform.tfvars` and in the Terraform **state** — protect those with
 state encryption (see "Secrets & State") and prefer SSH keys over passwords.
 
 ## VM base images (Terraform image catalog)
@@ -505,7 +505,7 @@ VM disk — no `qm template`, no clone. The catalog is `vm_images` in
 `terraform/images.tf`; each VM picks one with `vms.<name>.image`.
 
 ```hcl
-# terraform/terraform.tfvars
+# terraform/tfvars/terraform.tfvars
 vms = {
   web-01 = { vm_id = 401, node_name = "pve-a", image = "debian-13-generic", cores = 2, memory_mb = 2048 }
   db-01  = { vm_id = 402, node_name = "pve-a", image = "debian-13-generic", cores = 4, memory_mb = 8192 }
@@ -702,13 +702,13 @@ nodes = {
 }
 ```
 
-And `terraform.tfvars` only keeps the per-VM business data (see "VM base images"
+And `terraform/tfvars/terraform.tfvars` only keeps the per-VM business data (see "VM base images"
 above for the full example).
 
 ## Secrets & State (Terraform / OpenTofu)
 
 The `admin_user` / `admin_password` / `root_password` variables are `sensitive` (display
-redaction **only**): they stay plaintext in the gitignored `terraform.tfvars` and
+redaction **only**): they stay plaintext in the gitignored `terraform/tfvars/terraform.tfvars` and
 in the local state. `ephemeral` + write-only cannot be used here because
 bpg/proxmox has no write-only attribute for the cloud-init snippet / VM user
 fields. See
@@ -719,7 +719,7 @@ tools as follows:
 
 - `make encryption` (run automatically by `make init`) renders the gitignored
   `terraform/encryption.auto.tofu` from the committed
-  `terraform/encryption.pbkdf2.tofu.tpl` template. It enables AES-GCM
+  `terraform/templates/encryption.pbkdf2.tofu.tpl` template. It enables AES-GCM
   state/plan encryption with a PBKDF2 key. Because it is a `.tofu` file,
   OpenTofu loads it while **Terraform ignores it entirely** — same config tree,
   no conditional logic. Select another key provider with `ENCRYPTION=<name>`;
@@ -809,7 +809,8 @@ a **plaintext** state, hence the rollback templates.
 state is protected only by a backend with encryption at rest (e.g. S3 `encrypt`
 + access control). Keep secrets out of Git and prefer a remote backend.
 
-**State backend (optional).** Default is `local`; remote is opt-in:
+**State backend (optional).** Default is `local` (state under `terraform/state/`);
+remote is opt-in:
 
 ```bash
 cp terraform/backends/s3.tfbackend.example terraform/backends/s3.tfbackend  # fill in
@@ -1529,7 +1530,7 @@ After the PBS side is ready:
 
 2. **Per-VM backup jobs** (Terraform, `proxmox_backup_job`): declare a
    `backup = { storage = ..., schedule?, keep_daily?, keep_weekly?,
-   keep_monthly? }` block on the VM in `terraform/terraform.tfvars`
+   keep_monthly? }` block on the VM in `terraform/tfvars/terraform.tfvars`
    (`vms` map). Use `pbs-local` for the local datastore. Defaults: snapshot/zstd,
    nightly `02:00` (PVE systemd-calendar event, NOT cron), GFS retention
    (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`). Omit the block → no

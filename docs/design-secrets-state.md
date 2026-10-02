@@ -16,7 +16,7 @@
   credentials (`admin_user` / `admin_password`), which are rendered into the
   cloud-init user-data snippet and therefore land in the state
   (`proxmox_virtual_environment_file.source_raw.data`) and in local
-  `terraform.tfstate` as plaintext.
+  `terraform/state/terraform.tfstate` as plaintext.
 - Keep supporting **both Terraform and OpenTofu** from the same configuration
   tree, without conditional logic and without breaking either tool.
 - Offer **optional cloud state storage** (S3-compatible first: MinIO / AWS S3)
@@ -37,13 +37,13 @@
 
 Today:
 
-- `terraform/terraform.tfvars` is **gitignored** but holds `admin_user` /
+- `terraform/tfvars/terraform.tfvars` is **gitignored** but holds `admin_user` /
   `admin_password` in plaintext.
 - `admin_password` is consumed by the cloud-init user-data object in
   `terraform/modules/node/main.tf` (rendered from the per-OS `user_data/*.tftpl`),
   uploaded as a snippet (`proxmox_virtual_environment_file.source_raw.data`) and
   persisted to **state**.
-- State is local `terraform/tfstate` (plaintext JSON, gitignored).
+- State is local `terraform/state/terraform.tfstate` (plaintext JSON, gitignored).
 - `sensitive = true` is **display redaction only**; it does not encrypt the
   tfvars or the state.
 
@@ -127,7 +127,7 @@ encryption block.
 
 ### 4.1 Encryption: OpenTofu-only, via generated `encryption.auto.tofu`
 
-Commit `terraform/encryption.pbkdf2.tofu.tpl` (a template) and let
+Commit `terraform/templates/encryption.pbkdf2.tofu.tpl` (a template) and let
 `make encryption` (run by `init`, `ENCRYPTION=pbkdf2` default) render the
 gitignored `terraform/encryption.auto.tofu`:
 
@@ -210,7 +210,7 @@ Do **not** force a remote backend.
 
 ### 4.4 App secrets (VM admin) — unchanged for now
 
-Keep the current model: gitignored `terraform.tfvars` + `sensitive`. An
+Keep the current model: gitignored `terraform/tfvars/terraform.tfvars` + `sensitive`. An
 external secret-manager provider (`bitwarden-secrets` / `vault`) to feed
 `admin_user`/`admin_password` is a **later** option; note that those values still
 land in state (data sources are persisted), so it only removes them from
@@ -223,7 +223,7 @@ land in state (data sources are persisted), so it only removes them from
 - This design doc + `AGENTS.md` roadmap entry.
 
 **Phase 1 — OpenTofu encryption (additive, no backend change) — DONE**
-- `terraform/encryption.pbkdf2.tofu.tpl` (PBKDF2 + AES-GCM, `enforced`) rendered
+- `terraform/templates/encryption.pbkdf2.tofu.tpl` (PBKDF2 + AES-GCM, `enforced`) rendered
   by `make encryption` (run by `init`, `ENCRYPTION=pbkdf2` default) into the
   gitignored `terraform/encryption.auto.tofu`; `make state-key`; passphrase at
   `~/.config/projects/proxmox-iac/state_encryption_passphrase`.
@@ -239,7 +239,7 @@ land in state (data sources are persisted), so it only removes them from
 - Documented `init -migrate-state` and MinIO/S3 setup in `docs/runbooks.md`.
 
 **Phase 3a — `openbao` key provider (opt-in, NOT wired) — DONE**
-- `terraform/encryption.openbao.tofu.tpl` (Transit `key_name` + `BAO_ADDR` /
+- `terraform/templates/encryption.openbao.tofu.tpl` (Transit `key_name` + `BAO_ADDR` /
   `BAO_TOKEN`) plus transition templates selected with `ENCRYPTION=<name>`; the
   default stays `pbkdf2`. Requires an OpenBao instance (Transit engine enabled +
   named key) **outside this repo**. Full transition matrix in §6; all paths

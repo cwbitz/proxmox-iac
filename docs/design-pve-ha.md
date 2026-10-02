@@ -96,7 +96,7 @@ no live migration, no self-heal.
 - Images are downloaded/cached and imported by Terraform per node (no shared
   PVE templates); archives are prepared on the target host.
 - Place VMs on either node via the REQUIRED `node_name` in
-  `terraform/terraform.tfvars`; the per-node storage / SSH hosts are
+  `terraform/tfvars/terraform.tfvars`; the per-node storage / SSH hosts are
   generated automatically by the pve role (`nodes`, `nodes.auto.tf`).
 - Run `make pve` / `make deploy` as usual; the auto-connect probe picks
   the right user per host.
@@ -144,7 +144,7 @@ still pinned by `node_name` (no automatic failover yet).
   a dead-but-not-yet-absent node is fenced rather than split-brain. Reserved,
   not designed in detail here.
 - VM `startup_order` / `on_boot` semantics change meaning under HA; review the
-  per-VM `startup_order` convention already used in `terraform.tfvars`.
+  per-VM `startup_order` convention already used in `terraform/tfvars/terraform.tfvars`.
 - Still requires shared storage (Phase 3) to be meaningful; HA groups over
   node-local disks give "restart on the same host after fence", not failover.
 

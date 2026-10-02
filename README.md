@@ -30,7 +30,7 @@ Core design decisions:
 - **Two layers only**: the PVE host is the only Ansible-managed device; VMs are
   fully owned by Terraform and never Ansible-managed (no `ansible` user on VMs).
 - **IPAM is the source of truth**: static IPs are declared only in
-  `terraform/terraform.tfvars` (`vms` map); the PVE host is
+  `terraform/tfvars/terraform.tfvars` (`vms` map); the PVE host is
   static in `ansible/inventory/hosts.yml`. No inventory is rendered by
   Terraform.
 - **cloud-init user-data snippet**: users/groups/password/ssh-key/sshd-hardening
@@ -46,7 +46,7 @@ Core design decisions:
   NixOS (control-node Nix builder).
 - **One playbook + one role for PVE**: `pve.yml` (hosts `pve`) + `roles/pve`;
   slices are selected with tags (`--tags base`, `--tags nut`, ...).
-- **Secret isolation**: terraform.tfvars is gitignored; the vault password and
+- **Secret isolation**: terraform/tfvars/terraform.tfvars is gitignored; the vault password and
   the `terraform@pve` API token stay outside the repo (env vars /
   `~/.config/projects/proxmox-iac/`).
 
@@ -54,10 +54,14 @@ Core design decisions:
 
 ```
 proxmox-iac/
-├── terraform/                  # single flat configuration (no environments/modules split)
+├── terraform/                  # single flat module (no environments split)
 │   ├── main.tf                 # VM resources (for_each over vms) + backup jobs
-│   ├── variables.tf / terraform.tfvars.example
+│   ├── variables.tf            # variable declarations
 │   ├── providers.tf            # bpg/proxmox (ssh user = terraform)
+│   ├── tfvars/                 # terraform.tfvars(.example) — operator IPAM/secrets
+│   ├── templates/              # encryption.*.tofu.tpl (OpenTofu key providers)
+│   ├── state/                  # local backend state + backups (gitignored)
+│   ├── backends/               # S3 backend configs (*.tfbackend.example)
 │   └── modules/node/           # per-node VM/snippet/backup module
 ├── ansible/
 │   ├── inventory/             # hosts.yml (local, from .example) + group_vars/pve + host_vars/
@@ -91,8 +95,8 @@ cp ansible/inventory/host_vars/example/vault.yml.example \
 #    make vault-edit VAULT_FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 3) Credentials
-cp terraform/terraform.tfvars.example \
-   terraform/terraform.tfvars   # fill token / keys / addresses
+cp terraform/tfvars/terraform.tfvars.example \
+   terraform/tfvars/terraform.tfvars   # fill token / keys / addresses
 
 make install         # install collections + control-node prereqs (sshpass, passlib, Keychain)
 make vault-init      # one-time: vault password (back it up)
@@ -148,7 +152,7 @@ make vm-fleet
 
 - **More PVE hosts**: add them to `ansible/inventory/hosts.yml` `[pve]`
   (`group_vars/pve` is shared across hosts).
-- **More VMs**: add an entry to the `vms` map in tfvars (per-VM `admin_*`
+- **More VMs**: add an entry to the `vms` map in `terraform/tfvars/terraform.tfvars` (per-VM `admin_*`
   overrides + optional `backup` block), then `make apply`.
 - **More environments**: for a separate state/backend, copy `terraform/` to a
   new directory (e.g. `terraform-dev/`) and run the Makefile targets with
