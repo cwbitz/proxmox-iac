@@ -41,44 +41,42 @@ variable "ntp_servers" {
   default     = []
 }
 
-variable "vm_mirror_root" {
-  description = "[OPTIONAL] Package mirror ROOT for apt/pacman/suse guests (e.g. https://mirrors.ustc.edu.cn). Empty => keep the official repositories. RHEL/FreeBSD keep their official repos (their mirror paths are not reliably mapped from a single root)."
-  type        = string
-  default     = ""
+variable "mirror_sites" {
+  description = "[OPTIONAL] Named mirror sites (name => base URL). `vm_mirrors.package` values are KEYS into this map, so each base URL lives in exactly one place. Add your own regional/self-hosted sites."
+  type        = map(string)
+  default = {
+    ustc   = "https://mirrors.ustc.edu.cn"
+    tuna   = "https://mirrors.tuna.tsinghua.edu.cn"
+    aliyun = "https://mirrors.aliyun.com"
+  }
+}
+
+variable "vm_mirrors" {
+  description = <<-EOT
+    [OPTIONAL] Guest mirror / proxy settings, in THREE categories:
+      * package         - one entry per PACKAGE MANAGER (apt / pacman / suse /
+                          rhel / freebsd). Each value is a `mirror_sites` KEY
+                          ("" => that manager keeps its official repositories).
+      * docker_registry - Docker Hub registry mirrors (list) for the Docker
+                          daemon.json / podman registries.conf.
+      * github          - GitHub proxy ROOT for git `url.insteadOf`.
+  EOT
+  type = object({
+    package = optional(object({
+      apt     = optional(string, "")
+      pacman  = optional(string, "")
+      suse    = optional(string, "")
+      rhel    = optional(string, "")
+      freebsd = optional(string, "")
+    }), { apt = "", pacman = "", suse = "", rhel = "", freebsd = "" })
+    docker_registry = optional(list(string), [])
+    github          = optional(string, "")
+  })
+  default = {}
 }
 
 variable "vm_image_mirror_root" {
   description = "[OPTIONAL] Base-image download mirror ROOT. Each `vm_images` entry is fetched from `<root><mirror_path>` unless it sets its own `url`. Empty (default) => each entry must provide its own `url`. Most public mirrors host package repos, NOT cloud images, so entries generally carry explicit urls."
-  type        = string
-  default     = ""
-}
-
-variable "vm_docker_registry_mirrors" {
-  description = "[OPTIONAL] Docker Hub registry mirrors written to the guest's /etc/docker/daemon.json (registry-mirrors), for every VM that runs Docker. Empty => pull from Docker Hub directly. Example: [\"https://docker.1ms.run\"]."
-  type        = list(string)
-  default     = []
-}
-
-variable "vm_github_mirror" {
-  description = "[OPTIONAL] GitHub proxy ROOT (e.g. https://ghproxy.net). When set, guests get /etc/gitconfig [url \"<root>/https://github.com/\"] insteadOf https://github.com/, so git clones/fetches go through the proxy. Empty => no rewrite."
-  type        = string
-  default     = ""
-}
-
-variable "vm_rhel_mirror_root" {
-  description = "[OPTIONAL] RHEL-family package mirror ROOT (Rocky / Fedora / CentOS Stream), e.g. https://mirrors.ustc.edu.cn. Empty => falls back to vm_mirror_root. The guest script uncomments each repo's upstream baseurl, swaps its host to this root and fixes distro-specific path prefixes (Fedora /pub/fedora/linux, CentOS Stream /$contentdir)."
-  type        = string
-  default     = ""
-}
-
-variable "vm_rhel_mirror_roots" {
-  description = "[OPTIONAL] Per-distro overrides for the RHEL-family mirror ROOT (keys: rocky, fedora, centos). Takes precedence over vm_rhel_mirror_root for that distro; a \"\" value keeps that distro on its official repos."
-  type        = map(string)
-  default     = {}
-}
-
-variable "vm_freebsd_pkg_mirror" {
-  description = "[OPTIONAL] FreeBSD pkg(8) repository REFLECTOR ROOT without the '<ABI>/<branch>' suffix, e.g. https://mirrors.ustc.edu.cn/freebsd-pkg. Empty => keep pkg.FreeBSD.org. The guest writes a /usr/local/etc/pkg/repos/FreeBSD.conf override."
   type        = string
   default     = ""
 }

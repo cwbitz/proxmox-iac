@@ -28,7 +28,7 @@ package_mirror_root: >-
   }}
 # Per-OS repository sub-path under the mirror ROOT. Only the PVE host's Debian
 # archive rewrite uses this now; VM guest mirrors are configured Terraform-side
-# (`vm_mirror_root`).
+# (`vm_mirrors` + `mirror_sites`).
 package_mirror_os_path:
   debian: /debian
 

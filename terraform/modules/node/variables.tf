@@ -272,39 +272,24 @@ variable "ntp_servers" {
   type        = list(string)
 }
 
-variable "vm_mirror_root" {
-  description = "Package mirror ROOT for apt/pacman/suse guests. Empty => official repositories."
-  type        = string
-}
-
-variable "vm_docker_registry_mirrors" {
-  description = "Docker Hub registry mirrors for the guest /etc/docker/daemon.json. Empty => Docker Hub directly."
-  type        = list(string)
-  default     = []
-}
-
-variable "vm_github_mirror" {
-  description = "GitHub proxy ROOT for git url.insteadOf in /etc/gitconfig. Empty => none."
-  type        = string
-  default     = ""
-}
-
-variable "vm_rhel_mirror_root" {
-  description = "RHEL-family mirror ROOT (Rocky/Fedora/CentOS Stream). Empty => falls back to vm_mirror_root."
-  type        = string
-  default     = ""
-}
-
-variable "vm_rhel_mirror_roots" {
-  description = "Per-distro RHEL-family mirror ROOT overrides (rocky/fedora/centos). \"\" keeps that distro official."
+variable "mirror_sites" {
+  description = "Named mirror sites (name => base URL); `vm_mirrors.package` values are keys into this map."
   type        = map(string)
-  default     = {}
 }
 
-variable "vm_freebsd_pkg_mirror" {
-  description = "FreeBSD pkg repository reflector ROOT (without <ABI>/<branch>). Empty => pkg.FreeBSD.org."
-  type        = string
-  default     = ""
+variable "vm_mirrors" {
+  description = "Guest mirror/proxy settings: package (per manager -> mirror_sites key), docker_registry (list), github (proxy ROOT)."
+  type = object({
+    package = object({
+      apt     = string
+      pacman  = string
+      suse    = string
+      rhel    = string
+      freebsd = string
+    })
+    docker_registry = list(string)
+    github          = string
+  })
 }
 
 # --- Shared VM admin identity (per-VM overrides live in `vms`) ----------------

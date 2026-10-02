@@ -50,12 +50,8 @@ module "{{ prof.alias }}" {
   vm_backup_defaults = var.vm_backup_defaults
   timezone           = var.timezone
   ntp_servers        = var.ntp_servers
-  vm_mirror_root     = var.vm_mirror_root
-  vm_docker_registry_mirrors = var.vm_docker_registry_mirrors
-  vm_github_mirror   = var.vm_github_mirror
-  vm_rhel_mirror_root = var.vm_rhel_mirror_root
-  vm_rhel_mirror_roots = var.vm_rhel_mirror_roots
-  vm_freebsd_pkg_mirror = var.vm_freebsd_pkg_mirror
+  mirror_sites       = var.mirror_sites
+  vm_mirrors         = var.vm_mirrors
   pci_mappings       = var.pci_mappings
   usb_mappings       = var.usb_mappings
 }

@@ -32,28 +32,33 @@ image_storage_id   = "local"       # [OPTIONAL] PVE storage with 'Import' + 'Iso
 # --- VM guest-wide settings (cloud-init first boot) ---------------------------
 timezone       = "Asia/Shanghai"   # [OPTIONAL] timezone set inside each VM
 ntp_servers    = []                # [OPTIONAL] e.g. ["ntp.aliyun.com"]; empty => image default
-# [OPTIONAL] OS distro package mirror ROOT (apt/pacman/suse). TUNA is reachable
-# and stable from the guests (Debian/Kali/Arch/openSUSE).
-vm_mirror_root = "https://mirrors.tuna.tsinghua.edu.cn"
-# [OPTIONAL] Base-image download mirror ROOT. Empty => every `vm_images` entry
-# must carry its own `url` (public mirrors host package repos, NOT cloud images).
+# --- Guest mirrors / proxies ---------------------------------------------------
+# [OPTIONAL] Named mirror sites (name => base URL). `vm_mirrors.package` values
+# are KEYS into this map, so each base URL lives in exactly one place.
+mirror_sites = {
+  ustc   = "https://mirrors.ustc.edu.cn"
+  tuna   = "https://mirrors.tuna.tsinghua.edu.cn"
+  aliyun = "https://mirrors.aliyun.com"
+}
+# [OPTIONAL] Guest mirrors/proxies in three categories:
+#   package         = one entry per package manager (apt/pacman/suse/rhel/freebsd);
+#                     each value is a `mirror_sites` KEY ("" => official repos).
+#   docker_registry = Docker Hub registry mirrors (daemon.json / podman conf).
+#   github          = git `url.insteadOf` proxy ROOT.
+vm_mirrors = {
+  package = {
+    apt     = "ustc" # Debian / Ubuntu / Kali
+    pacman  = "ustc" # Arch
+    suse    = "ustc" # openSUSE
+    rhel    = "ustc" # Rocky / Fedora / CentOS Stream
+    freebsd = "ustc" # FreeBSD pkg(8) reflector (<site>/freebsd-pkg)
+  }
+  docker_registry = ["https://docker.1ms.run"]
+  github          = "" # e.g. "https://ghproxy.net"
+}
+# [OPTIONAL] Base-image download ROOT. Empty => every `vm_images` entry must
+# carry its own `url` (public mirrors host package repos, NOT cloud images).
 # vm_image_mirror_root = "https://mirrors.ustc.edu.cn"
-# [OPTIONAL] Docker Hub registry mirrors (all VMs running Docker). Written to
-# /etc/docker/daemon.json `registry-mirrors`. Empty => pull from Docker Hub.
-# Tested fastest here: https://docker.1ms.run (see docs/runbooks.md -> Mirrors).
-vm_docker_registry_mirrors = ["https://docker.1ms.run"]
-# [OPTIONAL] GitHub proxy ROOT. When set, all VMs get /etc/gitconfig with
-# [url "<root>/https://github.com/"] insteadOf = https://github.com/.
-# vm_github_mirror = "https://ghproxy.net"
-# [OPTIONAL] RHEL-family mirror ROOT (Rocky / Fedora / CentOS Stream). Empty =>
-# falls back to vm_mirror_root. (TUNA has fedora; CentOS Stream uses metalink.)
-vm_rhel_mirror_root = "https://mirrors.tuna.tsinghua.edu.cn"
-# [OPTIONAL] Per-distro overrides (keys: rocky/fedora/centos). A "" value keeps
-# that distro on its official repos. TUNA lacks rocky -> USTC.
-vm_rhel_mirror_roots = { rocky = "https://mirrors.ustc.edu.cn" }
-# [OPTIONAL] FreeBSD pkg(8) reflector ROOT (without "<ABI>/<branch>"). TUNA
-# lacks freebsd-pkg -> USTC.
-vm_freebsd_pkg_mirror = "https://mirrors.ustc.edu.cn/freebsd-pkg"
 
 # --- Shared VM admin identity (all VMs; per-VM overrides in the vms map) ------
 # Credentials of the user cloud-init creates INSIDE each VM. This is a

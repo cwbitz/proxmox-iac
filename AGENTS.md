@@ -559,27 +559,25 @@ whenever a new converged convention is decided.
   is a known preset OR `package_mirror_base_url` is set; both empty => official
   repositories are kept as-is (`package_mirror_base_url` takes precedence over
   `package_mirror_provider`). VM guests get their own mirror from the Terraform
-  variable `vm_mirror_root` (apt/pacman/suse families; Debian writes
-  `/etc/apt/mirrors/*.list` explicitly so the override survives the image
-  recreating them). The RHEL family and FreeBSD are covered by two optional
-  knobs: `vm_rhel_mirror_root` (Rocky/Fedora/CentOS Stream —
-  uncomments each repo's upstream `#baseurl`, swaps its host to the root and
-  fixes the distro-specific path prefixes: Fedora `/pub/fedora/linux`, CentOS
-  Stream `/$contentdir`) + `vm_rhel_mirror_roots` (per-distro overrides, keys
-  rocky/fedora/centos), and
-  `vm_freebsd_pkg_mirror` (pkg(8) reflector ROOT; written to
-  `/usr/local/etc/pkg/repos/FreeBSD.conf`). All default empty (official); note
-  TUNA does not mirror `rocky`/`freebsd-pkg`.
-  Two GLOBAL knobs apply to EVERY VM: `vm_docker_registry_mirrors` (list) and
-  `vm_github_mirror` (optional proxy ROOT). The Docker mirrors are written per
-  engine: Docker families get `/etc/docker/daemon.json` `registry-mirrors`; the
-  RHEL family (which installs `podman-docker`, not Docker Engine) gets a podman
-  `/etc/containers/registries.conf.d/99-mirror.conf` drop-in instead. The GitHub
-  mirror is written to `/etc/gitconfig` `url.insteadOf`. All default to empty
-  (official). Base-image downloads are variabilized by `vm_image_mirror_root` +
-  per-entry `mirror_path`, but it defaults **empty** because public mirrors host
-  package repos, NOT cloud images (USTC returns 200 with 0 bytes for image paths)
-  — so catalog entries carry explicit `url`s.
+  `vm_mirrors` object (three categories) plus a `mirror_sites` name=>URL table:
+  `vm_mirrors.package` is keyed per PACKAGE MANAGER (apt / pacman / suse / rhel /
+  freebsd) and each value is a `mirror_sites` KEY (`""` => official), deliberately
+  not merged. Debian writes `/etc/apt/mirrors/*.list` explicitly so the override
+  survives the image recreating them; the RHEL guest uncomments each repo's
+  upstream `#baseurl`, swaps its host to the chosen site and fixes the
+  distro-specific path prefixes (Fedora `/pub/fedora/linux`, CentOS Stream
+  `/$contentdir`); FreeBSD writes `<site>/freebsd-pkg` to
+  `/usr/local/etc/pkg/repos/FreeBSD.conf`. `vm_mirrors.docker_registry` (list)
+  applies to EVERY VM: Docker families get `/etc/docker/daemon.json`
+  `registry-mirrors`, while the RHEL family (which installs `podman-docker`, not
+  Docker Engine) gets a podman
+  `/etc/containers/registries.conf.d/99-mirror.conf` drop-in instead.
+  `vm_mirrors.github` (optional proxy ROOT) is written to `/etc/gitconfig`
+  `url.insteadOf`. All default empty (official); note TUNA does not mirror
+  `rocky`/`freebsd-pkg`. Base-image downloads are variabilized by
+  `vm_image_mirror_root` + per-entry `mirror_path`, but it defaults **empty**
+  because public mirrors host package repos, NOT cloud images (USTC returns 200
+  with 0 bytes for image paths) — so catalog entries carry explicit `url`s.
 - **PVE apt sources**: repository configuration (enterprise removal + all
   Proxmox enterprise sources incl. ceph, then no-subscription enable) is owned
   by the **`pve` role's base slice**. The no-subscription repo is served over

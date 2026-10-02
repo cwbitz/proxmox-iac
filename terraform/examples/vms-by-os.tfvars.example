@@ -42,7 +42,7 @@
 # snippet_storage_id = "local"          # PVE storage with Snippets content
 # timezone           = "Asia/Shanghai"
 # ntp_servers        = []               # e.g. ["ntp.aliyun.com"]
-# vm_mirror_root     = "https://mirrors.tuna.tsinghua.edu.cn"  # apt/pacman only
+# vm_mirrors = { package = { apt = "ustc", pacman = "ustc", suse = "ustc", rhel = "ustc", freebsd = "" } }
 # admin_user = "admin"                  # sensitive; empty => no admin user
 # admin_password = "CHANGE_ME_STRONG_PASSWORD"
 # root_password  = "CHANGE_ME_STRONG_PASSWORD"

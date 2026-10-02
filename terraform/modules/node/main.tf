@@ -390,12 +390,12 @@ locals {
           hostname                = name
           timezone                = var.timezone
           ntp_servers             = var.ntp_servers
-          mirror_root             = trimsuffix(var.vm_mirror_root, "/")
-          docker_registry_mirrors = var.vm_docker_registry_mirrors
-          github_mirror           = trimsuffix(var.vm_github_mirror, "/")
-          rhel_mirror_root        = local.vm_rhel_mirror_root
-          rhel_mirror_roots       = var.vm_rhel_mirror_roots
-          freebsd_pkg_mirror      = local.vm_freebsd_pkg_mirror
+          mirror_root             = local.vm_package_mirror[name]
+          docker_registry_mirrors = var.vm_mirrors.docker_registry
+          github_mirror           = trimsuffix(var.vm_mirrors.github, "/")
+          rhel_mirror_root        = local.package_mirror["rhel"]
+          rhel_mirror_roots       = {}
+          freebsd_pkg_mirror      = local.package_mirror["freebsd"] == "" ? "" : "${local.package_mirror["freebsd"]}/freebsd-pkg"
           packages                = local.vm_packages[name]
           admin_user              = admin.admin_user
           admin_password          = admin.admin_password
@@ -420,11 +420,29 @@ locals {
     )
   }
 
-  # Per-host RHEL / FreeBSD mirror roots (fall back to vm_mirror_root for RHEL).
-  vm_rhel_mirror_root = (
-    var.vm_rhel_mirror_root != "" ? trimsuffix(var.vm_rhel_mirror_root, "/") : trimsuffix(var.vm_mirror_root, "/")
-  )
-  vm_freebsd_pkg_mirror = trimsuffix(var.vm_freebsd_pkg_mirror, "/")
+  # Resolve `vm_mirrors.package` (mirror_sites KEYS) into base URLs. One entry
+  # per package manager; "" => that manager keeps its official repositories.
+  # An unknown site key fails here at plan time (index error lists the valid keys).
+  package_mirror = {
+    for k, v in var.vm_mirrors.package : k => v == "" ? "" : trimsuffix(var.mirror_sites[v], "/")
+  }
+  # OS family -> package manager.
+  family_package_manager = {
+    debian  = "apt"
+    kali    = "apt"
+    rhel    = "rhel"
+    suse    = "suse"
+    arch    = "pacman"
+    freebsd = "freebsd"
+  }
+  # Per-VM package mirror root ("" for families without a package manager).
+  vm_package_mirror = {
+    for name, vm in var.vms : name => (
+      lookup(local.family_package_manager, local.vm_os[name], "") == ""
+      ? ""
+      : local.package_mirror[lookup(local.family_package_manager, local.vm_os[name], "")]
+    )
+  }
 
   # Per-VM extra first-boot commands (`vms.<name>.extra_runcmd`, user-maintained —
   # e.g. GPU driver setup). Appended to the BASE template's runcmd inside the SAME

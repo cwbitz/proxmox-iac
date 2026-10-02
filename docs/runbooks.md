@@ -121,33 +121,33 @@ make pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # applies the host tz
 Global Terraform variables in `terraform/tfvars/terraform.tfvars` exposed to every VM's first-boot
 cloud-init (per-OS family; empty => official sources):
 
-- **`vm_mirror_root`** — OS distro package mirror ROOT (apt/pacman/suse), e.g.
-  `https://mirrors.tuna.tsinghua.edu.cn` (TUNA; reachable and stable **from the
-  guests** in this environment). Debian 13+ is handled robustly: the host-swap
-  rewrites the deb822 sources **and** the Debian template explicitly writes
-  `/etc/apt/mirrors/{debian,debian-security}.list` (the `mirror+file://`
-  indirection files can be (re)created by the image after other cloud-init
-  stages, which is why a bare `sed` is not enough).
-- **`vm_image_mirror_root`** — base-image download mirror ROOT. **Leave empty**
-  (default): public mirrors host **package repos, not cloud images** (USTC
-  returns `200` with 0 bytes for image paths), so every `vm_images` entry carries
-  an explicit `url`. The `mirror_path` mechanism exists for a mirror that really
-  hosts images.
-- **`vm_rhel_mirror_root`** — RHEL-family mirror ROOT (Rocky / Fedora /
-  CentOS Stream); empty => falls back to `vm_mirror_root`. Per distro the guest
-  script comments `mirrorlist=`/`metalink=`, uncomments the upstream `#baseurl=`,
-  swaps its host and fixes the path prefixes (Fedora `/pub/fedora/linux`/`download.example`,
-  CentOS Stream `/$contentdir`). Coverage in this environment: **TUNA has fedora
-  ✅ but not rocky ❌**; CentOS Stream uses `metalink=` (no baseurl) and is left
-  on its official CDN.
-- **`vm_rhel_mirror_roots`** — per-distro overrides (keys:
-  `rocky`/`fedora`/`centos`; `""` keeps that distro official). Plan A sets
-  `{ rocky = "https://mirrors.ustc.edu.cn" }` because TUNA lacks rocky.
-- **`vm_freebsd_pkg_mirror`** — FreeBSD `pkg(8)` reflector ROOT (without the
-  `<ABI>/<branch>` suffix), e.g. `https://mirrors.ustc.edu.cn/freebsd-pkg`
-  (TUNA lacks it); empty => `pkg.FreeBSD.org`. Written to
-  `/usr/local/etc/pkg/repos/FreeBSD.conf`.
-- **`vm_docker_registry_mirrors`** — Docker Hub registry mirrors for every VM
+- **`mirror_sites`** — name => base-URL table (SINGLE source of truth for the
+  site roots). Shipped: `ustc`, `tuna`, `aliyun`; add your own.
+- **`vm_mirrors.package`** — one entry per PACKAGE MANAGER; each value is a
+  `mirror_sites` KEY (`""` => that manager keeps its official repos). The entries
+  are deliberately NOT merged: `apt` / `pacman` / `suse` / `rhel` / `freebsd`.
+  - `apt` — Debian / Ubuntu / Kali. Debian 13+ is handled robustly: the host-swap
+    rewrites the deb822 sources **and** the Debian template explicitly writes
+    `/etc/apt/mirrors/{debian,debian-security}.list` (the `mirror+file://`
+    indirection files can be (re)created by the image after other cloud-init
+    stages, which is why a bare `sed` is not enough). Uses `<site>/debian` and
+    `<site>/debian-security`.
+  - `pacman` — Arch (`<site>/archlinux/$repo/os/$arch`).
+  - `suse` — openSUSE (`<site>/opensuse`).
+  - `rhel` — Rocky / Fedora / CentOS Stream. The guest script comments
+    `mirrorlist=`/`metalink=`, uncomments the upstream `#baseurl=`, swaps its host
+    and fixes the path prefixes (Fedora `/pub/fedora/linux`, CentOS Stream
+    `/$contentdir`). USTC serves all three (rocky/fedora/centos-stream); TUNA has
+    fedora but not rocky.
+  - `freebsd` — FreeBSD `pkg(8)`; the guest uses `<site>/freebsd-pkg`, written to
+    `/usr/local/etc/pkg/repos/FreeBSD.conf`. USTC's `freebsd-pkg` is unreliable
+    here, so this environment sets `""` (official `pkg.FreeBSD.org`).
+- **`vm_image_mirror_root`** — base-image download mirror ROOT (NOT a package
+  manager, so it stays top-level). **Leave empty** (default): public mirrors host
+  **package repos, not cloud images** (USTC returns `200` with 0 bytes for image
+  paths), so every `vm_images` entry carries an explicit `url`. The `mirror_path`
+  mechanism exists for a mirror that really hosts images.
+- **`vm_mirrors.docker_registry`** — Docker Hub registry mirrors for every VM
   that runs a container engine. Docker families get
   `/etc/docker/daemon.json` (`registry-mirrors`); the **RHEL family** runs
   **podman** (`podman-docker`, no Docker Engine), so it gets a podman drop-in
@@ -165,7 +165,7 @@ cloud-init (per-OS family; empty => official sources):
 
   `nvidia-ctk runtime configure` merges the NVIDIA runtime into the same
   `daemon.json`, preserving these mirrors.
-- **`vm_github_mirror`** — optional GitHub proxy ROOT (e.g. `https://ghproxy.net`).
+- **`vm_mirrors.github`** — optional GitHub proxy ROOT (e.g. `https://ghproxy.net`).
   When set, all VMs get `/etc/gitconfig` with
   `[url "<root>/https://github.com/"] insteadOf = https://github.com/`.
 
@@ -457,7 +457,7 @@ users/keys/sshd-hardening that Terraform always injected:
 - `hostname` = VM name (`vms` map key) — set explicitly because custom
   user-data overrides the PVE-injected local-hostname.
 - `timezone` (top-level tfvars var), NTP (`ntp_servers`) and the package mirror
-  (`vm_mirror_root`; apt + pacman families only — RHEL/SUSE/FreeBSD keep their
+  (`vm_mirrors.package`; per family apt/pacman/suse/rhel/freebsd, `""` keeps the
   official repos).
 - base packages per OS family (override per VM with `packages = [...]`).
 - the admin user: username / password / groups / ssh pubkey / sudo (only when
