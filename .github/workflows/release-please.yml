@@ -16,10 +16,30 @@ jobs:
   release-please:
     name: Release please
     runs-on: ubuntu-latest
+    # App ID is not secret, but the App private key is. `secrets` cannot be used
+    # in a step `if` (only `env`/`vars`/... are available there), so surface the
+    # App ID through a job-level env to gate the optional token step below.
+    env:
+      RELEASE_PLEASE_APP_ID: ${{ secrets.RELEASE_PLEASE_APP_ID }}
     steps:
-      - name: Run release-please
-        uses: googleapis/release-please-action@v4
+      # Three-level token fallback (a NON-GITHUB_TOKEN is what lets the release
+      # PR trigger the `ci` workflow — GITHUB_TOKEN-authored events do not
+      # recurse, so branch protection's required checks would never run):
+      #   1) GitHub App token  (RELEASE_PLEASE_APP_ID + RELEASE_PLEASE_APP_PRIVATE_KEY)
+      #   2) PAT               (RELEASE_PLEASE_TOKEN)
+      #   3) GITHUB_TOKEN      (fallback; release PR will NOT trigger `ci`)
+      # Tier 1 is skipped when the App secrets are absent; its output is then
+      # empty and the `||` chain in the release-please step falls through.
+      - name: Create GitHub App token
+        id: app-token
+        if: ${{ env.RELEASE_PLEASE_APP_ID != '' }}
+        uses: actions/create-github-app-token@v2
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          app-id: ${{ env.RELEASE_PLEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+      - name: Run release-please
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json

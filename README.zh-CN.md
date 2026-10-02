@@ -63,6 +63,7 @@ proxmox-iac/
 │   ├── requirements.yml       # collections
 │   └── ansible.cfg
 ├── docs/                      # runbooks / 设计文档
+├── .github/workflows/         # ci.yml（检查）+ release-please.yml（发布）
 ├── .tool-versions              # 固定的控制机工具链（asdf/mise）
 ├── Makefile                   # 统一调度
 ├── README.md / README.zh-CN.md
@@ -134,6 +135,18 @@ make vm-fleet
 | `make nixos-images` | 构建 NixOS 镜像供 Terraform 导入（控制节点 Nix 构建器） |
 | `make upgrade` | PVE 在线 dist-upgrade（强制；重启会中断运行中 VM） |
 | `make deploy` | 端到端：host-bootstrap + apply |
+
+## CI 与发布
+
+- **CI**（`.github/workflows/ci.yml`）：`terraform` fmt/validate、Ansible
+  syntax-check + ansible-lint + yamllint、`gitleaks`、Keychain pin 校验，
+  以及（Renovate PR 上）逐工具 provider lock 刷新任务。
+- **发布**（`.github/workflows/release-please.yml`）：release-please 在 `main`
+  上打开 release PR（版本 + `CHANGELOG.md`）；CI 通过后合并即打 `vX.Y.Z` 标签。
+  它使用三级回退认证 —— GitHub App（`RELEASE_PLEASE_APP_ID` +
+  `RELEASE_PLEASE_APP_PRIVATE_KEY`）→ PAT（`RELEASE_PLEASE_TOKEN`）→
+  `GITHUB_TOKEN`；需要 App/PAT 才能让 release PR 触发 CI。当前版本见
+  `VERSION`（`0.1.0`）。
 
 ## 扩展路径（平滑升级）
 

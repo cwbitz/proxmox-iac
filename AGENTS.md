@@ -31,7 +31,16 @@ version is `VERSION` (bootstrapped at `0.1.0`).
 - `VERSION`, the manifest, and `CHANGELOG.md` are owned by release-please; only
   edit them manually to bootstrap. The first release is bootstrapped as
   `v0.1.0` (`initial-version: "0.1.0"` + an empty `.release-please-manifest.json`);
-  once released, the manifest records `{".": "0.1.0"}`.
+  once released, the manifest records `{".": "0.1.0"}` (it now does).
+- release-please authenticates with a **three-level token fallback** (first
+  configured wins): GitHub App (`secrets.RELEASE_PLEASE_APP_ID` +
+  `secrets.RELEASE_PLEASE_APP_PRIVATE_KEY`, via `actions/create-github-app-token`)
+  → PAT (`secrets.RELEASE_PLEASE_TOKEN`) → `secrets.GITHUB_TOKEN`. A
+  non-`GITHUB_TOKEN` (App or PAT) is REQUIRED in practice: `GITHUB_TOKEN`-authored
+  events do not recurse, so the release PR would not trigger the `ci` workflow and
+  branch protection's required checks would never run. `secrets` cannot be used in
+  a step `if`, so the App ID is surfaced through a job-level `env` to gate the
+  optional App-token step.
 
 ## Workflow
 

@@ -70,6 +70,7 @@ proxmox-iac/
 │   ├── requirements.yml       # collections
 │   └── ansible.cfg
 ├── docs/                      # runbooks / design docs
+├── .github/workflows/         # ci.yml (checks) + release-please.yml (releases)
 ├── .tool-versions              # pinned control-node toolchain (asdf/mise)
 ├── Makefile                   # unified orchestration
 ├── README.md / README.zh-CN.md
@@ -147,6 +148,18 @@ make vm-fleet
 | `make nixos-images` | Build NixOS images for Terraform import (control-node Nix builder) |
 | `make upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
 | `make deploy` | End-to-end: host-bootstrap + apply |
+
+## CI & Releases
+
+- **CI** (`.github/workflows/ci.yml`): `terraform` fmt/validate, Ansible
+  syntax-check + ansible-lint + yamllint, `gitleaks`, the Keychain pin check,
+  and (on Renovate PRs) the per-tool provider-lock refresh jobs.
+- **Releases** (`.github/workflows/release-please.yml`): release-please opens a
+  release PR (version + `CHANGELOG.md`) on `main`; merge it after CI passes to
+  tag `vX.Y.Z`. It authenticates with a three-level fallback — GitHub App
+  (`RELEASE_PLEASE_APP_ID` + `RELEASE_PLEASE_APP_PRIVATE_KEY`) → PAT
+  (`RELEASE_PLEASE_TOKEN`) → `GITHUB_TOKEN`; an App/PAT is needed so the release
+  PR actually triggers CI. The current version is `VERSION` (`0.1.0`).
 
 ## Growth Path (smooth scaling)
 

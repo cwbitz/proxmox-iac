@@ -413,6 +413,39 @@ make nixos-images  # NixOS images only (control-node Nix builder)
 make deploy    # host-bootstrap (PVE host) + apply (Terraform VMs)
 ```
 
+## CI & Releases
+
+GitHub Actions live in `.github/workflows/`:
+
+- **`ci.yml`** (runs on every `pull_request` and on `main` pushes) — required
+  checks: `terraform` (fmt/validate via the pinned toolchain), `ansible`
+  (syntax-check + ansible-lint + yamllint), `gitleaks` (secret scan),
+  `keychain-pin` (verify the pinned Keychain SHA256), and the Renovate-only
+  `lockfile-terraform` / `lockfile-opentofu` jobs (refresh the committed
+  per-tool provider locks, `.terraform.lock.hcl.terraform` / `.opentofu`).
+  Pinned action majors: `actions/checkout@v5`, `jdx/mise-action@v4`,
+  `gitleaks/gitleaks-action@v3`, `stefanzweifel/git-auto-commit-action@v7`
+  (v7 is used by the lockfile jobs; review its behavior changes before bumping).
+- **`release-please.yml`** (runs on `main` pushes only) — opens/updates the
+  release PR (version + `CHANGELOG.md`) with
+  `googleapis/release-please-action@v5`. Merge the release PR only after the
+  required `ci` checks pass; release-please then tags `vX.Y.Z` and creates the
+  GitHub Release.
+
+**release-please authentication (three-level token fallback, first wins):**
+
+1. GitHub App — `secrets.RELEASE_PLEASE_APP_ID` +
+   `secrets.RELEASE_PLEASE_APP_PRIVATE_KEY`, minted with
+   `actions/create-github-app-token` (the optional step is skipped when the App
+   ID is absent; the App ID is exposed via a job-level `env` because `secrets`
+   cannot be used in a step `if`);
+2. PAT — `secrets.RELEASE_PLEASE_TOKEN`;
+3. `secrets.GITHUB_TOKEN` (last resort).
+
+A non-`GITHUB_TOKEN` (App or PAT) is required in practice: `GITHUB_TOKEN`-authored
+events do **not** recurse, so a release PR opened with it would not trigger the
+`ci` workflow and branch protection's required checks would never run.
+
 ## SSH agent (Keychain 3)
 
 The control node's long-running `ssh-agent` is provided by **Keychain 3** — the
