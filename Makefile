@@ -275,6 +275,11 @@ check-deps:
 
 install-sshpass-local:
 	@set -e; \
+	if ! command -v apt-get >/dev/null 2>&1 || ! command -v dpkg-deb >/dev/null 2>&1; then \
+		echo "Cannot auto-install sshpass (apt-get/dpkg-deb not found on the control node)." >&2; \
+		echo "Install sshpass manually, or use key-only credentials (load a PVE user key into the Keychain agent)." >&2; \
+		exit 1; \
+	fi; \
 	tmp=$$(mktemp -d); \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	cd "$$tmp"; \
@@ -320,7 +325,7 @@ check-ssh-agent: check-keychain
 		exit 1; \
 	fi
 
-install: check-deps check-ansible-collections ## Install control-node prerequisites + collections (only if missing)
+install: check-deps check-keychain check-ansible-collections ## Install control-node prerequisites + collections (only if missing)
 
 lint: install ## Syntax check + ansible-lint
 	@for p in $(ANS_DIR)/playbooks/*.yml; do \

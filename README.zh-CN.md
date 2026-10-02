@@ -86,7 +86,7 @@ cp ansible/inventory/host_vars/example/vault.yml.example \
 cp terraform/terraform.tfvars.example \
    terraform/terraform.tfvars   # 填 token / 密钥 / 地址
 
-make install         # 安装 collections + 控制机前置（sshpass、passlib）
+make install         # 安装 collections + 控制机前置（sshpass、passlib、Keychain）
 make vault-init      # 一次性: 生成 vault 口令（记得备份）
 make agent-setup     # ssh-agent = Keychain 3（自动安装）；写入 ~/.bashrc
 
@@ -115,8 +115,8 @@ make vm-fleet
 > 每台主机用户配置写在 `ansible/inventory/host_vars/<host>/main.yml`
 > （见 `example/` 模板）。`-e ansible_user=root -e ansible_password=...`
 > 仍是支持的备选方式。控制机工具链（`python` + `ansible-core`）固定在
-> `.tool-versions`（`mise install` 或 `asdf install`）；`sshpass` + `passlib`
-> 由 `make install` 安装。
+> `.tool-versions`（`mise install` 或 `asdf install`）；`sshpass`、`passlib`
+> 与 `Keychain` 由 `make install` 安装。
 
 ## Makefile 目标
 

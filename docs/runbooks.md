@@ -22,7 +22,7 @@ cp ansible/inventory/host_vars/example/vault.yml.example \
 #   encrypt it: make vault-edit FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 2) Control-node prerequisites + vault password (once)
-make install         # collections + sshpass + passlib (installed into the Ansible interpreter: mise/pipx venv or user site)
+make install         # collections + sshpass + passlib + Keychain 3 (passlib installed into the Ansible interpreter: mise/pipx venv or user site)
 make vault-init
 #    The control node's long-running ssh-agent is provided by Keychain 3
 #    (auto-installed to ~/.local/bin/keychain; version+sha256 pinned in

@@ -94,7 +94,7 @@ cp ansible/inventory/host_vars/example/vault.yml.example \
 cp terraform/terraform.tfvars.example \
    terraform/terraform.tfvars   # fill token / keys / addresses
 
-make install         # install collections + control-node prereqs (sshpass, passlib)
+make install         # install collections + control-node prereqs (sshpass, passlib, Keychain)
 make vault-init      # one-time: vault password (back it up)
 make agent-setup     # ssh-agent = Keychain 3 (auto-installed); wire it into ~/.bashrc
 
@@ -128,8 +128,8 @@ make vm-fleet
 > `ansible/inventory/host_vars/<host>/main.yml`. `-e ansible_user=root
 > -e ansible_password=...` remains a supported alternative. The control-node
 > toolchain (`python` + `ansible-core`) is pinned in `.tool-versions`
-> (`mise install` or `asdf install`); `sshpass` + `passlib` are installed by
-> `make install`.
+> (`mise install` or `asdf install`); `sshpass`, `passlib` and `Keychain` are
+> installed by `make install`.
 
 ## Makefile Targets
 
