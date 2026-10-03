@@ -49,8 +49,14 @@ ANS_PLAY := ansible-playbook
 INV      := $(ANS_DIR)/inventory/hosts.yml
 VARS_FILE := $(ANS_DIR)/inventory/group_vars/pve/vars.yml
 
-ANSIBLE_VAULT_PASSWORD := $(HOME)/.config/projects/proxmox-iac/ansible_vault_password
+# Ansible Vault password file (outside the repo), exported under Ansible's own
+# env-var name so every ansible-* invocation picks it up.
+export ANSIBLE_VAULT_PASSWORD_FILE := $(HOME)/.config/projects/proxmox-iac/ansible_vault_password
 VAULT_FILE ?= $(ANS_DIR)/inventory/group_vars/pve/vault.yml
+
+# Unified operator hint, printed only when a vault command cannot decrypt a
+# file (the vault password is missing or does not match).
+VAULT_PASSWORD_HINT := ERROR: Ansible Vault cannot decrypt this file - the password in $(ANSIBLE_VAULT_PASSWORD_FILE) is missing or incorrect. Restore the original password, or re-encrypt the vault file with the current one.
 
 # ------------------------------------------------ SSH agent (Keychain 3) ----
 # The control node's long-running ssh-agent is provided by Keychain 3 (single
@@ -71,7 +77,6 @@ KEYCHAIN_AGENT   := eval "$$($(KEYCHAIN_BIN) agent start --eval --quiet 2>/dev/n
 
 export ANSIBLE_HOST_KEY_CHECKING = False
 export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
-export ANSIBLE_VAULT_PASSWORD_FILE := $(ANSIBLE_VAULT_PASSWORD)
 
 .PHONY: help backend encryption lock-restore lock-save state-key init fmt plan apply destroy \
         agent-setup install lint host-bootstrap vm-fleet pve upgrade deploy \
@@ -151,7 +156,7 @@ destroy: ssh-agent-load check-ssh-agent init ## Destroy all resources of the env
 #   B. vm-fleet        alias of apply; create VMs + backup jobs (Terraform)
 #   C. Operational upgrade / pve / nixos-images
 
-host-bootstrap: install ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local)
+host-bootstrap: vault-init install ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local)
 	@echo ""
 	@echo "!! Connection user is SELECTED PER HOST (localhost probe), trying:"
 	@echo "!!   root password -> root agent key -> ansible password -> ansible agent key"
@@ -328,7 +333,7 @@ check-ssh-agent: ensure-keychain
 
 install: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections ensure-keychain ## Install control-node prerequisites + collections (only if missing)
 
-lint: install ## Syntax check + ansible-lint
+lint: vault-init install ## Syntax check + ansible-lint
 	@for p in $(ANS_DIR)/playbooks/*.yml; do \
 		$(ANS_PLAY) --syntax-check -i $(INV) "$$p" || exit 1; \
 	done
@@ -338,11 +343,11 @@ lint: install ## Syntax check + ansible-lint
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
 
-pve: install ## PVE host (users, base, upgrade, NUT, PBS-local + storage)
+pve: vault-init install ## PVE host (users, base, upgrade, NUT, PBS-local + storage)
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml $(ANS_EXTRA)
 
-upgrade: install ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
+upgrade: vault-init install ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
 	@echo ""
 	@echo "!! WARNING: 'make upgrade' FORCES dist-upgrade on the target nodes."
 	@echo "!!          Nodes with running VMs will be REBOOTED and those VMs interrupted."
@@ -357,26 +362,41 @@ nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignore
 		--tf $(TF) --tf-dir $(TF_DIR) --var-file tfvars/terraform.tfvars \
 		--out $(ANS_DIR)/nix-flake/generated/vms.json
 
-nixos-images: install nixos-sync ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import
+nixos-images: vault-init install nixos-sync ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos-templates.yml $(ANS_EXTRA)
 
 vault-init: ## One-time: generate vault password (idempotent)
-	@mkdir -p $(dir $(ANSIBLE_VAULT_PASSWORD))
-	@if [ ! -s $(ANSIBLE_VAULT_PASSWORD) ]; then \
-		openssl rand -base64 32 > $(ANSIBLE_VAULT_PASSWORD); \
-		chmod 600 $(ANSIBLE_VAULT_PASSWORD); \
-		echo "vault password generated: $(ANSIBLE_VAULT_PASSWORD) (BACK IT UP in a password manager)"; \
-	else \
-		echo "vault password exists: $(ANSIBLE_VAULT_PASSWORD)"; \
+	@mkdir -p $(dir $(ANSIBLE_VAULT_PASSWORD_FILE))
+	@if [ ! -s $(ANSIBLE_VAULT_PASSWORD_FILE) ]; then \
+		openssl rand -base64 32 > $(ANSIBLE_VAULT_PASSWORD_FILE); \
+		chmod 600 $(ANSIBLE_VAULT_PASSWORD_FILE); \
+		echo "vault password generated: $(ANSIBLE_VAULT_PASSWORD_FILE) (BACK IT UP in a password manager)"; \
 	fi
-	@test "$$(wc -c < $(ANSIBLE_VAULT_PASSWORD))" -ge 44 || { echo "ERROR: vault password too weak"; exit 1; }
+	@test "$$(wc -c < $(ANSIBLE_VAULT_PASSWORD_FILE))" -ge 44 || { echo "ERROR: vault password too weak"; exit 1; }
+	@f=""; \
+	for c in $$(find "$(ANS_DIR)/inventory" -type f -name 'vault*.yml' 2>/dev/null); do \
+		if head -c 16 "$$c" | grep -q 'ANSIBLE_VAULT'; then f="$$c"; break; fi; \
+	done; \
+	if [ -n "$$f" ] && command -v ansible-vault >/dev/null 2>&1; then \
+		ansible-vault view "$$f" >/dev/null 2>&1 \
+			|| { printf '%s\n' "$(VAULT_PASSWORD_HINT)" >&2; exit 1; }; \
+	fi
 
-vault-edit: ## Edit a vault file via VAULT_FILE (default: group_vars/pve/vault.yml)
-	@ansible-vault edit $(VAULT_FILE)
+vault-edit: vault-init ## Edit a vault file via VAULT_FILE (default: group_vars/pve/vault.yml)
+	@test -f $(VAULT_FILE) || { echo "No such vault file: $(VAULT_FILE)" >&2; exit 1; }
+	@if grep -q 'ANSIBLE_VAULT' $(VAULT_FILE); then :; else \
+		echo "Encrypting plaintext $(VAULT_FILE) before editing..."; \
+		ansible-vault encrypt $(VAULT_FILE); \
+	fi
+	ansible-vault edit $(VAULT_FILE)
 
-vault-view: ## View a vault file via VAULT_FILE (default: group_vars/pve/vault.yml)
-	@ansible-vault view $(VAULT_FILE)
+vault-view: vault-init ## View a vault file via VAULT_FILE (default: group_vars/pve/vault.yml)
+	@test -f $(VAULT_FILE) || { echo "No such vault file: $(VAULT_FILE)" >&2; exit 1; }
+	@if grep -q 'ANSIBLE_VAULT' $(VAULT_FILE); then \
+		ansible-vault view $(VAULT_FILE) 2>/dev/null \
+			|| { printf '%s\n' "$(VAULT_PASSWORD_HINT)" >&2; exit 1; }; \
+	else cat $(VAULT_FILE); fi
 
 deploy: host-bootstrap apply ## End-to-end: PVE host bootstrap -> Terraform apply
 	@echo "deploy done: PVE host + VM fleet provisioned"
