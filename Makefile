@@ -82,19 +82,11 @@ export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
         agent-setup install lint host-bootstrap vm-fleet pve upgrade deploy \
         nixos-images nixos-sync ssh-agent-load vault-init vault-edit vault-view
 
-help: ## Show targets and overridable variables
+help: ## Show targets (variables are overridable per target, e.g. make init ENCRYPTION=...)
 	@printf '\nUsage: make <target> [VAR=value ...]\n\n'
 	@awk 'BEGIN {FS = ":.*?## "} \
 		/^[a-zA-Z0-9_-]+:.*?## / { printf "  \033[36m%-25s\033[0m %s\n", $$1, $$2 }' \
 		$(MAKEFILE_LIST)
-	@printf '\n\033[1mVariables (override on the command line)\033[0m\n'
-	@printf '  \033[36m%-25s\033[0m %s\n' \
-		'TF'             'terraform | tofu (default: tofu)' \
-		'TF_BACKEND'     'local | s3 (default: local); see make backend' \
-		'ENCRYPTION'     'pbkdf2 | openbao | *-migrate/-rollback (default: pbkdf2)' \
-		'STATE_KEY_FILE' 'OpenTofu state passphrase file (default: ~/.config/projects/proxmox-iac/state_encryption_passphrase)' \
-		'ANS_EXTRA'      "extra Ansible -e vars, e.g. ANS_EXTRA='-e key=value'" \
-		'VAULT_FILE'     'vault file for vault-edit/view (default: group_vars/pve/vault.yml)'
 	@printf '\n'
 
 backend: ## Generate terraform/backend.auto.tf for TF_BACKEND (local|s3)
@@ -123,7 +115,7 @@ lock-restore: ## Restore the per-tool provider lock (.terraform.lock.hcl.terrafo
 lock-save: ## Save the active provider lock for the current tool
 	@if [ -f "$(TF_LOCK)" ]; then cp "$(TF_LOCK)" "$(TF_LOCK_SAVED)"; echo "lock: saved $(TF_LOCK) -> $(TF_LOCK_SAVED)"; else echo "lock: nothing to save"; fi
 
-state-key: ## Generate the OpenTofu state encryption passphrase (outside the repo; never overwrites)
+state-key: ## Generate the OpenTofu state encryption passphrase (outside the repo; never overwrites); STATE_KEY_FILE=<path>
 	@mkdir -p $(dir $(STATE_KEY_FILE))
 	@if [ ! -s "$(STATE_KEY_FILE)" ]; then \
 		openssl rand -base64 48 > "$(STATE_KEY_FILE)"; \
@@ -156,7 +148,7 @@ destroy: ssh-agent-load check-ssh-agent init ## Destroy all resources of the env
 #   B. vm-fleet        alias of apply; create VMs + backup jobs (Terraform)
 #   C. Operational upgrade / pve / nixos-images
 
-host-bootstrap: vault-init install ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local)
+host-bootstrap: vault-init install ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local); ANS_EXTRA=<extra -e vars>
 	@echo ""
 	@echo "!! Connection user is SELECTED PER HOST (localhost probe), trying:"
 	@echo "!!   root password -> root agent key -> ansible password -> ansible agent key"
@@ -343,7 +335,7 @@ lint: vault-init install ## Syntax check + ansible-lint
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
 
-pve: vault-init install ## PVE host (users, base, upgrade, NUT, PBS-local + storage)
+pve: vault-init install ## PVE host (users, base, upgrade, NUT, PBS-local + storage); ANS_EXTRA=<extra -e vars>
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml $(ANS_EXTRA)
 
