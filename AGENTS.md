@@ -253,15 +253,19 @@ whenever a new converged convention is decided.
   solution (auto-installed to `~/.local/bin/keychain` by `make install`; version
   + SHA256 pinned in `keychain.pin`, tracked by Renovate; a failed download
   exits loudly so the operator can fetch the asset manually and re-run).
-  `apply`/`destroy` start/reuse
-  the Keychain agent themselves and auto-run `make ssh-agent-load` (loads the
-  ansible/terraform/admin keys from the vault pubkey paths) before the internal
-  `check-ssh-agent` gate; the bpg provider uses `agent = true`, and the precheck
-  `ssh` also uses the agent. The key is the one matching
+  Terraform targets (`apply`/`destroy`) force a
+  proactive agent prepare; Ansible targets
+  (`host-bootstrap`/`pve`/`upgrade`/`nixos-images`) probe the configured
+  private-key permissions and only start the agent when OpenSSH would refuse one
+  (e.g. the WSL `/mnt/c` mount). Every SSH-consuming target is wrapped by the
+  shared, project-agnostic `scripts/run-with-ssh-agent.sh`, which retries once on
+  a refused-key failure as a safety net; the bpg provider uses `agent = true`,
+  and the precheck `ssh` also uses the agent. The key is the one matching
   `vault_host_terraform_ssh_pubkey_file`. Key loading stays in the Ansible
   playbook (NOT in Keychain) because Keychain cannot bypass OpenSSH's permission
   check for the `0700/0755` keys on the WSL `/mnt/c` mount; the playbook falls
-  back to `ssh-add - < key`. Keychain is installed from the upstream release
+  back to `ssh-add - < key`. `make ssh-agent-load` / `make agent-setup` remain as
+  explicit operator conveniences. Keychain is installed from the upstream release
   (pin + SHA256; not vendored; GPLv3).
   The NixOS image flow builds inside a disposable builder LXC on the PVE host:
   the container installs `nix` + `nixos-generators` itself, so no Nix toolchain
@@ -410,11 +414,11 @@ whenever a new converged convention is decided.
   `ensure-ansible-collections` / `ensure-keychain`), failing loudly if a
   dependency cannot be provisioned; the `check-*` / `keychain-fetch` /
   `verify-keychain-pin` targets are internal helpers, not part of the public
-  API (`make help` lists only the public targets). On `apply`/`destroy` (and
-  thus `vm-fleet`/`deploy`) `ssh-agent-load` first auto-loads the PVE keys from
-  the per-host vault private-key paths, then the internal `check-ssh-agent`
-  verifies the Keychain agent holds identities (the bpg provider uses
-  `agent = true`); the agent is started/reused by the Make targets themselves
+  API (`make help` lists only the public targets). Every SSH-consuming target is
+  wrapped by the shared `scripts/run-with-ssh-agent.sh`: it sources the prepared
+  agent (internal `agent-fallback`, forced for Terraform and gated on the
+  `agent-needed` permission probe for Ansible) and retries once on a refused-key
+  failure. The agent is started/reused by the Make targets themselves
   (`keychain agent start --eval`), so no manual `eval` is needed.
 - **PVE RBAC (Ansible-owned)**: the pve role's `rbac` slice owns ALL PVE-side
   RBAC on day-0: (a) the **`terraform@pve` bootstrap API token**, granted a

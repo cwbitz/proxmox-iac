@@ -31,9 +31,13 @@ make vault-init
 #      make agent-setup        # idempotently adds the Keychain startup to ~/.bashrc
 #      exec bash               # or: source ~/.bashrc
 #      make ssh-agent-load     # loads the PVE keys (vault pubkey paths) into the agent
-#    `make apply`/`destroy` start/reuse the Keychain agent themselves and
-#    run `ssh-agent-load` + the internal `check-ssh-agent` gate first, so no
-#    manual `eval` is needed. Keychain is installed by `make install` (the
+#    These are conveniences only: every SSH-consuming target is wrapped by the
+#    shared scripts/run-with-ssh-agent.sh. Terraform (`apply`/`destroy`) forces a
+#    proactive agent prepare (the bpg provider uses `agent = true`); Ansible
+#    targets (`host-bootstrap`/`pve`/`upgrade`/`nixos-images`) start the agent
+#    only when a configured key's permissions would be refused. The wrapper then
+#    retries once on a refused-key failure, so no manual `eval` is needed.
+#    Keychain is installed by `make install` (the
 #    download step fails loudly if the release asset is unreachable; see the
 #    "SSH agent" section below for the manual fallback).
 #    NOTE (WSL /mnt/c keys): ssh-add rejects a private key readable by others;
@@ -465,7 +469,12 @@ PVE host or VMs.
 - **Per-shell startup:** `make agent-setup` idempotently appends a marked block
   to `~/.bashrc` that runs `eval "$(keychain agent start --eval --quiet)"`, so
   every new shell reconnects to the one long-running agent. Without the block,
-  the relevant Make targets still start/reuse the agent themselves.
+  the relevant Make targets still prepare the agent themselves.
+- **Proactive prepare + retry:** every SSH-consuming target runs the shared
+  `scripts/run-with-ssh-agent.sh` wrapper. Terraform (`apply`/`destroy`) forces
+  the prepare; Ansible targets gate it on the internal `agent-needed` probe
+  (start the agent only when a configured key's permissions would be refused).
+  The wrapper retries once on a refused-key failure as a safety net.
 - **Load the PVE keys:** `make ssh-agent-load` loads the per-host private keys
   recorded explicitly in the vault (`vault_host_*_ssh_privkey_file`) into the
   Keychain agent. The private path is not derived from the public one. Keys are
@@ -481,7 +490,7 @@ PVE host or VMs.
   (state snapshot), `keychain agent stop --all` (stop), `keychain wipe` (evict
   identities).
 - **Interop:** `make apply` / `destroy` / `pve` / `host-bootstrap` /
-  `nixos-images` start/reuse the agent in their own subshell, so they work even
+  `nixos-images` prepare the agent through the shared wrapper, so they work even
   if your shell has not yet run the `.bashrc` block.
 
 ## Cloud-Init VM user-data (first-boot bootstrap)
