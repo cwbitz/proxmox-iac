@@ -167,7 +167,10 @@ vm-fleet: apply ## Path B: create VMs (equivalent to `apply`; Terraform cloud-in
 keychain-fetch:
 	@set -e; \
 	mkdir -p "$(KEYCHAIN_CACHE)"; \
-	if [ -f "$(KEYCHAIN_ASSET)" ]; then exit 0; fi; \
+	if [ -f "$(KEYCHAIN_ASSET)" ] \
+	   && printf '%s  %s\n' "$(KEYCHAIN_SHA256)" "$(KEYCHAIN_ASSET)" | sha256sum -c - >/dev/null 2>&1; then \
+		exit 0; \
+	fi; \
 	echo "downloading keychain $(KEYCHAIN_VERSION)..."; \
 	curl -fsSL -o "$(KEYCHAIN_ASSET).tmp" "$(KEYCHAIN_URL)" || { \
 		echo "ERROR: failed to download Keychain $(KEYCHAIN_VERSION)." >&2; \
@@ -183,13 +186,12 @@ verify-keychain-pin: keychain-fetch
 	printf '%s  %s\n' "$(KEYCHAIN_SHA256)" "$(KEYCHAIN_ASSET)" | sha256sum -c -; \
 	echo "keychain pin OK: v$(KEYCHAIN_VERSION)"
 
-ensure-keychain: keychain-fetch
+ensure-keychain: verify-keychain-pin
 	@set -e; \
 	if [ -f "$(KEYCHAIN_BIN)" ] \
 	   && printf '%s  %s\n' "$(KEYCHAIN_SHA256)" "$(KEYCHAIN_BIN)" | sha256sum -c - >/dev/null 2>&1; then \
-		echo "keychain: v$(KEYCHAIN_VERSION) ($(KEYCHAIN_BIN))"; exit 0; \
+		echo "keychain:  present (v$(KEYCHAIN_VERSION), $(KEYCHAIN_BIN))"; exit 0; \
 	fi; \
-	printf '%s  %s\n' "$(KEYCHAIN_SHA256)" "$(KEYCHAIN_ASSET)" | sha256sum -c -; \
 	mkdir -p "$$(dirname "$(KEYCHAIN_BIN)")"; \
 	install -m 0755 "$(KEYCHAIN_ASSET)" "$(KEYCHAIN_BIN)"; \
 	echo "keychain installed: $(KEYCHAIN_BIN) (v$(KEYCHAIN_VERSION))"
@@ -323,7 +325,7 @@ check-ssh-agent: ensure-keychain
 		exit 1; \
 	fi
 
-install: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections ensure-keychain ## Install control-node prerequisites + collections (only if missing)
+install: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections ensure-keychain ## Install the pinned toolchain, collections, and control-node dependencies
 
 lint: vault-init install ## Syntax check + ansible-lint
 	@for p in $(ANS_DIR)/playbooks/*.yml; do \
@@ -358,7 +360,7 @@ nixos-images: vault-init install nixos-sync ## Build NixOS images (shared + per-
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos-templates.yml $(ANS_EXTRA)
 
-vault-init: ## One-time: generate vault password (idempotent)
+vault-init: ## One-time: generate the vault password (idempotent)
 	@mkdir -p $(dir $(ANSIBLE_VAULT_PASSWORD_FILE))
 	@if [ ! -s $(ANSIBLE_VAULT_PASSWORD_FILE) ]; then \
 		openssl rand -base64 32 > $(ANSIBLE_VAULT_PASSWORD_FILE); \
@@ -375,7 +377,7 @@ vault-init: ## One-time: generate vault password (idempotent)
 			|| { printf '%s\n' "$(VAULT_PASSWORD_HINT)" >&2; exit 1; }; \
 	fi
 
-vault-edit: vault-init ## Edit a vault file via VAULT_FILE (default: group_vars/pve/vault.yml)
+vault-edit: vault-init ## Edit a per-host vault (plaintext auto-encrypted first; VAULT_FILE=<path>)
 	@test -f $(VAULT_FILE) || { echo "No such vault file: $(VAULT_FILE)" >&2; exit 1; }
 	@if grep -q 'ANSIBLE_VAULT' $(VAULT_FILE); then :; else \
 		echo "Encrypting plaintext $(VAULT_FILE) before editing..."; \
@@ -383,7 +385,7 @@ vault-edit: vault-init ## Edit a vault file via VAULT_FILE (default: group_vars/
 	fi
 	ansible-vault edit $(VAULT_FILE)
 
-vault-view: vault-init ## View a vault file via VAULT_FILE (default: group_vars/pve/vault.yml)
+vault-view: vault-init ## View a per-host vault (read-only; VAULT_FILE=<path>)
 	@test -f $(VAULT_FILE) || { echo "No such vault file: $(VAULT_FILE)" >&2; exit 1; }
 	@if grep -q 'ANSIBLE_VAULT' $(VAULT_FILE); then \
 		ansible-vault view $(VAULT_FILE) 2>/dev/null \
