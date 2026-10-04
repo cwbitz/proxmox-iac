@@ -141,13 +141,16 @@ make vm-fleet
 | Command | Purpose |
 |---------|---------|
 | `make plan/apply/destroy` | Terraform plan / apply / destroy (no inventory render) |
-| `make lint` | ansible-playbook --syntax-check + ansible-lint |
 | `make host-bootstrap` | **Path A**: PVE host bootstrap — base, upgrade, NUT, PBS-local + storage |
 | `make vm-fleet` | **Path B**: create VMs (Terraform) + per-VM backup jobs; alias of `apply` |
 | `make pve` | PVE host (users, base, upgrade, NUT, PBS-local + storage) |
 | `make nixos-images` | Build NixOS images for Terraform import (control-node Nix builder) |
 | `make upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
 | `make deploy` | End-to-end: host-bootstrap + apply |
+
+`make lint` (Ansible `--syntax-check` + `ansible-lint`) is an **internal** target
+invoked by CI; it is intentionally hidden from `make help`, but developers can
+still run it.
 
 ## CI & Releases
 

@@ -78,14 +78,26 @@ KEYCHAIN_AGENT   := eval "$$($(KEYCHAIN_BIN) agent start --eval --quiet 2>/dev/n
 export ANSIBLE_HOST_KEY_CHECKING = False
 export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 
+# Public targets, listed by `make help` in this exact order.
+HELP_TARGETS := install host-bootstrap vault-init vault-edit vault-view \
+                deploy init fmt plan apply destroy \
+                backend encryption lock-restore lock-save state-key \
+                agent-setup ssh-agent-load vm-fleet pve upgrade nixos-sync nixos-images \
+                help
+
 .PHONY: help backend encryption lock-restore lock-save state-key init fmt plan apply destroy \
-        agent-setup install lint host-bootstrap vm-fleet pve upgrade deploy \
+        agent-setup install host-bootstrap vm-fleet pve upgrade deploy \
         nixos-images nixos-sync ssh-agent-load vault-init vault-edit vault-view
 
-help: ## Show targets (variables are overridable per target, e.g. make init ENCRYPTION=...)
+# Internal helpers (not listed in `make help`; not part of the public interface).
+.PHONY: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections \
+        ensure-keychain keychain-fetch verify-keychain-pin lint
+
+help: ## Show this help
 	@printf '\nUsage: make <target> [VAR=value ...]\n\n'
-	@awk 'BEGIN {FS = ":.*?## "} \
-		/^[a-zA-Z0-9_-]+:.*?## / { printf "  \033[36m%-25s\033[0m %s\n", $$1, $$2 }' \
+	@awk -v order="$(HELP_TARGETS)" 'BEGIN { FS=":.*?## "; n=split(order, a, " "); for (i=1;i<=n;i++) rank[a[i]]=i } \
+		/^[a-zA-Z0-9_-]+:.*?## / { if ($$1 in rank) desc[$$1]=$$2 } \
+		END { for (i=1;i<=n;i++) { t=a[i]; if (t in desc) printf "  \033[36m%-25s\033[0m %s\n", t, desc[t] } }' \
 		$(MAKEFILE_LIST)
 	@printf '\n'
 
@@ -327,7 +339,8 @@ check-ssh-agent: ensure-keychain
 
 install: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections ensure-keychain ## Install the pinned toolchain, collections, and control-node dependencies
 
-lint: vault-init install ## Syntax check + ansible-lint
+# (internal) Syntax check + ansible-lint (invoked by CI).
+lint: vault-init install
 	@for p in $(ANS_DIR)/playbooks/*.yml; do \
 		$(ANS_PLAY) --syntax-check -i $(INV) "$$p" || exit 1; \
 	done

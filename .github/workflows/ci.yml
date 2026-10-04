@@ -52,10 +52,8 @@ jobs:
         run: make install
       - name: Prepare inventory from example
         run: cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
-      - name: Syntax check
-        run: ansible-playbook --syntax-check -i ansible/inventory/hosts.yml ansible/playbooks/pve.yml
-      - name: Ansible lint
-        run: ansible-lint -c ansible/.ansible-lint ansible
+      - name: Ansible lint / syntax
+        run: make lint
       - name: YAML lint
         run: yamllint -c .yamllint ansible terraform .github renovate.json
 

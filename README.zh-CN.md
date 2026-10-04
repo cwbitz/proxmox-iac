@@ -128,13 +128,15 @@ make vm-fleet
 | 命令 | 作用 |
 |------|------|
 | `make plan/apply/destroy` | Terraform 规划 / 应用 / 销毁（不渲染清单） |
-| `make lint` | ansible-playbook --syntax-check + ansible-lint |
 | `make host-bootstrap` | **路径 A**：PVE 宿主 bootstrap — base、升级、NUT、PBS-local + 存储 |
 | `make vm-fleet` | **路径 B**：创建 VM（Terraform）+ 逐台备份任务；等价于 `apply` |
 | `make pve` | PVE 宿主：用户、base、升级、NUT、PBS-local + 存储 |
 | `make nixos-images` | 构建 NixOS 镜像供 Terraform 导入（控制节点 Nix 构建器） |
 | `make upgrade` | PVE 在线 dist-upgrade（强制；重启会中断运行中 VM） |
 | `make deploy` | 端到端：host-bootstrap + apply |
+
+`make lint`（Ansible `--syntax-check` + `ansible-lint`）是**内部**目标，由 CI 调用；
+它有意不在 `make help` 中展示，但开发者仍可直接执行。
 
 ## CI 与发布
 
