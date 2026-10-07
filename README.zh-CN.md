@@ -19,7 +19,7 @@
 make deploy
   ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
   │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs
-  │           └── PVE RBAC：terraform@pve token + <host_admin_user>@pam（Administrator）
+  │           └── PVE RBAC：terraform@pve token + <host_ssh_identities.admin.user>@pam（Administrator）
   └── vm-fleet    terraform/                        (bpg/proxmox)
         ├── VM 资源 + user-data 片段  （for_each 遍历 vms map）
         └── proxmox_backup_job  逐台备份任务
@@ -111,9 +111,9 @@ make vm-fleet
 > localhost 探测 play 会**逐台**选择连接用户：先试 `root`（先密码，再经 Keychain ssh-agent 的
 > root 密钥），再试 `ansible` 自动化用户（先密码后 agent 密钥）；全部失败则明确报错。
 > `vault_host_root_password` 位于 `group_vars/pve/vault.yml`；密钥认证（root 与 ansible）
-> 统一走 Keychain ssh-agent（由 `make ssh-agent-load` 载入）。随后创建标准用户——`ansible`（密钥-only、NOPASSWD sudo）、
+> 统一走 Keychain ssh-agent（由 `make ssh-agent-load` 载入）。随后创建标准用户——`ansible`（密钥优先、NOPASSWD sudo）、
 > `terraform`（密钥-only、NOPASSWD sudo，供 provider 使用）、以及可选管理员用户
-> （`host_admin_user`）——并仅在 sshd 有效值不同时加固。
+> （`host_admin_enabled` + 管理员身份的 `user`，密码 sudo）——并仅在 sshd 有效值不同时加固。
 > 三个用户使用固定的 UID:GID 方案（默认 admin=5000:5000、ansible=6000:6000、
 > terraform=6001:6001）：5000:5000 为共享数据身份（管理员用户，PVE 主机与各 VM 内
 > uid:gid 一致，共享数据归属稳定），6000..6499 预留给服务/自动化账号（仅主机）。

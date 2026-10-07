@@ -83,7 +83,7 @@ variable "vm_image_mirror_root" {
 
 # --- Shared VM admin identity (defaults; per-VM overrides live in the vms map) --
 # Credentials of the user cloud-init creates INSIDE each VM. Terraform-only and
-# fully decoupled from the PVE host's `host_admin_user` (Ansible owns the host
+# fully decoupled from the PVE host's `host_ssh_identities.admin.user` (Ansible owns the host
 # OS user and all PVE RBAC). Set explicitly to create the VM admin user; empty
 # => no admin user in the VM.
 # Both are sensitive: plan/apply output is redacted. NOTE: `sensitive` is display

@@ -8,16 +8,45 @@
 # edit/encrypt with:
 #   make vault-edit FILE=ansible/inventory/host_vars/<host>/vault.yml
 # (vault.yml is gitignored; only the *.example templates are committed.)
-# vault_host_admin_password / vault_host_ansible_password are auto-generated there by the role.
+# vault_host_admin_password is auto-generated when host_admin_enabled is set;
+# vault_host_ansible_password only when no ansible public key is configured
+# (key-first). Passwords use a per-account random salt with update_password=on_create.
 # Non-sensitive settings stay inline below.
 
+# --- SSH connection identities (aliases over the vault) -----------------------
+# `make host-bootstrap` probes [root, ansible] (password then SSH-agent key) and
+# injects the chosen connection per host. Each identity is `{user, password,
+# privkey, pubkey, become}` over the encrypted vault `vault_host_*`; the `pubkey`
+# (a control-node path) is installed for that account during bootstrap
+# (empty/unset is ignored; keys are never generated).
+host_ssh_identities:
+  root:
+    user: "root"
+    password: "{{ vault_host_root_password | default('', true) }}"
+    privkey: "{{ vault_host_root_ssh_privkey_file | default('', true) }}"
+    pubkey: "{{ vault_host_root_ssh_pubkey_file | default('', true) }}"
+    become: false
+  admin:
+    user: "{{ vault_host_admin_user | default('admin', true) }}"
+    password: "{{ vault_host_admin_password | default('', true) }}"
+    privkey: "{{ vault_host_admin_ssh_privkey_file | default('', true) }}"
+    pubkey: "{{ vault_host_admin_ssh_pubkey_file | default('', true) }}"
+    become: true
+  ansible:
+    user: "{{ vault_host_ansible_user | default('ansible', true) }}"
+    password: "{{ vault_host_ansible_password | default('', true) }}"
+    privkey: "{{ vault_host_ansible_ssh_privkey_file | default('', true) }}"
+    pubkey: "{{ vault_host_ansible_ssh_pubkey_file | default('', true) }}"
+    become: false
+
 # --- Standard users ----------------------------------------------------------
-# 'ansible' automation user: always created (key-only, NOPASSWD sudo).
+# 'ansible' automation user: always created (key-first, NOPASSWD sudo).
+# 'admin' user: for your personal daily maintenance (password sudo); created only
+#   when host_admin_enabled: true is set (then the `admin` identity above needs a
+#   `user`).
 # 'terraform' SSH user (key-only, NOPASSWD sudo): created only when
 #   host_terraform_ssh_pubkey_file is set (bpg provider node access).
-# 'admin' user: for your personal daily maintenance (password sudo);
-#   leave vault_host_admin_user empty to skip it.
-host_admin_user: "{{ vault_host_admin_user | default('', true) }}"
+host_admin_enabled: false
 host_admin_groups: "sudo"
 # [OPTIONAL] Fixed UID:GID allocation scheme (defaults below), kept explicit per
 # host so ownership stays stable across rebuilds. The admin user is the "shared
@@ -30,15 +59,7 @@ host_ansible_uid: 6000
 host_ansible_gid: 6000
 host_terraform_uid: 6001
 host_terraform_gid: 6001
-# Public key FILES on the control node (private keys stay with you); values in
-# the vault:
-#   vault_host_root_ssh_pubkey_file      = root key (key-only root) [REQUIRED]
-#   vault_host_admin_ssh_pubkey_file     = your key (admin user)    [REQUIRED if host_admin_user is set]
-#   vault_host_ansible_ssh_pubkey_file   = automation key           [REQUIRED while sshd hardening is on]
-#   vault_host_terraform_ssh_pubkey_file = provider key (terraform) [OPTIONAL]
-host_admin_ssh_pubkey_file: "{{ vault_host_admin_ssh_pubkey_file | default('', true) }}"
-host_root_ssh_pubkey_file: "{{ vault_host_root_ssh_pubkey_file | default('', true) }}"
-host_ansible_ssh_pubkey_file: "{{ vault_host_ansible_ssh_pubkey_file | default('', true) }}"
+# Provider SSH key (terraform) — proxmox-specific, not one of the 3 identities.
 host_terraform_ssh_pubkey_file: "{{ vault_host_terraform_ssh_pubkey_file | default('', true) }}"
 
 # --- sshd hardening ----------------------------------------------------------

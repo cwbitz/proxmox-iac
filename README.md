@@ -20,7 +20,7 @@ are out of scope and live in their own projects.
 make deploy
   ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
   │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs
-  │           └── PVE RBAC: terraform@pve token + <host_admin_user>@pam (Administrator)
+  │           └── PVE RBAC: terraform@pve token + <host_ssh_identities.admin.user>@pam (Administrator)
   └── vm-fleet    terraform/                        (bpg/proxmox)
         ├── VM resource + user-data snippet   (for_each over the vms map)
         └── proxmox_backup_job  per-VM backup jobs
@@ -121,9 +121,10 @@ make vm-fleet
 > automation user (password then agent key); a host with no working credential
 > fails loudly. `vault_host_root_password` lives in `group_vars/pve/vault.yml`; KEY
 > auth (root and ansible) uses the Keychain ssh-agent. It
-> creates the standard users — `ansible` (key-only, NOPASSWD sudo), `terraform`
+> creates the standard users — `ansible` (key-first, NOPASSWD sudo), `terraform`
 > (key-only, NOPASSWD sudo, for the provider), and an optional `admin` user
-> (`host_admin_user`) — and hardens sshd only when the effective value differs.
+> (`host_admin_enabled` + the admin identity's `user`, password sudo) — and hardens sshd
+> only when the effective value differs.
 > All three use the fixed UID:GID allocation scheme (defaults
 > admin=5000:5000, ansible=6000:6000, terraform=6001:6001): 5000:5000 is the
 > shared data identity (the admin user — the SAME uid:gid on the PVE host and

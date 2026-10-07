@@ -130,14 +130,17 @@ whenever a new converged convention is decided.
   one. Rationale: one authoritative
   source for operator settings, no duplicated default values.
 - **Standard users (Ansible side, PVE host)**: the `ansible` automation user
-  (always, NOPASSWD sudo; its public key is REQUIRED while
+  (always, key-first, NOPASSWD sudo; a password is generated only when no ansible
+  public key is set. Its public key is REQUIRED while
   `host_sshd_hardening_enabled` is true — hardening sets
   `PasswordAuthentication no`, so without a key the user would be unreachable;
   with hardening off the key is optional and password login is the fallback),
   the `terraform` SSH user (key-only,
   NOPASSWD sudo, for the bpg provider node access — NEVER root), an
-  `admin` user (password sudo) when `host_admin_user` is set, and a **root
-  SSH key** (`host_root_ssh_pubkey_file`, key-only root). Root key login is
+  `admin` user (password sudo) when `host_admin_enabled` is set (the admin
+  identity's `user` required) — it ALWAYS gets a password (generated when empty)
+  plus any configured key — and a **root SSH key**
+  (`host_ssh_identities.root.pubkey`, key-only root). Root key login is
   governed by the group var `permit_root_login` (`prohibit-password` default |
   `no`; overridable per host in `host_vars/<host>/main.yml`): with `no`, root
   SSH is disabled, the root key is NOT installed, and a configured root key
@@ -162,13 +165,12 @@ whenever a new converged convention is decided.
   group with the matching GID, so ownership stays stable across rebuilds/hosts and
   the human user never collides with the automation users (root is always UID 0).
   User-facing
-  per-host values (`host_admin_user`, `host_ansible_ssh_pubkey_file`,
-  `host_root_ssh_pubkey_file`, `host_admin_ssh_pubkey_file`,
+  per-host values (`host_ssh_identities`, `host_admin_enabled`,
   `host_terraform_ssh_pubkey_file`, `host_sshd_hardening_enabled`)
   are consolidated in `inventory/host_vars/<host>/main.yml` (operator-maintained;
-  see the example). The SENSITIVE ones (`host_admin_user` and the four key
-  paths) are held in the encrypted per-host `vault.yml` as `vault_*`
-  keys and referenced from `main.yml` via `{{ vault_* }}`; non-sensitive
+  see the example). The SENSITIVE ones (each identity's `user`/`password` and the
+  key paths) are held in the encrypted per-host `vault.yml` as `vault_host_*`
+  keys and referenced from `main.yml` via `{{ vault_host_* }}`; non-sensitive
   settings (`host_admin_groups`, UIDs, `host_sshd_hardening_enabled`) stay inline.
   Role defaults must NOT hardcode user paths/values. VMs are configured
   identically via Terraform `admin_user` / `admin_password` shared defaults + the
@@ -181,7 +183,9 @@ whenever a new converged convention is decided.
   generated secrets at run end. **Vault-key naming (MANDATORY)**: every
   project/group vault key is prefixed `vault_`, including the per-host
   auto-generated OS-user passwords. Vault keys are therefore `vault_host_admin_password` /
-  `vault_host_ansible_password` (per-host, auto-generated), `vault_host_admin_user` /
+  `vault_host_ansible_password` (per-host, auto-generated only when the account is
+  provisioned AND uses password auth: admin when `host_admin_enabled` is set,
+  ansible when no public key is set), `vault_host_admin_user` /
   `vault_host_ansible_ssh_pubkey_file` / `vault_host_admin_ssh_pubkey_file` /
   `vault_host_root_ssh_pubkey_file` / `vault_host_terraform_ssh_pubkey_file`
   (installed to the host as authorized_keys) / `vault_host_{ansible,admin,root,terraform}_ssh_privkey_file`
@@ -371,7 +375,7 @@ whenever a new converged convention is decided.
   written (root password, if any, stays console-only). `admin_user`/`admin_password`/
   `root_password` and
   the root/admin keys are Terraform-only and fully decoupled from the PVE host's
-  `host_admin_user` / `host_root_ssh_pubkey_file`. sshd hardening is applied only
+  `host_ssh_identities`. sshd hardening is applied only
   when the VM has at least one authorized key (admin or root) AND the VM's
   effective `sshd_hardening_enabled` is true. This is the ONLY
   place VM users/hardening are configured — never in an image build.
@@ -430,7 +434,7 @@ whenever a new converged convention is decided.
   PVE 9). The provider manages no RBAC, so no `Permissions.Modify` is needed),
   whose secret is persisted to the gitignored
   `terraform/ansible.auto.tfvars`; and (b) the operator
-  **`<host_admin_user>@pam`** PVE identity -> Administrator (ACL at `/`). The OS
+  **`<host_ssh_identities.admin.user>@pam`** PVE identity -> Administrator (ACL at `/`). The OS
   users are created by the `users` slice; the `ansible` OS user deliberately
   gets NO PVE identity. Terraform only consumes `api_token` and never creates
   users/ACLs/tokens (no import / self-reference problem); pvesh/pveum never

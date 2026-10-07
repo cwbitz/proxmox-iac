@@ -35,6 +35,13 @@ ntp_servers:
 # SSH key paths) are held in the per-host encrypted vault.yml as
 # vault_* keys and referenced from main.yml as {{ vault_* }}.
 
+# --- Standard users ------------------------------------------------------------
+# [OPTIONAL] Create/repair the human 'admin' OS user (password sudo). When true,
+# the admin identity's user must be set; the account ALWAYS gets a password (auto-generated
+# into the per-host vault when empty) plus any configured public key. Default
+# false: no admin user is managed (least privilege).
+host_admin_enabled: false
+
 # --- Fresh-run root credentials (auto probe) -----------------------------------
 # [REQUIRED] for the fresh run on a fresh host: vault_host_root_password must be
 # filled in the encrypted group_vars/pve/vault.yml (`make vault-edit`).

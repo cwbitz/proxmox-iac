@@ -1,7 +1,7 @@
 ---
 # PVE-side RBAC owned by Ansible (day-0):
 #   * the terraform@pve bootstrap API token (persisted to ansible.auto.tfvars);
-#   * the operator <host_admin_user>@pam identity (Administrator).
+#   * the operator <host_ssh_identities.admin.user>@pam identity (Administrator).
 # The OS users themselves are created by the earlier `users` slice; Terraform
 # only consumes the token and manages VMs/snippets/backups (no RBAC).
 
@@ -19,17 +19,20 @@
 
 - name: Create the operator admin PVE user (PAM realm)
   ansible.builtin.command: >-
-    pveum user add {{ host_admin_user }}@pam
+    pveum user add {{ host_ssh_identities.admin.user }}@pam
   changed_when: true
   when:
-    - host_admin_user | default('', true) | string | trim | length > 0
-    - (host_admin_user ~ '@pam') not in (rbac_users.stdout | from_json | map(attribute='userid') | list)
+    - host_admin_enabled | default(false) | bool
+    - host_ssh_identities.admin.user | default('', true) | string | trim | length > 0
+    - (host_ssh_identities.admin.user ~ '@pam') not in (rbac_users.stdout | from_json | map(attribute='userid') | list)
 
 - name: Grant the operator admin PVE user Administrator
   ansible.builtin.command: >-
-    pveum acl modify / -user {{ host_admin_user }}@pam -role Administrator
+    pveum acl modify / -user {{ host_ssh_identities.admin.user }}@pam -role Administrator
   changed_when: false
-  when: host_admin_user | default('', true) | string | trim | length > 0
+  when:
+    - host_admin_enabled | default(false) | bool
+    - host_ssh_identities.admin.user | default('', true) | string | trim | length > 0
 
 - name: List existing PVE roles
   ansible.builtin.command: pveum role list --output-format json

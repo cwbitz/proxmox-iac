@@ -105,15 +105,18 @@ show_pveversion: true
 remove_old_kernels: true
 
 # --- Standard users ----------------------------------------------------------
-# 'ansible' user is always created (key-only, NOPASSWD sudo). 'admin' is created
-# only when host_admin_user is set (password sudo). 'terraform' is created only
-# when host_terraform_ssh_pubkey_file is set (provider SSH).
-# The user knobs (host_admin_user / host_admin_groups / host_*_ssh_pubkey_file /
-# host_sshd_hardening_enabled) are operator settings in host_vars/<host>/main.yml; the
-# tasks default them (empty => user skipped, hardening on), so no defaults are
-# declared here.
+# 'ansible' user is always created (key-first, NOPASSWD sudo; a password is
+# generated only when no ansible public key is set). 'admin' is created only
+# when host_admin_enabled is set (the `admin` identity's user required) and
+# ALWAYS gets a password (generated when empty; password sudo) plus any
+# configured key. 'terraform' is created only when host_terraform_ssh_pubkey_file
+# is set (provider SSH).
+# The user knobs (host_ssh_identities / host_admin_enabled / host_admin_groups /
+# host_terraform_ssh_pubkey_file / host_sshd_hardening_enabled) are operator
+# settings in host_vars/<host>/main.yml; the tasks default them (empty => user
+# skipped, hardening on), so no defaults are declared here.
 # [OPTIONAL] Fixed UID:GID allocation scheme (project convention):
-#   - 5000:5000   shared data identity (host_admin_user, e.g. operator) — the SAME
+#   - 5000:5000   shared data identity (host_ssh_identities.admin.user, e.g. operator) — the SAME
 #                 numeric identity on the PVE host and on every VM, so shared
 #                 data (e.g. NFS exports) keeps consistent ownership.
 #   - 6000..6499  service / automation accounts (host-only):
@@ -128,7 +131,7 @@ host_terraform_gid: 6001
 
 # --- PVE RBAC (base slice) ----------------------------------------------------
 # Internal: ALL PVE-side RBAC is owned by Ansible (the `rbac` slice): the
-# terraform@pve bootstrap API token and the operator <host_admin_user>@pam
+# terraform@pve bootstrap API token and the operator <host_ssh_identities.admin.user>@pam
 # identity. Terraform only consumes the token to manage VMs/snippets/backups,
 # so its custom role needs no Permissions.Modify — just VM.* + Datastore.* +
 # Sys.Audit (least privilege). Built-in PVEVMAdmin lacks Datastore.AllocateTemplate

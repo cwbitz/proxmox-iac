@@ -44,8 +44,8 @@
       loop_control:
         label: "{{ item }}"
       environment:
-        ROOT_PASSWORD: "{{ hostvars[item].vault_host_root_password | default('', true) }}"
-        ANS_PASSWORD: "{{ hostvars[item].vault_host_ansible_password | default('', true) }}"
+        ROOT_PASSWORD: "{{ hostvars[item].host_ssh_identities.root.password | default('', true) }}"
+        ANS_PASSWORD: "{{ hostvars[item].host_ssh_identities.ansible.password | default('', true) }}"
       changed_when: false
       failed_when: false
       no_log: true
@@ -72,9 +72,9 @@
         name: "{{ item.item }}"
         ansible_user: "{{ 'root' if (item.stdout | trim).startswith('root:') else 'ansible' }}"
         ansible_password: >-
-          {{ (hostvars[item.item].vault_host_root_password | default('', true))
+          {{ (hostvars[item.item].host_ssh_identities.root.password | default('', true))
              if (item.stdout | trim) == 'root:password'
-             else (hostvars[item.item].vault_host_ansible_password | default('', true))
+             else (hostvars[item.item].host_ssh_identities.ansible.password | default('', true))
                   if (item.stdout | trim) == 'ansible:password'
                   else omit }}
         ansible_ssh_common_args: >-

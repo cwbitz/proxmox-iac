@@ -319,7 +319,7 @@ variable "vm_mirrors" {
 # --- Shared VM admin identity (per-VM overrides live in `vms`) ----------------
 # These are the credentials of the user created INSIDE each VM by cloud-init.
 # They are a Terraform-only concern and are UNRELATED to the PVE host's
-# `host_admin_user` (which Ansible owns, along with all PVE RBAC).
+# `host_ssh_identities.admin.user` (which Ansible owns, along with all PVE RBAC).
 
 variable "admin_user" {
   description = "Shared cloud-init admin username (per-VM override: vms.<name>.admin_user). Empty => no admin user in the VM."

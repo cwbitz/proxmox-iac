@@ -75,12 +75,12 @@ make host-bootstrap
 The PVE host keeps its user-facing variables in TWO files:
 
 - `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
-  operator maintains: non-sensitive settings inline (`host_admin_groups`, the
-  UID:GID scheme (admin 5000:5000, ansible 6000:6000, terraform 6001:6001),
-  `host_sshd_hardening_enabled`) plus `{{ vault_* }}` references for the sensitive
-  ones (`host_admin_user`, `host_ansible_ssh_pubkey_file`,
-  `host_root_ssh_pubkey_file`, `host_admin_ssh_pubkey_file`,
-  `host_terraform_ssh_pubkey_file`). Root SSH policy is the group var
+  operator maintains: non-sensitive settings inline (`host_ssh_identities`,
+  `host_admin_enabled`, `host_admin_groups`, the UID:GID scheme (admin 5000:5000,
+  ansible 6000:6000, terraform 6001:6001), `host_sshd_hardening_enabled`) plus
+  `{{ vault_host_* }}` references for the sensitive ones (the identity
+  `user`/`password` and key paths, and `host_terraform_ssh_pubkey_file`). Root
+  SSH policy is the group var
   `permit_root_login` (`prohibit-password` default = key-only root |
   `no` = root SSH disabled, root key not installed) — **overridable per host**
   by setting `permit_root_login` in `host_vars/<host>/main.yml` (host_vars wins
@@ -1025,9 +1025,11 @@ The pve role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:
   the provider manages no RBAC, so no `Permissions.Modify`), persisting the
   secret to the gitignored `terraform/ansible.auto.tfvars` (auto-loaded by
   Terraform) and printing it once. Terraform only consumes it.
-- the operator **`<host_admin_user>@pam`** identity -> Administrator (ACL at `/`),
-  created only when `host_admin_user` is set (its OS user is created by the
-  `users` slice first). The `ansible` OS user deliberately gets NO PVE identity.
+- the operator **`<host_ssh_identities.admin.user>@pam`** identity -> Administrator
+  (ACL at `/`), created only when `host_admin_enabled` is set (the admin
+  identity's user required; its
+  OS user is created by the `users` slice first). The `ansible` OS user
+  deliberately gets NO PVE identity.
 
 ## PCIe / USB passthrough
 
