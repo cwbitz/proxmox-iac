@@ -665,7 +665,7 @@ Notes:
 ### NixOS images (opt-in, separate path)
 
 NixOS has no official prebuilt cloud image, so it is the **only** image still
-built outside Terraform: `make nixos-images` (`nixos-templates.yml`)
+built outside Terraform: `make nixos-images` (`nixos_templates.yml`)
 COMPILES it with nixos-generators inside a **dedicated, disposable builder LXC**
 on the PVE host, then places the qcow2 on the PVE host's iso storage. Terraform
 imports it via `disk.file_id`. This keeps `/nix`, the `nixbld` users and the

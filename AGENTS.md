@@ -676,7 +676,7 @@ whenever a new converged convention is decided.
   enabled (so `agent_enabled` is `true` like the other families). Never add a
   new device role/playbook for a VM OS — extend the Terraform catalog instead.
   NixOS is the only image still built by Ansible
-  (`make nixos-images`, `nixos-templates.yml`): it is COMPILED with
+  (`make nixos-images`, `nixos_templates.yml`): it is COMPILED with
   nixos-generators inside a **dedicated, disposable builder LXC** on the PVE
   host (`nixos_builder_*` knobs; the LXC template is chosen by PATTERN so no
   point-release is pinned), which keeps `/nix`, the `nixbld` users and the
