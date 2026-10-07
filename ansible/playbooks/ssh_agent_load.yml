@@ -34,8 +34,8 @@
 
     - name: "Collect the configured private-key file paths (per host)"
       ansible.builtin.set_fact:
-        agent_private_keys: >-
-          {{ (agent_private_keys | default([])) +
+        agent_privkeys: >-
+          {{ (agent_privkeys | default([])) +
              [ hostvars[item].vault_host_ansible_ssh_privkey_file | default('', true),
                hostvars[item].vault_host_terraform_ssh_privkey_file | default('', true),
                hostvars[item].vault_host_admin_ssh_privkey_file | default('', true),
@@ -46,14 +46,14 @@
 
     - name: "Reduce to the unique configured private-key paths"
       ansible.builtin.set_fact:
-        agent_private_keys: "{{ agent_private_keys | select | unique | list }}"
+        agent_privkeys: "{{ agent_privkeys | select | unique | list }}"
 
     - name: "Warn when no private-key paths are configured"
       ansible.builtin.debug:
         msg: >-
           No vault_host_*_ssh_privkey_file values found (no hosts, or empty
           vaults). Nothing to load.
-      when: agent_private_keys | length == 0
+      when: agent_privkeys | length == 0
 
     - name: "Load each private key into the SSH agent"
       ansible.builtin.shell: |
@@ -71,7 +71,7 @@
           echo "FAILED: $key"
           exit 1
         fi
-      loop: "{{ agent_private_keys }}"
+      loop: "{{ agent_privkeys }}"
       loop_control:
         label: "{{ item }}"
       changed_when: false

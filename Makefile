@@ -101,7 +101,7 @@ export SSH_AGENT_ENV
 export SSH_AGENT_KEYCHAIN_BIN  := $(KEYCHAIN_BIN)
 export SSH_AGENT_ANS_PLAY      := $(ANS_PLAY)
 export SSH_AGENT_INVENTORY     := $(INV)
-export SSH_AGENT_LOAD_PLAYBOOK := $(ANS_DIR)/playbooks/ssh-agent-load.yml
+export SSH_AGENT_LOAD_PLAYBOOK := $(ANS_DIR)/playbooks/ssh_agent_load.yml
 
 # (shared) Probe: exit 0 when a configured private key has unsafe permissions
 # (group/other bits set, e.g. 0777), i.e. OpenSSH would refuse it.
@@ -282,7 +282,7 @@ agent-setup: ensure-keychain ## Append Keychain agent startup to ~/.bashrc (idem
 
 ssh-agent-load: ensure-keychain ## Load the PVE OS-user private keys into the Keychain ssh-agent
 	@$(KEYCHAIN_AGENT); \
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/ssh-agent-load.yml
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/ssh_agent_load.yml
 
 # (internal) Diagnostic probe: exit 0 when a configured private key would be
 # refused by OpenSSH. Shared across the 5 projects.
