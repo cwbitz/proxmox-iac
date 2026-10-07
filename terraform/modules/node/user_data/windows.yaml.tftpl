@@ -1,7 +1,6 @@
 #cloud-config
 # Windows / cloudbase-init user-data. PVE uses citype=configdrive2 for Windows
-# ostypes; cloudbase-init reads this user-data and applies it. See
-# docs/design-windows-golden-image.md.
+# ostypes; cloudbase-init reads this user-data and applies it.
 #
 # NOTE: unlike Linux cloud-init, cloudbase-init expects a PLAINTEXT password on
 # Windows (it has no crypt-hash key), so this file intentionally carries the

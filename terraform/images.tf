@@ -15,8 +15,7 @@
 # or `none` for images that do NOT consume cloud-init at all (TrueNAS, OpenWrt,
 # ...): such VMs are created by importing the local image verbatim, with NO
 # cloud-init drive and NO user-data injected.
-# `windows` renders cloudbase-init user-data (configdrive2) instead of cloud-init
-# — see docs/design-windows-golden-image.md.
+# `windows` renders cloudbase-init user-data (configdrive2) instead of cloud-init.
 #
 # `file_name` is the final image on the datastore imported by the VM:
 #   * method "import": the downloaded qcow2 (on `import` content).
@@ -131,11 +130,11 @@ variable "vm_images" {
       file_name = "nixos-generic.img"
     }
     # Windows 11 installed disk. There is NO free ready-made cloud image, so it
-    # is built out-of-band (Packer, Hyper-V or manual + sysprep) and must ship
-    # VirtIO drivers, qemu-guest-agent and cloudbase-init. See
-    # docs/design-windows-golden-image.md. The file is named after the SOURCE
-    # Windows ISO (stem + .img). Place it on the image storage as below
-    # (prepare "none"); the content may be qcow2/raw/vhdx/vmdk (auto-detected).
+    # is built out-of-band by hand (Windows install + sysprep, e.g. on Hyper-V)
+    # and must ship VirtIO drivers, qemu-guest-agent and cloudbase-init. Convert
+    # it to `.img` and upload it to the image storage. The file is named after
+    # the SOURCE Windows ISO (stem + .img); place it as below (prepare "none");
+    # the content may be qcow2/raw/vhdx/vmdk (auto-detected).
     "windows-11" = {
       os        = "windows"
       method    = "iso"

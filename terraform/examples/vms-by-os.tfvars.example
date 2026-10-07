@@ -269,8 +269,8 @@ vms = {
 
   # ==========================================================================
   # Windows 11 (family: windows | method: iso + prepare none | min disk 64 GB)
-  # Requires a hand-built cloudbase-init disk (see
-  # docs/design-windows-golden-image.md and packer/): UEFI + TPM 2.0.
+  # Requires a hand-built cloudbase-init disk (build it by hand, convert to
+  # `.img`, upload to PVE): UEFI + TPM 2.0.
   #
   # LOCAL image: place Win11_25H2_English_x64_v2.img (named after the source
   # Windows ISO) in <image_storage_id>:iso/ (e.g. /var/lib/vz/template/iso/).
@@ -302,7 +302,6 @@ vms = {
   # A disk built in Hyper-V/VMware (VHDX/VMDK) is dropped in exactly the same
   # way: name it Win11_25H2_English_x64_v2.img on the image storage and use
   # `image = "windows-11"`. PVE auto-detects the content format (no conversion).
-  # See docs/design-windows-golden-image.md §3.4.
 
   # ==========================================================================
   # Non-cloud-init images (family: none | method: iso + prepare none)

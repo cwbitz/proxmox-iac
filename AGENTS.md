@@ -777,26 +777,28 @@ whenever a new converged convention is decided.
   app secrets — note those do **not** keep values out of state. `ephemeral` +
   write-only remains blocked by bpg/proxmox (no write-only attribute for the
   cloud-init snippet / VM admin fields).
-- **Windows guests via cloudbase-init (future milestone; scaffolding landed)**:
+- **Windows guests via cloudbase-init (scaffolding landed)**:
   Windows is not cloud-init native; PVE uses **cloudbase-init** with
   `citype=configdrive2` (the default for Windows ostypes). The Linux
   image-import + cloud-init first-boot model does NOT apply: there is no free
   ready-made Windows cloud image and no offline (preprocessor-time) way to
-  install cloudbase-init / the guest agent. A golden image must be built by hand
+  install cloudbase-init / the guest agent. Build the golden image by hand
   (Windows install + VirtIO drivers + cloudbase-init + qemu-guest-agent, then
-  sysprep) and imported by Terraform (`method = "iso"` + `prepare = "none"`,
+  sysprep), convert it to `.img` (e.g. on Hyper-V), upload it to the PVE `iso`
+  storage, and import it by Terraform (`method = "iso"` + `prepare = "none"`,
   disk placed as `<name>.img`; the content may be qcow2/raw/vhdx/vmdk — PVE's
   `qm disk import` auto-detects it, no conversion). Landed so far: the `windows`
   user-data family + `windows-11` catalog entry, per-VM
   `tpm = true` (TPM 2.0), `bios = "ovmf"` with opt-in `secure_boot = true`
-  (OVMF pre-enrolled keys; OFF by default — Win11 installs/boots without it),
-  a reference `packer/` build, and the design
-  doc `docs/design-windows-golden-image.md`. An end-to-end test still needs a
-  hand-built image. macOS is out of scope (no cloud-init/cloudbase-init;
-  OpenCore hackintosh boot is not a cloud-image model).
+  (OVMF pre-enrolled keys; OFF by default — Win11 installs/boots without it).
+  An end-to-end test still needs a hand-built image. macOS is out of scope
+  (no cloud-init/cloudbase-init; OpenCore hackintosh boot is not a cloud-image
+  model).
 - **Non-cloud-init images (`os = "none"`)**: TrueNAS / OpenWrt / ... are
   imported verbatim by the same image catalog (`method = "iso"`,
-  `prepare = "none"`, no cloud-init drive and no user-data). These guests ship
+  `prepare = "none"`, no cloud-init drive and no user-data). Build the installed
+  disk by hand (e.g. install on Hyper-V/VMware), convert it to `.img`, and
+  upload it to the PVE `iso` storage (TrueNAS Scale included). These guests ship
   unsigned EFI bootloaders, so `secure_boot` must stay `false` (the per-VM
   default) — with Secure Boot on the firmware rejects them
   ("Access Denied -- rejected probably by Secure Boot"). For any

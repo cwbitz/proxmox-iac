@@ -605,7 +605,7 @@ Notes:
 | `freebsd-15.1-basic-cloudinit-ufs` | freebsd | iso / `xz` | yes |
 | `nixos-generic` | nixos | iso / none (shared fallback; built by `make nixos-images`) | needs builder |
 | `nixos-<vm>` (synthesized) | nixos | iso / none (per-VM, from `vms.<name>.nixos`) | needs builder |
-| `windows-11` | windows | iso / none (hand-built installed disk, see design doc) | needs image |
+| `windows-11` | windows | iso / none (hand-built installed disk uploaded as `.img`) | needs image |
 | `truenas-scale` | none | iso / none (prebuilt installed disk; NO cloud-init) | place image |
 | `openwrt` | none | iso / none (prebuilt; NO cloud-init) | place image |
 
@@ -624,15 +624,18 @@ Notes:
 - The kernel/systemd customization for every family (timezone / NTP / mirror /
   packages / guest agent / one-time machine-id) is in `modules/node/user_data/<os>.yaml.tftpl`.
 - **Windows**: supported through a hand-built **cloudbase-init** golden image
-  (PVE `citype=configdrive2`, `ostype=win11`, UEFI + TPM 2.0). Scaffolding is in
-  place (`windows-11` catalog entry, `os=windows` user-data family, per-VM
-  `tpm`/`bios=ovmf` (opt-in `secure_boot`), prebuilt disk `prepare="none"`,
-  reference `packer/` build) — see `docs/design-windows-golden-image.md`. **macOS is NOT
-  supported** (no cloud-init/cloudbase-init; OpenCore hackintosh boot is not a
-  cloud-image workflow).
+  (PVE `citype=configdrive2`, `ostype=win11`, UEFI + TPM 2.0). Build the disk by
+  hand (Windows + VirtIO drivers + cloudbase-init + qemu-guest-agent + sysprep),
+  convert it to `.img` (e.g. on Hyper-V), and upload it to the PVE `iso` storage.
+  Scaffolding is in place (`windows-11` catalog entry, `os=windows` user-data
+  family, per-VM `tpm`/`bios=ovmf` (opt-in `secure_boot`), prebuilt disk
+  `prepare="none"`). **macOS is NOT supported** (no cloud-init/cloudbase-init;
+  OpenCore hackintosh boot is not a cloud-image workflow).
 - **Non-cloud-init images (`os = "none"`)**: TrueNAS, OpenWrt, … are imported
   **verbatim** — no cloud-init drive and no user-data are injected; configure the
-  guest internally. They use `method = "iso"` + `prepare = "none"`. Their EFI
+  guest internally. They use `method = "iso"` + `prepare = "none"`. Build the
+  installed disk by hand (e.g. install on Hyper-V/VMware), convert it to `.img`,
+  and upload it to the PVE `iso` storage (TrueNAS Scale included). Their EFI
   bootloaders are unsigned, so leave `secure_boot = false` (the default); with
   Secure Boot enabled the firmware rejects them
   (`Access Denied -- rejected probably by Secure Boot`).
