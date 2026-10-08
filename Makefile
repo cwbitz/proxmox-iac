@@ -382,17 +382,15 @@ install-passlib-local:
 	cp -a root/usr/lib/python3/dist-packages/passlib "$$dest/"; \
 	echo "passlib installed: $$dest/passlib"
 
-# Install collections only when missing, so fully automated paths
-# (host-bootstrap / pve / upgrade / lint) do not need an explicit `make install`.
+# Install/refresh the pinned Ansible collections into the project-local
+# `ansible/collections/` dir (selected by ansible.cfg's `collections_path`, which
+# REPLACES the global ~/.ansible/collections; ANSIBLE_CONFIG is exported above).
+# ansible-galaxy is idempotent and version-aware: it no-ops when the pinned
+# versions are present, and installs/upgrades to the exact requirements.yml pins
+# otherwise. Fully automated paths (host-bootstrap / pve / upgrade / lint) rely
+# on this, so they do not need an explicit `make install`.
 ensure-ansible-collections:
-	@cols="$$(ansible-galaxy collection list 2>/dev/null)"; \
-	if printf '%s\n' "$$cols" | grep -qE '^community\.general[[:space:]]' \
-	   && printf '%s\n' "$$cols" | grep -qE '^ansible\.posix[[:space:]]'; then \
-		echo "ansible collections: present"; \
-	else \
-		echo "ansible collections: missing — installing"; \
-		ansible-galaxy collection install -r $(ANS_DIR)/requirements.yml -p $(ANS_DIR)/collections; \
-	fi
+	@ansible-galaxy collection install -r $(ANS_DIR)/requirements.yml
 
 # Internal: apply/destroy gate on a loaded agent; not part of the public API.
 check-ssh-agent: ensure-keychain

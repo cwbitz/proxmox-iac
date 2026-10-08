@@ -24,3 +24,6 @@ rules:
 ignore:
   - "*.tpl"
   - "*.j2"
+  # Installed collections are third-party code (vendored under ansible/).
+  - "ansible/collections/"
+  - "ansible/.ansible/"

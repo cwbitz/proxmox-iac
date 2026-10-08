@@ -31,7 +31,7 @@ jobs:
     name: Ansible lint / syntax
     runs-on: ubuntu-latest
     env:
-      # Use the canonical playbook config (collections_paths = ./collections),
+      # Use the canonical playbook config (collections_path = ./collections),
       # so `make install`'s project-local collections resolve here too.
       ANSIBLE_CONFIG: ansible/ansible.cfg
     steps:
