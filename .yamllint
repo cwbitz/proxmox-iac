@@ -24,6 +24,7 @@ rules:
 ignore:
   - "*.tpl"
   - "*.j2"
-  # Installed collections are third-party code (vendored under ansible/).
+  # Installed collections / local runtime caches are third-party or generated.
   - "ansible/collections/"
   - "ansible/.ansible/"
+  - "ansible/.cache/"
