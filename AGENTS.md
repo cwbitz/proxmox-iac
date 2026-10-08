@@ -242,8 +242,8 @@ whenever a new converged convention is decided.
   local + CI): `mise install` (or `asdf install`) provisions `python` +
   `ansible-core` (mise's pypi backend, an isolated venv) + **`terraform` +
   `opentofu`**, and shell activation selects them inside the repo; the lint
-  tools (`ansible-lint` / `yamllint`) are deliberately NOT pinned (installed via
-  pip/pipx by `make install` / CI). All CI jobs that need these tools
+  tools (`ansible-lint` / `yamllint`) are pinned through mise's pipx backend so
+  local == CI. All CI jobs that need these tools
   (`ansible`, `terraform`, `lockfile-*`) install the SAME pinned toolchain via
   `jdx/mise-action`, so local == CI; the `asdf` manager is enabled in
   `renovate.json` so the pinned versions are auto-updated. `sshpass` and

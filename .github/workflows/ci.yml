@@ -44,12 +44,14 @@ jobs:
         with:
           install: true
           cache: true
-      - name: Install lint tooling
-        run: pip install ansible-lint yamllint
       # Single source of truth for prerequisites + collections: same target as
       # local (`make install`), so CI never re-implements ansible-galaxy.
       - name: Install dependencies
         run: make install
+      - name: Show the running lint tool versions
+        run: |
+          ansible-lint --version
+          yamllint --version
       - name: Prepare inventory from example
         run: cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
       - name: Ansible lint / syntax
