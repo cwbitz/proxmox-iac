@@ -1,0 +1,171 @@
+---
+# ==============================================================================
+# PVE role internal constants (ansible/roles/pve/vars/main.yml)
+# ==============================================================================
+# Values the role owns and derives; kept out of defaults/main.yml so inventory
+# cannot override them.
+
+# --- Internal path bases ------------------------------------------------------
+# Derived from playbook_dir (ansible/playbooks) via `dirname` so no path ever
+# contains '..' — `inventory_dir` is unavailable in ansible-core 2.19, and the
+# ensure_secrets path-safety guard rejects any '..' segment.
+project_ansible_dir: "{{ playbook_dir | dirname }}"
+project_root: "{{ playbook_dir | dirname | dirname }}"
+
+# --- Package mirror (host + VM templates) ------------------------------------
+# Internal presets. The mirror you actually configure is
+# package_mirror_provider / package_mirror_base_url in group_vars/pve/vars.yml.
+# Enabled when package_mirror_provider is a known preset OR package_mirror_base_url
+# is set; both empty => official repositories are kept as-is.
+package_mirror_presets:
+  tuna: "https://mirrors.tuna.tsinghua.edu.cn"
+  ustc: "https://mirrors.ustc.edu.cn"
+package_mirror_active: >-
+  {{ (package_mirror_provider | default('', true) in package_mirror_presets) or (package_mirror_base_url | default('', true) | trim | length > 0) }}
+package_mirror_root: >-
+  {{
+    (package_mirror_base_url | default('', true) | trim | length > 0)
+    | ternary(package_mirror_base_url, package_mirror_presets.get(package_mirror_provider | default('', true), ''))
+  }}
+# Per-OS repository sub-path under the mirror ROOT. Only the PVE host's Debian
+# archive rewrite uses this now; VM guest mirrors are configured Terraform-side
+# (`vm_mirrors` + `mirror_sites`).
+package_mirror_os_path:
+  debian: /debian
+
+# --- base -------------------------------------------------------------
+# Proxmox serves the no-subscription repo over http: the download.proxmox.com
+# CDN presents an enterprise.proxmox.com certificate that does NOT cover that
+# hostname, so https apt fetches fail. Packages are GPG-signed via the Proxmox
+# archive keyring, and the official PVE no-subscription line uses http.
+package_repo_scheme: http
+
+# Internal: version-proof nag removal (locates the nag JS by content fingerprint).
+nag_scan_dir: "/usr/share/"
+nag_fingerprint: "checked_command:\\s*function\\s*(orig_cmd)"
+
+# Internal: per-PVE-release repo profile (enterprise removal + no-subscription).
+package_repo_profiles:
+  wheezy:
+    enterprise: archive.proxmox.com
+    download: archive.proxmox.com
+    path: debian
+  jessie:
+    enterprise: archive.proxmox.com
+    download: archive.proxmox.com
+    path: debian
+  stretch:
+    enterprise: archive.proxmox.com
+    download: archive.proxmox.com
+    path: debian/pve
+  buster:
+    enterprise: archive.proxmox.com
+    download: archive.proxmox.com
+    path: debian/pve
+  bullseye:
+    enterprise: enterprise.proxmox.com
+    download: download.proxmox.com
+    path: debian/pve
+  bookworm:
+    enterprise: enterprise.proxmox.com
+    download: download.proxmox.com
+    path: debian/pve
+  trixie:
+    enterprise: enterprise.proxmox.com
+    download: download.proxmox.com
+    path: debian/pve
+
+# Internal: node exporter binds to the node IP (scrapeable on the LAN only).
+node_exporter_listen_ip: "{{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
+node_exporter_args: >-
+  --web.listen-address={{ node_exporter_listen_ip }}:9100
+  --collector.systemd
+  --collector.textfile.directory=/var/lib/prometheus/node-exporter
+
+# --- PVE RBAC (base slice) ----------------------------------------------------
+# Internal: ALL PVE-side RBAC is owned by Ansible (the `rbac` slice): the
+# terraform@pve bootstrap API token and the operator <host_ssh_identities.admin.user>@pam
+# identity. Terraform only consumes the token to manage VMs/snippets/backups,
+# so its custom role needs no Permissions.Modify — just VM.* + Datastore.* +
+# Sys.Audit (least privilege). Built-in PVEVMAdmin lacks Datastore.AllocateTemplate
+# (snippets) and Sys.Audit. PVE 9 also requires SDN.Use to attach a VM to a
+# bridge and Sys.Modify to set VM tags (the provider tags every VM `vm_base`).
+# VM.GuestAgent.Audit / VM.GuestAgent.Unrestricted are required once the guest
+# agent is installed in the image: the provider reads the VM network interfaces
+# via the agent (for the `ip`/summary) and fails with HTTP 403 without them.
+terraform_api_token: terraform
+terraform_api_user: terraform@pve
+terraform_api_role: TerraformProvisioner
+terraform_api_privs: >-
+  VM.Allocate VM.Audit VM.Backup VM.Clone VM.Config.CDROM VM.Config.CPU
+  VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType VM.Config.Memory
+  VM.Config.Network VM.Config.Options VM.Console
+  VM.GuestAgent.Audit VM.GuestAgent.Unrestricted VM.Migrate
+  VM.PowerMgmt VM.Snapshot VM.Snapshot.Rollback
+  Datastore.Allocate Datastore.AllocateSpace Datastore.AllocateTemplate
+  Datastore.Audit
+  Mapping.Audit Mapping.Use
+  SDN.Audit SDN.Use
+  Sys.Audit Sys.Modify
+# Internal: path of the generated tfvars that Terraform auto-loads
+# (terraform/ansible.auto.tfvars, gitignored) with the bootstrap token.
+terraform_auto_tfvars_file: "{{ project_root }}/terraform/ansible.auto.tfvars"
+# Internal: generated, gitignored bridge with values Ansible owns (PVE node
+# name, default datastore, template lookup table) so Terraform does not restate
+# them. Auto-loaded by Terraform (*.auto.tfvars).
+terraform_inventory_auto_tfvars_file: "{{ project_root }}/terraform/inventory.auto.tfvars"
+# Internal: generated, gitignored per-node Terraform topology (provider aliases
+# + one module per PVE host + merged outputs). Auto-loaded by Terraform (*.tf).
+terraform_nodes_auto_tf_file: "{{ project_root }}/terraform/nodes.auto.tf"
+# Internal: generated, gitignored bridge with the PVE resource-mapping tables
+# (PCI + USB) that Ansible owns. Terraform references a passed-through device by
+# its mapping NAME (never a raw BDF); VMs validate the name against this table.
+# Auto-loaded by Terraform (*.auto.tfvars.json). Emitted by mapping_bridge.yml.
+terraform_mappings_auto_tfvars_file: "{{ project_root }}/terraform/passthrough.auto.tfvars.json"
+
+# --- Secrets (reusable provisioning) ------------------------------------------
+# Internal: the group vault (group_vars/pve/vault.yml) on the controller, used
+# by the reusable ensure_secrets.yml task for project-wide secrets (NUT / PBS).
+# Per-host secrets (users slice) live in host_vars/<host>/vault.yml instead.
+group_vault_file: "{{ project_ansible_dir }}/inventory/group_vars/pve/vault.yml"
+
+# --- PBS local ----------------------------------------------------------------
+# Datastore selection (pbs_datastore_device_id / pbs_datastore_path /
+# pbs_datastore_fs) is a host-specific operator setting in
+# host_vars/<host>/main.yml; the pbs tasks default pbs_datastore_fs to 'ext4'.
+pbs_datastore_name: local
+pbs_datastore_mount_opts: defaults,noatime,nofail
+# Internal: allowed pbs_datastore_fs values (PBS-supported filesystems).
+pbs_supported_fs: [ext4, xfs, zfs]
+# Internal: mkfs userspace tool package per datastore filesystem, used only by
+# the opt-in pbs_datastore_format / pbs_datastore_format_force path (zfs is
+# excluded: pre-mounted dataset).
+pbs_mkfs_tool_packages:
+  ext4: e2fsprogs
+  xfs: xfsprogs
+# PVE storage id under which the local PBS datastore is auto-registered
+# (referenced by VM backup jobs' backup.storage in terraform/tfvars/terraform.tfvars).
+pbs_local_storage_id: pbs-local
+# Internal: PBS systemd units to enable/start. PBS 4.x dropped the separate
+# gc/verify services (the proxy schedules them) and exposes daily updates via a
+# timer, not a static service.
+pbs_services:
+  - proxmox-backup
+  - proxmox-backup-proxy
+  - proxmox-backup-daily-update.timer
+
+# Internal: least-privilege PBS user for storage registration. The role MUST
+# include Datastore.Prune/Datastore.Modify, otherwise the PVE backup job's
+# `prune-backups` step fails the whole job (the backup itself succeeds).
+# DatastorePowerUser = backup/restore/prune of OWNED backups (DatastoreBackup
+# lacks prune).
+pbs_user: backup@pbs
+pbs_role: DatastorePowerUser
+
+# --- Prebuilt VM images (NixOS) -----------------------------------------------
+# Internal: iso-content directory on the PVE host where `make nixos-images`
+# places the built qcow2 for Terraform to import via disk.file_id. This matches
+# the Terraform `image_storage_id` (default `local`). NixOS is the ONLY image
+# still built outside Terraform (control-node Nix builder); all other OSes are
+# downloaded and imported directly by Terraform (terraform/images.tf).
+vm_image_iso_dir: /var/lib/vz/template/iso

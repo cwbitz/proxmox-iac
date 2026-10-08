@@ -106,12 +106,16 @@ whenever a new converged convention is decided.
   -> build bridge `terraform console` (JSON of per-VM NixOS settings) ->
   generated Nix under `ansible/nix-flake/generated/` for the per-VM NixOS
   images. Validate references at plan/build time and keep a raw escape hatch.
-- **Role `defaults/` vs operator knobs (placement convention)**: `roles/pve/defaults/main.yml`
-  holds ONLY (a) **static presets** / deployment-independent lookup tables
+- **Role `defaults/` vs `vars/` (placement convention)**: `roles/pve/defaults/main.yml`
+  holds ONLY fallback values for **operator knobs** (extra packages, upgrade
+  behaviour, fixed UID:GID scheme, NUT settings). **Role-internal constants /
+  derived values** live in `roles/pve/vars/main.yml` and are never
+  operator-overridable: static presets / deployment-independent lookup tables
   (`package_mirror_presets`, `package_mirror_os_path`, `package_repo_profiles`,
-  `vm_image_iso_dir`) and (b) **role-internal constants / derived values**
-  (`group_vault_file`, `terraform_auto_tfvars_file`, fixed UIDs, RBAC/NUT/PBS
-  internals, `pbs_supported_fs`, assertion constants). **Operator knobs** are
+  `vm_image_iso_dir`, `pbs_supported_fs`, `pbs_mkfs_tool_packages`,
+  `pbs_services`), generated-bridge paths (`terraform_*_file`,
+  `group_vault_file`), the PVE RBAC definitions (`terraform_api_*`), and path
+  bases derived from `playbook_dir`. **Operator knobs** are
   split by scope: group-wide settings (timezone / mirror / NTP / repo / UPS /
   NixOS builder) live in `group_vars/pve/vars.yml` (template
   `vars.yml.example`); **host-specific** settings (PBS datastore disk, PCIe/GPU

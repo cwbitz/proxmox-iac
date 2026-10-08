@@ -10,8 +10,9 @@ skip_list:
   - yaml[comments]
   - yaml[braces]
   # Operator-facing knobs live unprefixed in group_vars/pve/vars.yml; the role
-  # defaults mirror them as fallbacks, so the role-prefix rule is a false
-  # positive for this single-role project.
+  # defaults mirror them and role-internal constants (roles/pve/vars/main.yml)
+  # are unprefixed too, so the role-prefix rule is a false positive for this
+  # single-role project.
   - var-naming[no-role-prefix]
   # The NixOS play checks the control-node bridge with a delegated-to-localhost
   # stat: run_once makes it a single global check (all pve hosts would run the

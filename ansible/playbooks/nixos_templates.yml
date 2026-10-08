@@ -44,12 +44,13 @@
     nb_remote_tgz: "/root/nix-flake.tgz"
     nb_path: "/root/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
   tasks:
-    - name: Load the shared PVE operator config and role defaults
+    - name: Load the shared PVE operator config, role defaults and role constants
       ansible.builtin.include_vars:
         file: "{{ item }}"
       loop:
         - "{{ playbook_dir }}/../inventory/group_vars/pve/vars.yml"
         - "{{ playbook_dir }}/../roles/pve/defaults/main.yml"
+        - "{{ playbook_dir }}/../roles/pve/vars/main.yml"
 
     # The generated bridge lives on the CONTROL node (it is produced by
     # `nixos-sync` there), so the check MUST run locally — otherwise the
