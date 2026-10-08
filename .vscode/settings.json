@@ -1,0 +1,18 @@
+{
+  "python.analysis.exclude": [
+    "**/ansible/collections/**",
+    "**/ansible/.ansible/**"
+  ],
+  "python.analysis.ignore": [
+    "**/ansible/collections/**",
+    "**/ansible/.ansible/**"
+  ],
+  "files.watcherExclude": {
+    "**/ansible/collections/**": true,
+    "**/ansible/.ansible/**": true
+  },
+  "search.exclude": {
+    "**/ansible/collections/": true,
+    "**/ansible/.ansible/": true
+  }
+}
