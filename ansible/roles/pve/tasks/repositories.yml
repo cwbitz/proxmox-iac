@@ -59,13 +59,6 @@
     label: "{{ item.path }}"
   when: remove_enterprise_repo
 
-- name: Remove legacy PVE enterprise line from /etc/apt/sources.list
-  ansible.builtin.lineinfile:
-    path: /etc/apt/sources.list
-    regexp: '^deb\s+https://(enterprise|archive)\.proxmox\.com/debian(?:/pve)?\s+\S+\s+pve-enterprise\s*$'
-    state: absent
-  when: remove_enterprise_repo
-
 - name: Enable no-subscription repository
   ansible.builtin.apt_repository:
     repo: "{{ no_subscription_repo_source }}"
