@@ -184,7 +184,7 @@ same cloud-config document).
 
 ### Verified on real hardware
 **NVIDIA RTX 3050 [10de:2582] on Debian 13** — the recipe in
-`terraform/tfvars/terraform.tfvars` (`docker-1.extra_runcmd`) was real-machine
+`terraform/tfvars/terraform.tfvars` (`<host>.extra_runcmd`) was real-machine
 tested: purge any Debian-packaged NVIDIA driver, install the latest driver via
 NVIDIA's **CUDA apt repo** using the **open kernel modules** metapackage
 (`nvidia-open`) + `nvidia-smi` + `nvidia-container-toolkit`, then register the
