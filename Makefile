@@ -483,6 +483,7 @@ vault-edit: vault-init ## Edit a per-host vault (plaintext auto-encrypted first;
 
 vault-view: vault-init ## View a per-host vault (read-only; VAULT_FILE=<path>)
 	@test -f $(VAULT_FILE) || { echo "No such vault file: $(VAULT_FILE)" >&2; exit 1; }
+	@printf '\n\033[1m== %s ==\033[0m\n' "$(VAULT_FILE)"
 	@if grep -q 'ANSIBLE_VAULT' $(VAULT_FILE); then \
 		ansible-vault view $(VAULT_FILE) 2>/dev/null \
 			|| { printf '%s\n' "$(VAULT_PASSWORD_HINT)" >&2; exit 1; }; \
