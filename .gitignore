@@ -43,6 +43,9 @@ ansible/inventory/group_vars/**/vars.yml
 ansible/collections/
 ansible/.cache/
 ansible/.ansible/
+# ansible-lint's isolated cache (created under the project dir/cwd when not run
+# offline; the .ansible-lint config sets offline: true so it is normally absent).
+.ansible/
 *.retry
 *.log
 
