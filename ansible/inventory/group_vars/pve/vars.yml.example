@@ -80,7 +80,7 @@ nut_battery_charge_low: 30  # [OPTIONAL]
 # --- VM base images (Terraform-owned) -----------------------------------------
 # VM base images are NO LONGER built by Ansible. Terraform downloads the
 # official cloud images and imports them directly (no PVE template, no clone):
-# the catalog lives in terraform/images.tf (`vm_images`), each VM picks one via
+# the catalog lives in terraform/stacks/cluster/images.tf (`vm_images`), each VM picks one via
 # `vms.<name>.image` in terraform.tfvars. Timezone / NTP / mirror / packages /
 # console defaults are Terraform variables too. Nothing to configure here.
 # The VM-disk storage is HOST-SPECIFIC and REQUIRED: set `vm_storage_id` in

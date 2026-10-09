@@ -8,7 +8,7 @@
 # ceph / ha / watchdog.
 #
 # VM base images are NOT built here anymore: Terraform imports cloud images
-# directly (terraform/images.tf). NixOS is the only exception (control-node Nix
+# directly (terraform/stacks/cluster/images.tf). NixOS is the only exception (control-node Nix
 # builder -> `make nixos-images`).
 
 - name: Include fresh-run preflight (root credential check)

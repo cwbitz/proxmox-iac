@@ -107,26 +107,22 @@ terraform_api_privs: >-
   Mapping.Audit Mapping.Use
   SDN.Audit SDN.Use
   Sys.Audit Sys.Modify
-# Internal: path of the generated tfvars that Terraform auto-loads
-# (terraform/ansible.auto.tfvars, gitignored) with the bootstrap token.
-terraform_auto_tfvars_file: "{{ project_root }}/terraform/ansible.auto.tfvars"
-# Internal: generated, gitignored bridge with values Ansible owns (PVE node
-# name, default datastore, template lookup table) so Terraform does not restate
-# them. Auto-loaded by Terraform (*.auto.tfvars).
-terraform_inventory_auto_tfvars_file: "{{ project_root }}/terraform/inventory.auto.tfvars"
-# Internal: generated, gitignored per-node Terraform topology (provider aliases
-# + one module per PVE host + merged outputs). Auto-loaded by Terraform (*.tf).
-terraform_nodes_auto_tf_file: "{{ project_root }}/terraform/nodes.auto.tf"
-# Internal: generated, gitignored bridge with the PVE resource-mapping tables
-# (PCI + USB) that Ansible owns. Terraform references a passed-through device by
-# its mapping NAME (never a raw BDF); VMs validate the name against this table.
-# Auto-loaded by Terraform (*.auto.tfvars.json). Emitted by mapping_bridge.yml.
-terraform_mappings_auto_tfvars_file: "{{ project_root }}/terraform/passthrough.auto.tfvars.json"
+# Internal: Terraform units root. Every independent PVE unit (a cluster, or a
+# single node) is ONE unit = one env dir `terraform/envs/<unit>/` with its own
+# state. The pve role writes the generated bridge files into the matching unit:
+#   * <unit>/ansible.auto.tfvars         -> api_token            (rbac slice)
+#   * <unit>/inventory.auto.tfvars       -> endpoint / nodes     (terraform_bridge)
+#   * <unit>/passthrough.auto.tfvars.json -> pci_mappings / usb_mappings (mapping_bridge)
+# The unit name is the host/group var `terraform_env` (default: the inventory
+# group name; shipped default `cluster-1`, matching terraform/envs/cluster-1).
+terraform_envs_dir: "{{ project_root }}/terraform/envs"
+terraform_env_default: "cluster-1"
 
 # --- Secrets (reusable provisioning) ------------------------------------------
 # Internal: the group vault (group_vars/pve/vault.yml) on the controller, used
-# by the reusable ensure_secrets.yml task for project-wide secrets (NUT / PBS).
-# Per-host secrets (users slice) live in host_vars/<host>/vault.yml instead.
+# by the reusable helpers role (generate_shared_secrets) for project-wide
+# secrets (NUT / PBS). Per-host secrets (users slice) live in
+# host_vars/<host>/vault.yml instead (helpers dispatch_secrets).
 group_vault_file: "{{ project_ansible_dir }}/inventory/group_vars/pve/vault.yml"
 
 # --- PBS local ----------------------------------------------------------------
@@ -144,7 +140,7 @@ pbs_mkfs_tool_packages:
   ext4: e2fsprogs
   xfs: xfsprogs
 # PVE storage id under which the local PBS datastore is auto-registered
-# (referenced by VM backup jobs' backup.storage in terraform/tfvars/terraform.tfvars).
+# (referenced by VM backup jobs' backup.storage in terraform/envs/<unit>/tfvars/terraform.tfvars).
 pbs_local_storage_id: pbs-local
 # Internal: PBS systemd units to enable/start. PBS 4.x dropped the separate
 # gc/verify services (the proxy schedules them) and exposes daily updates via a
@@ -167,5 +163,5 @@ pbs_role: DatastorePowerUser
 # places the built qcow2 for Terraform to import via disk.file_id. This matches
 # the Terraform `image_storage_id` (default `local`). NixOS is the ONLY image
 # still built outside Terraform (control-node Nix builder); all other OSes are
-# downloaded and imported directly by Terraform (terraform/images.tf).
+# downloaded and imported directly by Terraform (terraform/stacks/cluster/images.tf).
 vm_image_iso_dir: /var/lib/vz/template/iso

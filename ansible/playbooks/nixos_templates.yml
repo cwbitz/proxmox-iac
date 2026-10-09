@@ -13,7 +13,7 @@
 #   * the SHARED fallback template(s) from `nixos_templates` (shared image,
 #     selected with image = "nixos-generic");
 #   * one DEDICATED image per VM declared with the first-class `nixos` block in
-#     terraform/tfvars/terraform.tfvars (list read from the generated bridge, generated/vms.json).
+#     terraform/envs/<unit>/terraform.tfvars (list read from the generated bridge, generated/vms.json).
 #
 # The LXC template is selected by PATTERN (newest match), so no point-release
 # version is maintained in this repo (operator override: nixos_builder_template_pattern).

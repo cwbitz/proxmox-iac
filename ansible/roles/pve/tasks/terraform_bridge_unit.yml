@@ -1,0 +1,32 @@
+---
+# Per-unit worker for terraform_bridge.yml. Provided vars from the caller:
+#   unit            -- the Terraform unit (env) name
+#   endpoint_scheme -- https
+#   endpoint_port   -- 8006
+#   cluster_mode    -- pve_cluster_enabled
+# `node_topology` (all hosts, with .env) is set by the caller.
+
+- name: "Resolve unit node names (unit {{ unit }})"
+  ansible.builtin.set_fact:
+    unit_node_names: >-
+      {{ node_topology | dict2items | selectattr('value.env', 'equalto', unit)
+         | map(attribute='key') | list | sort }}
+
+- name: "Resolve unit nodes (unit {{ unit }})"
+  ansible.builtin.set_fact:
+    unit_nodes: "{{ dict(unit_node_names | zip(unit_node_names | map('extract', node_topology) | list)) }}"
+
+- name: "Resolve unit endpoint host (unit {{ unit }})"
+  ansible.builtin.set_fact:
+    unit_endpoint_host: >-
+      {{ (cluster_mode and (pve_cluster_leader | default('') in unit_node_names))
+         | ternary(node_topology[pve_cluster_leader | default(unit_node_names | first)].host,
+                   node_topology[unit_node_names | first].host) }}
+
+- name: "Generate the unit inventory bridge (unit {{ unit }})"
+  ansible.builtin.template:
+    src: terraform_inventory.auto.tfvars.j2
+    dest: "{{ terraform_envs_dir }}/{{ unit }}/inventory.auto.tfvars"
+    mode: "0644"
+  delegate_to: localhost
+  become: false

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Generated bridge: Terraform -> Nix for the per-VM NixOS images.
 
-Single source of truth: `terraform/tfvars/terraform.tfvars` (the `vms` map). This script asks
-Terraform to evaluate the per-VM `nixos` blocks and writes the result to
+Single source of truth: the operator's `terraform/envs/<unit>/terraform.tfvars`
+(the `vms` map). This script asks Terraform (via Terragrunt, so the unit's
+generated backend/provider/var files are wired up) to evaluate the per-VM
+`nixos` blocks and writes the result to
 `ansible/nix-flake/generated/vms.json`, which the flake imports to build one
 NixOS image per VM. The output file is GENERATED; never hand-edit it (it is
 gitignored). See AGENTS.md -> "Cross-domain data exchange (generated bridge)".
@@ -36,16 +38,17 @@ EXPR = (
 )
 
 
-def run_console(tf: str, tf_dir: str, var_file: str) -> str:
+def run_console(tg: str, unit_dir: str) -> str:
     proc = subprocess.run(
-        [tf, f"-chdir={tf_dir}", "console", f"-var-file={var_file}"],
+        [tg, "run", "--", "console"],
+        cwd=unit_dir,
         input=EXPR + "\n",
         capture_output=True,
         text=True,
     )
     if proc.returncode != 0:
         sys.stderr.write(proc.stderr)
-        raise SystemExit(f"ERROR: `{tf} console` failed (rc={proc.returncode})")
+        raise SystemExit(f"ERROR: `{tg} run -- console` failed (rc={proc.returncode})")
     out = proc.stdout.strip()
     if not out:
         raise SystemExit("ERROR: empty output from `terraform console`")
@@ -111,9 +114,8 @@ def normalize(vms: list) -> list:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--tf", default="terraform", help="terraform/tofu binary")
-    ap.add_argument("--tf-dir", default="terraform", help="Terraform root module dir")
-    ap.add_argument("--var-file", default="tfvars/terraform.tfvars", help="var file, relative to --tf-dir")
+    ap.add_argument("--tg", default="terragrunt", help="terragrunt binary")
+    ap.add_argument("--unit-dir", default="terraform/envs/cluster-1", help="Terraform unit (env) directory")
     ap.add_argument(
         "--out",
         default="ansible/nix-flake/generated/vms.json",
@@ -121,7 +123,7 @@ def main() -> int:
     )
     args = ap.parse_args()
 
-    raw = run_console(args.tf, args.tf_dir, args.var_file)
+    raw = run_console(args.tg, args.unit_dir)
     vms = normalize(decode(raw))
 
     payload = {

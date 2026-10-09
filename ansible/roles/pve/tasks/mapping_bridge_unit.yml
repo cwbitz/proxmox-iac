@@ -1,0 +1,30 @@
+---
+# Per-unit worker for mapping_bridge.yml. `terragrunt_unit` (= terraform_unit)
+# and `unit_query_host` are provided by the caller.
+
+- name: "Query the PVE PCI resource mappings (unit {{ terraform_unit }})"
+  ansible.builtin.command: pvesh get /cluster/mapping/pci --output-format json
+  changed_when: false
+  delegate_to: "{{ unit_query_host }}"
+  register: pve_pci_mappings_raw
+
+- name: "Query the PVE USB resource mappings (unit {{ terraform_unit }})"
+  ansible.builtin.command: pvesh get /cluster/mapping/usb --output-format json
+  changed_when: false
+  failed_when: false # endpoint absent on older PVE -> treat as no mappings
+  delegate_to: "{{ unit_query_host }}"
+  register: pve_usb_mappings_raw
+
+- name: "Render the unit resource-mapping bridge (control node, unit {{ terraform_unit }})"
+  ansible.builtin.command:
+    cmd: "python3 {{ role_path }}/files/mapping_bridge.py {{ terraform_envs_dir }}/{{ terraform_unit }}/passthrough.auto.tfvars.json"
+    stdin: >-
+      {{
+        {
+          'pci': (pve_pci_mappings_raw.stdout | default('[]', true) | from_json),
+          'usb': (pve_usb_mappings_raw.stdout | default('[]', true) | from_json)
+        } | to_json
+      }}
+  delegate_to: localhost
+  become: false
+  changed_when: true
