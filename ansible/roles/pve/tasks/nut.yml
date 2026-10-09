@@ -1,12 +1,15 @@
 ---
-# --- Secrets (project vault, auto-generated via ensure_secrets) ----------------
+# --- Secrets (project vault, auto-generated via helpers) ----------------------
 
 - name: Ensure NUT secrets exist in the project vault
-  ansible.builtin.include_tasks: ensure_secrets.yml
+  ansible.builtin.include_role:
+    name: helpers
+    tasks_from: generate_shared_secrets
   vars:
-    ensure_secrets_component: nut
-    ensure_secrets_vault_file: "{{ group_vault_file }}"
-    ensure_secrets_list:
+    secrets_component: nut
+    secrets_vault_dir: "{{ group_vault_file | dirname }}"
+    secrets_vault_file: "{{ group_vault_file | basename }}"
+    secrets_list:
       - { var: vault_nut_slave_password, type: hex, length: 24 }
       - { var: vault_nut_admin_password, type: hex, length: 24 }
 

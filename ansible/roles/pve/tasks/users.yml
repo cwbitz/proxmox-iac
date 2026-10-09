@@ -20,13 +20,13 @@
             if (host_ssh_identities.ansible.pubkey | default('', true) | string | length == 0) else []) }}
 
 - name: Ensure per-host user secrets exist in the encrypted vault
-  ansible.builtin.include_tasks: ensure_secrets.yml
+  ansible.builtin.include_role:
+    name: helpers
+    tasks_from: dispatch_secrets
   vars:
-    ensure_secrets_component: users
-    ensure_secrets_per_host: true
-    ensure_secrets_vault_file: >-
-      {{ project_ansible_dir }}/inventory/host_vars/{{ inventory_hostname }}/vault.yml
-    ensure_secrets_list: "{{ pve_user_secrets }}"
+    secrets_component: users
+    secrets_vault_file: vault.yml
+    secrets_list: "{{ pve_user_secrets }}"
   when: pve_user_secrets | length > 0
 
 - name: Assert the ansible public key is configured when sshd hardening is enabled
