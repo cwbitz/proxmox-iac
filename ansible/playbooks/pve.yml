@@ -19,7 +19,7 @@
     - name: "Probe every PVE host (root, then ansible; password then agent key)"
       ansible.builtin.shell: |
         set -u
-        addr="{{ hostvars[item].ansible_host | default(item) }}"
+        addr="{{ hostvars[probe_host].ansible_host | default(probe_host) }}"
         opts="{{ probe_ssh_opts }}"
         result="none"
         if [ -n "${ROOT_PASSWORD:-}" ] && \
@@ -42,10 +42,11 @@
         printf '%s\n' "$result"
       loop: "{{ groups['pve'] }}"
       loop_control:
-        label: "{{ item }}"
+        loop_var: probe_host
+        label: "{{ probe_host }}"
       environment:
-        ROOT_PASSWORD: "{{ hostvars[item].host_ssh_identities.root.password | default('', true) }}"
-        ANS_PASSWORD: "{{ hostvars[item].host_ssh_identities.ansible.password | default('', true) }}"
+        ROOT_PASSWORD: "{{ hostvars[probe_host].host_ssh_identities.root.password | default('', true) }}"
+        ANS_PASSWORD: "{{ hostvars[probe_host].host_ssh_identities.ansible.password | default('', true) }}"
       changed_when: false
       failed_when: false
       no_log: true
@@ -55,34 +56,36 @@
     - name: "Fail when a PVE host has no usable credential"
       ansible.builtin.assert:
         that:
-          - (item.stdout | default('none') | trim) != 'none'
+          - (probe_result.stdout | default('none') | trim) != 'none'
         fail_msg: >-
-          Host '{{ item.item }}': no working SSH credential. Tried 'root'
-          (password, then SSH-agent key) and the 'ansible' user (password, then
-          SSH-agent key). Load the keys into the SSH agent (`ssh-add`) or set
+          Host '{{ probe_result.probe_host }}': no working SSH credential. Tried
+          'root' (password, then SSH-agent key) and the 'ansible' user (password,
+          then SSH-agent key). Load the keys into the SSH agent (`ssh-add`) or set
           vault_host_root_password in group_vars/pve/vault.yml
           (`make vault-edit`), then re-run.
-        success_msg: "{{ item.item }}: connecting as {{ item.stdout | trim }}"
+        success_msg: "{{ probe_result.probe_host }}: connecting as {{ probe_result.stdout | trim }}"
       loop: "{{ pve_probe.results }}"
       loop_control:
-        label: "{{ item.item }}"
+        loop_var: probe_result
+        label: "{{ probe_result.probe_host }}"
 
     - name: "Select the connection profile per host"
       ansible.builtin.add_host:
-        name: "{{ item.item }}"
-        ansible_user: "{{ 'root' if (item.stdout | trim).startswith('root:') else 'ansible' }}"
+        name: "{{ probe_result.probe_host }}"
+        ansible_user: "{{ 'root' if (probe_result.stdout | trim).startswith('root:') else 'ansible' }}"
         ansible_password: >-
-          {{ (hostvars[item.item].host_ssh_identities.root.password | default('', true))
-             if (item.stdout | trim) == 'root:password'
-             else (hostvars[item.item].host_ssh_identities.ansible.password | default('', true))
-                  if (item.stdout | trim) == 'ansible:password'
+          {{ (hostvars[probe_result.probe_host].host_ssh_identities.root.password | default('', true))
+             if (probe_result.stdout | trim) == 'root:password'
+             else (hostvars[probe_result.probe_host].host_ssh_identities.ansible.password | default('', true))
+                  if (probe_result.stdout | trim) == 'ansible:password'
                   else omit }}
         ansible_ssh_common_args: >-
           {{ '-o PreferredAuthentications=password,publickey'
-             if (item.stdout | trim).endswith(':password') else omit }}
+             if (probe_result.stdout | trim).endswith(':password') else omit }}
       loop: "{{ pve_probe.results }}"
       loop_control:
-        label: "{{ item.item }}"
+        loop_var: probe_result
+        label: "{{ probe_result.probe_host }}"
 
 - name: "PVE hypervisor (users + base + upgrade + NUT + PBS + templates)"
   hosts: pve
