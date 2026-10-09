@@ -53,13 +53,14 @@ These are independent axes and are deliberately phased (below).
   (`ansible`/`terraform`/`admin` users, the fixed 5000:5000 / 6000:6000 /
   6001:6001 UID:GID scheme, sshd hardening toggle).
 - **Terraform per-node placement**: the pve role generates `nodes` (per-node
-  `host` / `storage_id`) into `terraform/inventory.auto.tfvars`; each VM picks
+  `host` / `storage_id`) + the unit `endpoint` into
+  `terraform/envs/<unit>/inventory.auto.tfvars`; each VM picks
   its node via the REQUIRED `node_name` and imports the image selected by
-  `image` (catalog in `terraform/images.tf`). The generated
-  `terraform/nodes.auto.tf` wires one module per node (provider alias in
-  standalone mode, shared default provider in cluster mode). `nodes.<node>.host`
+  `image` (catalog in `terraform/stacks/cluster/images.tf`). The shared stack
+  `terraform/stacks/cluster/main.tf` instantiates one `module "node"` per node
+  (`for_each` over `var.nodes`). `nodes.<node>.host`
   drives the image download/prepare + precheck per node
-  (`terraform/modules/node`).
+  (`terraform/stacks/cluster/modules/node`).
 - **Images per node**: each node downloads/caches the base images it needs
   itself (no shared PVE template), prepared on the host when the image is an
   archive.
@@ -96,8 +97,9 @@ no live migration, no self-heal.
 - Images are downloaded/cached and imported by Terraform per node (no shared
   PVE templates); archives are prepared on the target host.
 - Place VMs on either node via the REQUIRED `node_name` in
-  `terraform/tfvars/terraform.tfvars`; the per-node storage / SSH hosts are
-  generated automatically by the pve role (`nodes`, `nodes.auto.tf`).
+  `terraform/envs/<unit>/terraform.tfvars`; the per-node storage / SSH hosts are
+  generated automatically by the pve role into the unit's `inventory.auto.tfvars`
+  (`nodes` + `endpoint`).
 - Run `make pve` / `make deploy` as usual; the auto-connect probe picks
   the right user per host.
 
@@ -144,7 +146,7 @@ still pinned by `node_name` (no automatic failover yet).
   a dead-but-not-yet-absent node is fenced rather than split-brain. Reserved,
   not designed in detail here.
 - VM `startup_order` / `on_boot` semantics change meaning under HA; review the
-  per-VM `startup_order` convention already used in `terraform/tfvars/terraform.tfvars`.
+  per-VM `startup_order` convention already used in `terraform/envs/<unit>/terraform.tfvars`.
 - Still requires shared storage (Phase 3) to be meaningful; HA groups over
   node-local disks give "restart on the same host after fence", not failover.
 
@@ -192,9 +194,10 @@ documented fallback only.
   `vm-fleet`; keep the runbook ordering.
 - **Terraform is cluster-wide post-join**: one API token (created by the
   `rbac` slice) covers all nodes; VM `node_name` still controls
-  placement; standalone `node_endpoint` aliases collapse to a single
-  `cluster_endpoint` and the generated `nodes.auto.tf` switches to the shared
-  default provider. PVE RBAC is Ansible-owned, so the per-node modules stay
+  placement. In the env-per-unit model a clustered unit is simply one unit whose
+  `nodes` map holds all member hosts and whose single `endpoint` is the cluster
+  leader (`nodes.auto.tf` and per-node provider aliases are gone). PVE RBAC is
+  Ansible-owned, so the per-node modules stay
   interchangeable (no cluster singleton).
 - **Reserved slices stay inert**: nothing in §4 is implemented by this doc.
 

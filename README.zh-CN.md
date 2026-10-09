@@ -20,7 +20,7 @@ make deploy
   ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
   │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs
   │           └── PVE RBAC：terraform@pve token + <host_ssh_identities.admin.user>@pam（Administrator）
-  └── vm-fleet    terraform/                        (bpg/proxmox)
+  └── vm-fleet    terragrunt -> terraform/envs/<unit>   (bpg/proxmox)
         ├── VM 资源 + user-data 片段  （for_each 遍历 vms map）
         └── proxmox_backup_job  逐台备份任务
 ```
@@ -28,34 +28,44 @@ make deploy
 核心设计决策：
 - **只有两层**：PVE 宿主是唯一被 Ansible 管理的设备；VM 完全归 Terraform，
   永不被 Ansible 管理（VM 上没有 `ansible` 用户）。
-- **IPAM 即事实源**：静态 IP 只写在 `terraform/tfvars/terraform.tfvars`
+- **Terraform 按单元（unit）划分（Terragrunt）**：每个独立的 PVE 单元（一个集群，
+  或单节点）是 `terraform/envs/<unit>/` 下的一个单元，各自独立 state；共享代码
+  只在 `terraform/stacks/cluster/` 存一份。新增集群 = 复制单元目录。详见
+  `docs/design-terraform-env-terragrunt.md`。
+- **IPAM 即事实源**：静态 IP 只写在 `terraform/envs/<unit>/terraform.tfvars`
   （`vms` map）；PVE 宿主静态写在 `ansible/inventory/hosts.yml`。Terraform 不渲染清单。
 - **cloud-init user-data 片段**：用户在创建 VM 时以 `#cloud-config` 对象（`yamlencode`，
-  位于 `terraform/modules/node`）注入（用户名/密码/组/公钥/sshd 加固）；
+  位于 `terraform/stacks/cluster/modules/node`）注入（用户名/密码/组/公钥/sshd 加固）；
   支持顶层 `admin_user` / `admin_password` / `root_password` 共享默认值 + `vm_defaults`
   对象 + `vms` map 内逐台覆盖（root 为密钥-only，root 公钥默认取 admin 公钥）。
 - **VM 基础镜像（Terraform 原生导入）**：由 Terraform 下载官方 cloud 镜像并直接
-  导入为 VM 磁盘（镜像目录 `terraform/images.tf` 的 `vm_images`）——无 PVE 模板、无
+  导入为 VM 磁盘（镜像目录 `terraform/stacks/cluster/images.tf` 的 `vm_images`）——无 PVE 模板、无
   clone。首启定制（时区 / NTP / 镜像源 / 软件包 / qemu-guest-agent）由按 OS 家族
   渲染的 cloud-init user-data 注入。唯一例外是 NixOS（控制节点 Nix 构建器）。
 - **PVE 单一 playbook + 单一 role**：`pve.yml`（hosts `pve`）+ `roles/pve`；
   用 tags 选择切片（`--tags base`、`--tags nut` ...）。
-- **敏感信息隔离**：terraform/tfvars/terraform.tfvars 被 gitignore；vault 口令与 `terraform@pve`
+- **敏感信息隔离**：`terraform/envs/<unit>/terraform.tfvars` 被 gitignore；vault 口令与 `terraform@pve`
   API token 均留在仓库外（环境变量 / `~/.config/projects/proxmox-iac/`）。
 
 ## 目录结构
 
 ```
 proxmox-iac/
-├── terraform/                  # 单层扁平模块（无 environments 拆分）
-│   ├── main.tf                 # VM 资源（for_each 遍历 vms）+ 备份任务
-│   ├── variables.tf            # 变量声明
-│   ├── providers.tf            # bpg/proxmox（ssh 用户 = terraform）
-│   ├── tfvars/                 # terraform.tfvars(.example)：运维 IPAM/密钥
+├── terraform/                  # 按单元划分（Terragrunt）；一个单元一个 state
+│   ├── root.hcl                # Terragrunt root：生成每单元 backend + encryption
+│   ├── stacks/cluster/         # 共享 stack（作为每个 unit 的 root 配置运行）
+│   │   ├── versions.tf         # required_version + required_providers
+│   │   ├── providers.tf        # bpg/proxmox（ssh 用户 = terraform）
+│   │   ├── variables.tf        # 运维变量
+│   │   ├── variables.bootstrap.tf  # 生成的管道输入（DO NOT SET）
+│   │   ├── images.tf           # vm_images 目录
+│   │   ├── main.tf             # module "node" for_each var.nodes
+│   │   ├── outputs.tf
+│   │   └── modules/node/       # 单节点 VM/snippet/备份模块（+ tests/、README.md）
+│   ├── envs/cluster-1/         # 一个单元：terragrunt.hcl + terraform.tfvars(.example)
 │   ├── templates/              # encryption.*.tofu.tpl（OpenTofu 密钥提供者）
-│   ├── state/                  # 本地后端 state + 备份（gitignored）
 │   ├── backends/               # S3 后端配置（*.tfbackend.example）
-│   └── modules/node/           # 单节点 VM/snippet/备份模块
+│   └── examples/               # 按 OS 的 vms 复制示例
 ├── ansible/
 │   ├── inventory/             # hosts.yml（本地，由 .example 复制）+ group_vars/pve + host_vars/
 │   ├── playbooks/             # pve.yml（唯一 playbook）
@@ -87,9 +97,9 @@ cp ansible/inventory/host_vars/example/vault.yml.example \
 #    加密该 per-host vault：
 #    make vault-edit VAULT_FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
-# 3) 凭据
-cp terraform/tfvars/terraform.tfvars.example \
-   terraform/tfvars/terraform.tfvars   # 填 token / 密钥 / 地址
+# 3) 凭据（Terraform 单元；一个单元 = 一个 PVE 集群/节点）
+cp terraform/envs/cluster-1/terraform.tfvars.example \
+   terraform/envs/cluster-1/terraform.tfvars   # 填 token / 密钥 / 地址
 
 make install         # 安装 collections + 控制机前置（sshpass、passlib、Keychain）
 make vault-init      # 一次性: 生成 vault 口令（记得备份）
@@ -102,7 +112,7 @@ make vault-edit      # 在 group_vars/pve/vault.yml 加 vault_host_root_password
 make ssh-agent-load
 make host-bootstrap
 #    会创建 terraform@pve API token 并写入
-#    terraform/ansible.auto.tfvars（gitignored，Terraform 自动加载）
+#    terraform/envs/<unit>/ansible.auto.tfvars（gitignored，Terraform 自动加载）
 
 # 5) VM 生命周期（Terraform）：创建 VM + 备份任务
 make vm-fleet
@@ -153,8 +163,11 @@ make vm-fleet
 ## 扩展路径（平滑升级）
 
 - **多台 PVE**：在 `ansible/inventory/hosts.yml` 的 `[pve]` 中追加（`group_vars/pve` 为共享配置）。
-- **更多 VM**：在 tfvars 的 `vms` map 中新增条目（逐台 `admin_*` 覆盖 + 可选 `backup`），
+  一个单元可含多台主机（一个集群）——按主机/组设置 `terraform_env` 选择单元。
+- **更多 VM**：在 `terraform/envs/<unit>/terraform.tfvars` 的 `vms` map 中新增条目（逐台 `admin_*` 覆盖 + 可选 `backup`），
   然后 `make apply`。
-- **多环境**：需要独立 state/后端时，复制 `terraform/` 到新目录（如 `terraform-dev/`），
-  以 `TF_DIR=terraform-dev` 运行 Makefile 目标；代码与环境无耦合。
-- **远程 state**：providers.tf 已内置 pg / S3 后端注释，多人协作时启用即可。
+- **更多单元（集群）**：把 `terraform/envs/cluster-1/` 复制成新目录，设置对应清单主机的
+  `terraform_env`，再 `make apply ENV=<new-unit>`；每个单元有独立 state/后端。共享代码
+  `terraform/stacks/cluster/` 被所有单元复用——无需复制。
+- **远程 state**：设置 `TF_BACKEND=s3`（配置见 `terraform/backends/s3.tfbackend`）；
+  `terraform/root.hcl` 会生成每单元后端。

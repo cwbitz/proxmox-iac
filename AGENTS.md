@@ -90,7 +90,7 @@ whenever a new converged convention is decided.
   (single consumer). All logic lives in `roles/pve/tasks/*.yml` and `pve_*`
   variables. Do NOT recreate a `common` role.
 - **Variable naming across the two tool domains**: Ansible (`inventory/`) and
-  Terraform (`terraform/tfvars/terraform.tfvars`) are separate namespaces that never share a
+  Terraform (`terraform/envs/<unit>/terraform.tfvars`) are separate namespaces that never share a
   **hand-maintained** file. Ansible variables are named naturally **without a
   blanket `pve_` prefix** (the role only manages the PVE host, so there is no
   in-domain collision); prefix only to avoid a real collision with a Terraform
@@ -101,8 +101,10 @@ whenever a new converged convention is decided.
   file produced idempotently from a single source of truth by its owning tool,
   labeled generated, gitignored, never hand-edited, and consumed (not authored)
   by the other domain. Each bridge documents its source and direction.
-  Existing bridges: Ansible -> Terraform `terraform/{inventory,ansible}.auto.tfvars`,
-  `terraform/passthrough.auto.tfvars.json`, `terraform/nodes.auto.tf`; Terraform
+  Existing bridges: Ansible -> Terraform per unit
+  `terraform/envs/<unit>/{inventory,ansible}.auto.tfvars` +
+  `terraform/envs/<unit>/passthrough.auto.tfvars.json` (the inventory bridge
+  carries the unit's single `endpoint` + `nodes`); Terraform
   -> build bridge `terraform console` (JSON of per-VM NixOS settings) ->
   generated Nix under `ansible/nix-flake/generated/` for the per-VM NixOS
   images. Validate references at plan/build time and keep a raw escape hatch.
@@ -287,15 +289,15 @@ whenever a new converged convention is decided.
   filename as the cloud-init hardening in VMs). Root PASSWORD login stops
   working after hardening (one-shot); a root KEY survives it.
 - **Terraform-managed VMs (image import, no PVE templates)**: add an entry to
-  the `vms` map in `terraform/tfvars/terraform.tfvars` (keep your own IPAM; the
+  the `vms` map in `terraform/envs/<unit>/terraform.tfvars` (keep your own IPAM; the
   `ip_cidr` values in this file are the code-side source of truth — omit
   `ip_cidr`/`gateway` for DHCP). Each VM MUST set `image` (a key of the
-  Terraform-native `vm_images` catalog in `terraform/images.tf`) and `node_name`
+  Terraform-native `vm_images` catalog in `terraform/stacks/cluster/images.tf`) and `node_name`
   (the PVE node it runs on) — no defaults. There are NO Ansible-built PVE
   templates (except NixOS) and NO clone: Terraform downloads the official cloud
   image and imports it directly as the VM disk. The per-node topology is NOT
   hand-written: the pve role's **base slice** generates the gitignored
-  `terraform/inventory.auto.tfvars` (auto-loaded by Terraform) from the PVE
+  `terraform/envs/<unit>/inventory.auto.tfvars` (auto-loaded by Terraform) from the PVE
   inventory (`ansible_host`, per-host `vm_storage_id`), so Ansible stays the
   single source for host/storage and the operator never restates it. On the
   Ansible side the VM-disk storage is the per-host `vm_storage_id`
@@ -339,26 +341,31 @@ whenever a new converged convention is decided.
   (untar/convert/xz on the host, via the `terraform` user, host from
   `nodes.<node>.host`). The image storage (`image_storage_id`, default `local`)
   must expose both `Import` and `Iso` content.
-- **One state, module-per-node (S1)**: `terraform/` keeps a single root and a
-  single state. The pve role generates `terraform/nodes.auto.tf` (gitignored)
-  with, per PVE host, either a provider alias bound to that node's
-  `node_endpoint` (standalone mode) or the default provider (cluster mode,
-  single `cluster_endpoint`), plus one `module "node"` instance per node. All
-  VM/snippet/backup resources live in `terraform/modules/node`. PVE RBAC is
-  entirely Ansible-owned (see below), so the per-node modules are interchangeable
-  and there is no cluster-singleton concern. Adding a host
-  to `hosts.yml` + `host_vars/<host>/` is enough — the generated topology and
-  tfvars refresh on the next `make host-bootstrap` / `make pve` (no HCL edits).
-- **Provider endpoints (bridge)**: the operator does NOT set endpoints in
-  tfvars. The pve role builds them from the inventory: standalone mode emits
-  `node_endpoint = { <node> = "<scheme>://<ansible_host>:<port>/" }` (one per
-  host); cluster mode emits a single `cluster_endpoint` (`api_endpoint_scheme` /
-  `api_endpoint_port` pick the scheme/port). A domain is NOT required — TLS
+- **Env-per-unit with Terragrunt**: Terraform is organised as **units** — each
+  independent PVE unit (a cluster, or a single node) is a directory
+  `terraform/envs/<unit>/` with its **own state** (local backend under
+  `envs/<unit>/state/`), driven by Terragrunt. The shared code lives once in
+  `terraform/stacks/cluster/` (run AS each unit's root configuration via
+  `terraform { source }`); `terraform/root.hcl` generates the per-unit
+  `backend.tf` (+ the OpenTofu `encryption.auto.tofu`). The pve role generates,
+  per unit, `terraform/envs/<unit>/inventory.auto.tfvars` (the unit's single
+  `endpoint` + its `nodes` map) — the unit name is the host/group var
+  `terraform_env` (default `cluster-1`). All VM/snippet/backup resources live in
+  `terraform/stacks/cluster/modules/node`. PVE RBAC is entirely Ansible-owned
+  (see below). Adding a host to an existing unit: `hosts.yml` +
+  `host_vars/<host>/`; adding a new independent unit: copy
+  `terraform/envs/cluster-1/` and set the inventory hosts' `terraform_env`
+  (each unit then has its own state/backend; no HCL copy). See
+  `docs/design-terraform-env-terragrunt.md` for the layout + migration.
+- **Provider endpoint (bridge)**: the operator does NOT set the endpoint in
+  tfvars. The pve role derives each unit's single `endpoint =
+  "<scheme>://<host>:<port>/"` from the inventory — the cluster leader (cluster
+  mode), or the sole node (single-node unit). A domain is NOT required — TLS
   verification can be skipped (`tls_insecure`) for the self-signed PVE cert. The
-  SSH precheck host comes from `nodes.<node>.host` (`ansible_host`), and the
-  generated provider alias also emits `ssh { node { name, address } }` so the
-  bpg provider can SSH to the node for snippet uploads (without it the provider
-  cannot determine the node IP). Prefix note:
+  SSH precheck host comes from `nodes.<node>.host` (`ansible_host`). The bpg
+  provider resolves node SSH addresses from the API by default; an optional
+  `ssh { node { name, address } }` block is only needed behind NAT / non-standard
+  ports. Prefix note:
   the Terraform connection settings are `tls_insecure` / `api_token` /
   `ssh_user`; we avoid a generic `proxmox_*` prefix because the Proxmox product
   line also includes PBS/PMG; `*_storage_id` = the PVE storage holding VM disks,
@@ -366,7 +373,7 @@ whenever a new converged convention is decided.
 - **Cloud-init VM user-data (Terraform, snippet-based)**: users/groups/
   password/ssh-key/sshd-hardening are injected at VM creation via a rendered
   `#cloud-config` snippet built as a Terraform object (`yamlencode`) in
-  `terraform/modules/node/main.tf`, uploaded as a PVE snippet and attached with
+  `terraform/stacks/cluster/modules/node/main.tf`, uploaded as a PVE snippet and attached with
   `user_data_file_id`. The config MUST set `hostname: <vm_name>` explicitly
   (custom user-data overrides the PVE-injected local-hostname). `ip_config`/
   `dns` stay inline on
@@ -437,7 +444,7 @@ whenever a new converged convention is decided.
   (PCI passthrough resource mappings). `VM.Monitor` was dropped (removed in
   PVE 9). The provider manages no RBAC, so no `Permissions.Modify` is needed),
   whose secret is persisted to the gitignored
-  `terraform/ansible.auto.tfvars`; and (b) the operator
+  `terraform/envs/<unit>/ansible.auto.tfvars`; and (b) the operator
   **`<host_ssh_identities.admin.user>@pam`** PVE identity -> Administrator (ACL at `/`). The OS
   users are created by the `users` slice; the `ansible` OS user deliberately
   gets NO PVE identity. Terraform only consumes `api_token` and never creates
@@ -472,7 +479,7 @@ whenever a new converged convention is decided.
   `nouveau`/`snd_hda_intel`; the slice does NOT reboot — that stays an operator
   step. All host/PCI work stays in this one slice.
   - **Resource-mapping bridge (Ansible -> Terraform)**: the `mapping_bridge`
-    task (`terraform/passthrough.auto.tfvars.json`, gitignored, auto-loaded by
+    task (`terraform/envs/<unit>/passthrough.auto.tfvars.json`, gitignored, auto-loaded by
     Terraform) exports the cluster-wide PCI + USB mapping tables as
     `var.pci_mappings` / `var.usb_mappings`. It is generated by the `base`
     slice (via `terraform_bridge`) and refreshed by the `passthrough` slice
@@ -561,10 +568,10 @@ whenever a new converged convention is decided.
     deterministic-salt SHA-512 crypt hash at plan time (needs `python3` +
     `openssl`) and the user-data uses `hashed_passwd` (cloud-init) / `passwd`
     (FreeBSD nuageinit) — the snippet never contains the plaintext. The
-    plaintext remains in `terraform/tfvars/terraform.tfvars` and state, so state encryption still matters.
+    plaintext remains in `terraform/envs/<unit>/terraform.tfvars` and state, so state encryption still matters.
   - **State backend is the operator's choice** (`TF_BACKEND=local|s3`, default
     `local`; never forced). `make backend` generates the gitignored
-    `terraform/backend.auto.tf` (the `local` backend keeps state under
+    `terraform/envs/<unit>/backend.tf (generated by root.hcl)` (the `local` backend keeps state under
     `terraform/state/`); `s3` covers AWS S3 and any S3-compatible store
     via `terraform/backends/s3.tfbackend`. Full design:
     `docs/design-secrets-state.md`.
@@ -640,12 +647,12 @@ whenever a new converged convention is decided.
     `vault_pbs_backup_password`; no tfvars mirroring.
   - **Per-VM backup jobs are created by TERRAFORM** (`proxmox_backup_job`):
     each VM declares `backup = { storage, schedule?, keep_daily?,
-    keep_weekly?, keep_monthly? }` in the `vms` map of `terraform/tfvars/terraform.tfvars`.
+    keep_weekly?, keep_monthly? }` in the `vms` map of `terraform/envs/<unit>/terraform.tfvars`.
     Defaults: snapshot/zstd, nightly `02:00` (PVE systemd-calendar event, NOT
     cron), GFS retention (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`).
 - **VM images (Terraform image import — NO Ansible templates)**: Terraform owns
   the whole image lifecycle. The catalog is `vm_images` in
-  `terraform/images.tf`; each VM selects one via `vms.<name>.image`. Supported
+  `terraform/stacks/cluster/images.tf`; each VM selects one via `vms.<name>.image`. Supported
   OSes: Debian / Ubuntu / Rocky / Fedora / CentOS Stream / openSUSE /
   Arch / Kali / FreeBSD, plus NixOS (separate builder). `method = "import"`
   downloads an uncompressed qcow2 and imports it via `disk.import_from`; `method
@@ -818,7 +825,7 @@ whenever a new converged convention is decided.
   `ansible-docker-stack-deployer` — NOT by adding per-container Terraform
   resources.
 - **NetBox sync (Direction A — one-way from tfvars)**: decision made. Keep
-  `terraform/tfvars/terraform.tfvars` as the single source of truth (IPAM). When a NetBox
+  `terraform/envs/<unit>/terraform.tfvars` as the single source of truth (IPAM). When a NetBox
   instance exists (future, running inside the container stack), Terraform
   writes IPAM/DCIM objects **one-way** into NetBox
   (`netbox-community/netbox` provider) from the same `vms` map. Ordering in

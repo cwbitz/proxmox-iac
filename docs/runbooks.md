@@ -1,5 +1,39 @@
 # Runbooks
 
+## Terraform layout: env-per-unit (Terragrunt)
+
+Terraform is organised as **units** (see `docs/design-terraform-env-terragrunt.md`):
+each independent PVE unit (a cluster, or a single node) is a directory
+`terraform/envs/<unit>/` with its **own state**; the shared code lives once in
+`terraform/stacks/cluster/`. Operator vars live in
+`terraform/envs/<unit>/terraform.tfvars`. Make targets take `ENV=<unit>`
+(default `cluster-1`), e.g. `make plan ENV=cluster-1`, `make apply ENV=cluster-1`.
+Adding a cluster = copy the unit dir + set the inventory hosts' `terraform_env`.
+
+### One-time migration from the old single-root layout
+
+The old layout used one root/state at `terraform/state/terraform.tfstate` and a
+generated `module.node_<alias>` per node (alias = `node_` + hostname with
+non-alphanumerics replaced by `_`). The new layout uses `module.node["<node>"]`.
+**Without the state moves below, `apply` would destroy and recreate the VMs.**
+
+```bash
+ENV=cluster-1                       # the unit name (envs/<unit>)
+# 1) Keep a copy of the old state and seed the unit's state with it
+mkdir -p terraform/envs/$ENV/state
+cp terraform/state/terraform.tfstate terraform/envs/$ENV/state/terraform.tfstate
+
+# 2) Regenerate the unit bridge (writes envs/$ENV/*.auto.tfvars*)
+make pve
+
+# 3) Move each node's module address (repeat per node; alias is the OLD one)
+terragrunt --working-dir terraform/envs/$ENV run -- state mv \
+  'module.node_<alias>' 'module.node["<node>"]'
+
+# 4) Verify: expect NO changes
+make plan ENV=$ENV
+```
+
 ## 0. First-Time Bootstrap (Day 0)
 
 ```bash
@@ -57,7 +91,7 @@ make vault-edit      # add vault_host_root_password to group_vars/pve/vault.yml
 make host-bootstrap
 
 # 4) The run creates the terraform@pve API token and persists it to
-#    terraform/ansible.auto.tfvars (gitignored, auto-loaded by Terraform).
+#    terraform/envs/<unit>/ansible.auto.tfvars (gitignored, auto-loaded by Terraform).
 #    Optionally export PROXMOX_VE_API_TOKEN to override it.
 #    Terraform only CONSUMES the token (no import / RBAC management).
 ```
@@ -111,7 +145,7 @@ Two **independent** settings:
   (host_vars wins). Applied by the base slice's `time` task
   (`community.general.timezone` → `timedatectl` / `/etc/localtime`). An unknown
   IANA name is **warned about and skipped** (the current host timezone is kept).
-- **VM guests** — the Terraform `timezone` variable in `terraform/tfvars/terraform.tfvars`
+- **VM guests** — the Terraform `timezone` variable in `terraform/envs/<unit>/terraform.tfvars`
   (cloud-init, default `UTC`), applied at first boot. Unrelated to the host value.
 
 ```bash
@@ -122,7 +156,7 @@ make pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # applies the host tz
 
 ## Mirrors (global, all VM guests)
 
-Global Terraform variables in `terraform/tfvars/terraform.tfvars` exposed to every VM's first-boot
+Global Terraform variables in `terraform/envs/<unit>/terraform.tfvars` exposed to every VM's first-boot
 cloud-init (per-OS family; empty => official sources):
 
 - **`mirror_sites`** — name => base-URL table (SINGLE source of truth for the
@@ -184,7 +218,7 @@ same cloud-config document).
 
 ### Verified on real hardware
 **NVIDIA RTX 3050 [10de:2582] on Debian 13** — the recipe in
-`terraform/tfvars/terraform.tfvars` (`<host>.extra_runcmd`) was real-machine
+`terraform/envs/<unit>/terraform.tfvars` (`<host>.extra_runcmd`) was real-machine
 tested: purge any Debian-packaged NVIDIA driver, install the latest driver via
 NVIDIA's **CUDA apt repo** using the **open kernel modules** metapackage
 (`nvidia-open`) + `nvidia-smi` + `nvidia-container-toolkit`, then register the
@@ -294,9 +328,9 @@ any GPU metrics exporter — is deployed by the external container-stack project
 ## Add a New VM
 
 1. Pick a free IP / VMID and record it in your own IPAM
-2. Add an entry to the `vms` map in `terraform/tfvars/terraform.tfvars`
+2. Add an entry to the `vms` map in `terraform/envs/<unit>/terraform.tfvars`
    (set EXACTLY ONE of `image` = a key of the `vm_images` catalog in
-   `terraform/images.tf`, or `nixos` = a per-VM NixOS block, plus optional
+   `terraform/stacks/cluster/images.tf`, or `nixos` = a per-VM NixOS block, plus optional
    per-VM `admin_*` overrides and a `backup` block)
 3. `make apply` (runs the image precheck + on-host preparation, then creates the VM).
    For a per-VM `nixos` entry, first `make nixos-images` (builds the
@@ -329,7 +363,7 @@ compatible with each other:
 Two booleans, configurable per VM (Terraform) with a fleet default:
 
 ```hcl
-# terraform/tfvars/terraform.tfvars
+# terraform/envs/<unit>/terraform.tfvars
 vm_defaults = { console = { xtermjs = true, spice = false } }  # fleet default
 vms = {
   desktop = { ..., console = { spice = true } }  # per-VM override (SPICE)
@@ -395,7 +429,7 @@ make host-bootstrap    # pve: base/users, guarded upgrade, NUT, PBS-local
   ssh-agent (keys loaded by `make ssh-agent-load`).
   `-e ansible_user=root ...` remains an override.
 - Prints the `terraform@pve` API token secret once and persists it to
-  `terraform/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
+  `terraform/envs/<unit>/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
 
 **Path B — VM lifecycle** (Terraform)
 ```bash
@@ -496,7 +530,7 @@ PVE host or VMs.
 ## Cloud-Init VM user-data (first-boot bootstrap)
 
 At VM creation, Terraform builds a `#cloud-config` snippet per OS family
-(`terraform/modules/node/user_data/<os>.yaml.tftpl`), uploaded as a PVE snippet
+(`terraform/stacks/cluster/modules/node/user_data/<os>.yaml.tftpl`), uploaded as a PVE snippet
 and attached via `user_data_file_id`. It now carries BOTH the first-boot
 customization that the old PVE templates used to bake in (timezone, NTP, package
 mirror, base packages, qemu-guest-agent, a one-time machine-id) AND the
@@ -542,7 +576,7 @@ snippet as plaintext. Terraform hashes them at plan time (SHA-512 crypt, `$6$…
 via `modules/node/scripts/hash_password.py` (needs `python3` + `openssl` on the
 control node) with a deterministic per-VM salt, and the user-data uses
 `hashed_passwd` (cloud-init) / `passwd` (FreeBSD nuageinit). The plaintext still
-lives in `terraform/tfvars/terraform.tfvars` and in the Terraform **state** — protect those with
+lives in `terraform/envs/<unit>/terraform.tfvars` and in the Terraform **state** — protect those with
 state encryption (see "Secrets & State") and prefer SSH keys over passwords.
 
 ## VM base images (Terraform image catalog)
@@ -550,10 +584,10 @@ state encryption (see "Secrets & State") and prefer SSH keys over passwords.
 There are **no Ansible-built PVE templates** anymore (except NixOS, see below).
 Terraform downloads the official cloud images and imports them directly as the
 VM disk — no `qm template`, no clone. The catalog is `vm_images` in
-`terraform/images.tf`; each VM picks one with `vms.<name>.image`.
+`terraform/stacks/cluster/images.tf`; each VM picks one with `vms.<name>.image`.
 
 ```hcl
-# terraform/tfvars/terraform.tfvars
+# terraform/envs/<unit>/terraform.tfvars
 vms = {
   web-01 = { vm_id = 401, node_name = "pve-a", image = "debian-13-generic", cores = 2, memory_mb = 2048 }
   db-01  = { vm_id = 402, node_name = "pve-a", image = "debian-13-generic", cores = 4, memory_mb = 8192 }
@@ -720,11 +754,12 @@ Two modes (each VM sets EXACTLY ONE of `vms.<name>.image` / `vms.<name>.nixos`):
 
 ## Terraform: choosing an image per VM + precheck
 
-Terraform never builds templates — it imports cloud images directly. The per-node
-topology is NOT hand-written: the pve role's base slice generates the gitignored
-`terraform/inventory.auto.tfvars` (auto-loaded by Terraform) and
-`terraform/nodes.auto.tf` (provider aliases + one module per node) from the PVE
-inventory (`ansible_host`, `vm_storage_id`).
+Terraform never builds templates — it imports cloud images directly. The per-unit
+topology is NOT hand-written: the pve role's base slice generates, per unit, the
+gitignored `terraform/envs/<unit>/inventory.auto.tfvars` (auto-loaded by
+Terraform/Terragrunt) with the unit's single `endpoint` + its `nodes` map, from
+the PVE inventory (`ansible_host`, `vm_storage_id`, host/group var
+`terraform_env`).
 
 - Each VM declares `vms.<name>.image` (a key of `vm_images`) and
   `vms.<name>.node_name` (the PVE node) — both REQUIRED, no defaults.
@@ -736,14 +771,11 @@ inventory (`ansible_host`, `vm_storage_id`).
   exist (for prepared images). `terraform_data.image_prepare` then prepares
   archives on the host before the VM imports them.
 
-The generated `terraform/inventory.auto.tfvars` (do not edit) looks like:
+The generated `terraform/envs/<unit>/inventory.auto.tfvars` (do not edit) looks like:
 
 ```hcl
-# standalone mode
-node_endpoint = {
-  "pve-a" = "https://192.0.2.10:8006/"
-}
-# cluster mode instead emits: cluster_endpoint = "https://192.0.2.10:8006/"
+# One unit has exactly one endpoint (the cluster leader, or the single node).
+endpoint = "https://192.0.2.10:8006/"
 
 nodes = {
   "pve-a" = {
@@ -753,13 +785,13 @@ nodes = {
 }
 ```
 
-And `terraform/tfvars/terraform.tfvars` only keeps the per-VM business data (see "VM base images"
+And `terraform/envs/<unit>/terraform.tfvars` only keeps the per-VM business data (see "VM base images"
 above for the full example).
 
 ## Secrets & State (Terraform / OpenTofu)
 
 The `admin_user` / `admin_password` / `root_password` variables are `sensitive` (display
-redaction **only**): they stay plaintext in the gitignored `terraform/tfvars/terraform.tfvars` and
+redaction **only**): they stay plaintext in the gitignored `terraform/envs/<unit>/terraform.tfvars` and
 in the local state. `ephemeral` + write-only cannot be used here because
 bpg/proxmox has no write-only attribute for the cloud-init snippet / VM user
 fields. See
@@ -860,13 +892,13 @@ a **plaintext** state, hence the rollback templates.
 state is protected only by a backend with encryption at rest (e.g. S3 `encrypt`
 + access control). Keep secrets out of Git and prefer a remote backend.
 
-**State backend (optional).** Default is `local` (state under `terraform/state/`);
-remote is opt-in:
+**State backend (optional).** Default is `local` (state under
+`terraform/envs/<unit>/state/`); remote is opt-in:
 
 ```bash
 cp terraform/backends/s3.tfbackend.example terraform/backends/s3.tfbackend  # fill in
-make init  TF_BACKEND=s3     # generates terraform/backend.auto.tf, then init
-make apply TF_BACKEND=s3
+make init  ENV=cluster-1 TF_BACKEND=s3   # root.hcl generates the unit backend, then init
+make apply ENV=cluster-1 TF_BACKEND=s3
 ```
 
 `TF_BACKEND=s3` covers AWS S3 **and** any S3-compatible store (MinIO, Ceph RGW,
@@ -915,7 +947,7 @@ is gitignored; `make lock-restore` restores the correct one for `TF`
   persists it in the VM config, which would otherwise be a perpetual in-place
   diff. Linux/other guests keep `q35` (the runtime `+pveN` resolution is not
   stored), so this ignore is a no-op for them. See
-  `modules/node/main.tf` (the `lifecycle` block) for the full rationale.
+  `stacks/cluster/modules/node/main.tf` (the `lifecycle` block) for the full rationale.
 - **Scope**: Terraform manages the PVE-level VM definition (hardware, cloud-init
   payload). It does **not** manage anything inside the guest (packages, services,
   users/config created after first boot); the cloud-init snippet only takes effect
@@ -1026,7 +1058,7 @@ The pve role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:
 - the **`terraform@pve` bootstrap API token**, granted a least-privilege
   **custom role** (`TerraformProvisioner`: all VM.* + Datastore.* + `Sys.Audit`;
   the provider manages no RBAC, so no `Permissions.Modify`), persisting the
-  secret to the gitignored `terraform/ansible.auto.tfvars` (auto-loaded by
+  secret to the gitignored `terraform/envs/<unit>/ansible.auto.tfvars` (auto-loaded by
   Terraform) and printing it once. Terraform only consumes it.
 - the operator **`<host_ssh_identities.admin.user>@pam`** identity -> Administrator
   (ACL at `/`), created only when `host_admin_enabled` is set (the admin
@@ -1132,7 +1164,7 @@ pvesh get /cluster/mapping/{pci,usb} --output-format json
         ▼  stdin {"pci":[...], "usb":[...]}
 roles/pve/files/mapping_bridge.py   (control node, stdlib only)
         ▼
-terraform/passthrough.auto.tfvars.json   { "pci_mappings": {...}, "usb_mappings": {...} }
+terraform/envs/<unit>/passthrough.auto.tfvars.json   { "pci_mappings": {...}, "usb_mappings": {...} }
         ▼  Terraform auto-loads *.auto.tfvars.json
 var.pci_mappings / var.usb_mappings -> modules/node
         ▼
@@ -1583,7 +1615,7 @@ After the PBS side is ready:
 
 2. **Per-VM backup jobs** (Terraform, `proxmox_backup_job`): declare a
    `backup = { storage = ..., schedule?, keep_daily?, keep_weekly?,
-   keep_monthly? }` block on the VM in `terraform/tfvars/terraform.tfvars`
+   keep_monthly? }` block on the VM in `terraform/envs/<unit>/terraform.tfvars`
    (`vms` map). Use `pbs-local` for the local datastore. Defaults: snapshot/zstd,
    nightly `02:00` (PVE systemd-calendar event, NOT cron), GFS retention
    (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`). Omit the block → no
