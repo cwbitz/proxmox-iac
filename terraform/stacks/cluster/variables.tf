@@ -1,7 +1,8 @@
-# Terraform variables. Assign real values in terraform/tfvars/terraform.tfvars
-# (gitignored). [REQUIRED] = you must set it; [OPTIONAL] = has a working default.
+# Terraform variables (shared cluster stack). Assign real values per unit in
+# terraform/envs/<unit>/tfvars/terraform.tfvars (gitignored).
+# [REQUIRED] = you must set it; [OPTIONAL] = has a working default.
 
-# --- Connection (one provider per node; see providers.tf / nodes.auto.tf) -----
+# --- Connection (one endpoint per unit; see providers.tf) --------------------
 
 variable "tls_insecure" {
   description = "[OPTIONAL] Skip TLS verification (self-signed PVE cert)"
@@ -87,7 +88,7 @@ variable "vm_image_mirror_root" {
 # OS user and all PVE RBAC). Set explicitly to create the VM admin user; empty
 # => no admin user in the VM.
 # Both are sensitive: plan/apply output is redacted. NOTE: `sensitive` is display
-# redaction only — values remain plaintext in terraform/tfvars/terraform.tfvars and in the state
+# redaction only — values remain plaintext in terraform/envs/<unit>/terraform.tfvars and in the state
 # file. At-rest protection is a separate concern (roadmap: SOPS / encrypted state).
 
 variable "admin_user" {

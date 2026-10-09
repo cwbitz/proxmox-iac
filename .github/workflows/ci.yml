@@ -20,12 +20,28 @@ jobs:
         with:
           install: true
           cache: true
-      - name: Format check
+      - name: Format check (Terraform)
         run: terraform fmt -check -recursive terraform
-      - name: Init (no backend)
-        run: terraform -chdir=terraform init -backend=false -input=false
-      - name: Validate
-        run: terraform -chdir=terraform validate -no-color
+      - name: Format check (Terragrunt)
+        run: |
+          cd terraform
+          terragrunt hcl format --check
+      - name: Init + validate (shared stack)
+        run: |
+          terraform -chdir=terraform/stacks/cluster init -backend=false -input=false
+          terraform -chdir=terraform/stacks/cluster validate -no-color
+      - name: Validate unit wiring (Terragrunt)
+        env:
+          TG_TF_PATH: terraform
+        run: terragrunt --working-dir terraform/envs/cluster-1 run -- validate -no-color
+      - name: TFLint
+        run: tflint --chdir=terraform --recursive --config "$PWD/.tflint.hcl"
+      - name: terraform-docs check
+        run: terraform-docs --config .terraform-docs.yml --output-check terraform/stacks/cluster/modules/node
+      - name: Terraform test (node module)
+        run: |
+          terraform -chdir=terraform/stacks/cluster/modules/node init -backend=false -input=false
+          terraform -chdir=terraform/stacks/cluster/modules/node test
 
   ansible:
     name: Ansible lint / syntax
@@ -105,10 +121,10 @@ jobs:
           cache: true
       - name: Upgrade providers and lock the supported platforms
         run: |
-          terraform -chdir=terraform init -upgrade -backend=false -input=false
-          terraform -chdir=terraform providers lock -platform=linux_amd64 -platform=linux_arm64
+          terraform -chdir=terraform/stacks/cluster init -upgrade -backend=false -input=false
+          terraform -chdir=terraform/stacks/cluster providers lock -platform=linux_amd64 -platform=linux_arm64
       - name: Save the per-tool lock
-        run: make lock-save TF=terraform
+        run: cp terraform/stacks/cluster/.terraform.lock.hcl terraform/.terraform.lock.hcl.terraform
       - name: Commit the lockfile
         uses: stefanzweifel/git-auto-commit-action@v7
         with:
@@ -134,10 +150,10 @@ jobs:
           cache: true
       - name: Upgrade providers and lock the supported platforms
         run: |
-          tofu -chdir=terraform init -upgrade -backend=false -input=false
-          tofu -chdir=terraform providers lock -platform=linux_amd64 -platform=linux_arm64
+          tofu -chdir=terraform/stacks/cluster init -upgrade -backend=false -input=false
+          tofu -chdir=terraform/stacks/cluster providers lock -platform=linux_amd64 -platform=linux_arm64
       - name: Save the per-tool lock
-        run: make lock-save TF=tofu
+        run: cp terraform/stacks/cluster/.terraform.lock.hcl terraform/.terraform.lock.hcl.opentofu
       - name: Commit the lockfile
         uses: stefanzweifel/git-auto-commit-action@v7
         with:

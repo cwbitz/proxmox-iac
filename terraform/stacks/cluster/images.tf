@@ -30,7 +30,7 @@
 # PVE node); adjust if your network differs.
 
 variable "vm_images" {
-  description = "[OPTIONAL] Terraform-native VM image catalog. `vms.<name>.image` selects an entry. Override any entry in terraform/tfvars/terraform.tfvars; add your own."
+  description = "[OPTIONAL] Terraform-native VM image catalog. `vms.<name>.image` selects an entry. Override any entry in terraform/envs/<unit>/terraform.tfvars; add your own."
   type = map(object({
     os      = string
     method  = string
@@ -150,7 +150,7 @@ variable "vm_images" {
       os        = "none"
       method    = "iso"
       prepare   = "none"
-      file_name = "TrueNAS-SCALE-25.10.3.1.img"
+      file_name = "TrueNAS-SCALE-25.10.7.img"
       ostype    = "l26"
     }
     "openwrt" = {

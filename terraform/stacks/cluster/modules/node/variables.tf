@@ -5,6 +5,7 @@
 # --- Provider ----------------------------------------------------------------
 
 terraform {
+  required_version = ">= 1.9.0" # cross-variable input validation
   required_providers {
     proxmox = {
       source = "bpg/proxmox"
@@ -253,7 +254,7 @@ variable "vms" {
     # Static networking needs BOTH ip_cidr and gateway; DHCP needs neither.
     condition = alltrue([
       for name, vm in var.vms :
-      (trimspace(coalesce(vm.ip_cidr, "")) == "") == (trimspace(coalesce(vm.gateway, "")) == "")
+      (try(trimspace(vm.ip_cidr), "") == "") == (try(trimspace(vm.gateway), "") == "")
     ])
     error_message = "vms.<name>: set BOTH ip_cidr and gateway (static IP) or NEITHER (DHCP) — defining only one is not allowed."
   }

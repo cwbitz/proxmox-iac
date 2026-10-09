@@ -15,6 +15,11 @@ python 3.11.15
 ansible-core 2.19.11
 terraform 1.15.7
 opentofu 1.12.3
+terragrunt 1.1.6
+
+# Terraform-side linting/docs (pinned so local == CI).
+tflint 0.64.0
+terraform-docs 0.24.0
 
 # Lint tools, pinned so local and CI use one version.
 pipx:ansible-lint 26.6.0

@@ -4,9 +4,9 @@
 #
 # This file is NOT auto-loaded (only `*.auto.tfvars` are, and this is a
 # `.example`). Use it as a menu: copy the block(s) you need into the `vms` map
-# of terraform/tfvars/terraform.tfvars and adjust vm_id / node_name / IPAM / sizes.
+# of terraform/envs/<unit>/terraform.tfvars and adjust vm_id / node_name / IPAM / sizes.
 #
-# Image keys come from the `vm_images` catalog in terraform/images.tf:
+# Image keys come from the `vm_images` catalog in terraform/stacks/cluster/images.tf:
 #   method "import" = official uncompressed qcow2, imported directly
 #   method "iso"    = prepared on the host (Kali/FreeBSD) or prebuilt (NixOS)
 #
@@ -30,7 +30,7 @@
 #     docs/runbooks.md.
 #   * `user_data_extra` adds a per-INSTANCE cloud-init document (cloud-init
 #     families only), merged with the base via a MIME multipart — e.g. a
-#     passed-through GPU's guest driver. See terraform/tfvars/terraform.tfvars.example.
+#     passed-through GPU's guest driver. See terraform/envs/cluster-1/terraform.tfvars.example.
 #   * hardware knobs default to: machine_type="q35", cpu_type="host",
 #     bios="seabios", nic_model="virtio", scsihw="virtio-scsi-pci",
 #     disk_discard=true, disk_iothread=false, disk_ssd=false. Override per OS
@@ -75,7 +75,7 @@
 # }
 #
 # --- Overriding an image -----------------------------------------------------
-# The catalog lives in terraform/images.tf; override an entry here to change
+# The catalog lives in terraform/stacks/cluster/images.tf; override an entry here to change
 # where the disk comes from. For PREBUILT images (Windows, TrueNAS, ...) the
 # simplest path is the default: put the installed disk on the image storage as
 # `<name>.img` and nothing here needs overriding. The file CONTENT may be

@@ -11,22 +11,28 @@
 terraform.rc
 
 # Real tfvars files carry secrets; only *.example templates are committed.
-# Operator tfvars live in terraform/tfvars/ (generated *.auto.tfvars stay in the
-# Terraform root module dir, where Terraform auto-loads them).
+# Operator tfvars live at terraform/envs/<unit>/terraform.tfvars (gitignored);
+# Terragrunt copies the unit dir into its cache, so Terraform auto-loads it
+# there, together with the generated *.auto.tfvars / *.auto.tfvars.json.
+terraform/envs/*/terraform.tfvars
+# Legacy single-root operator tfvars (pre env-per-unit migration); ignored so a
+# leftover file can never be committed. Move it to envs/<unit>/terraform.tfvars.
 terraform/tfvars/terraform.tfvars
-terraform/*.auto.tfvars
+terraform/**/*.auto.tfvars
 # Generated JSON tfvars (Ansible -> Terraform bridge, e.g. the PCI/USB
 # resource-mapping table passthrough.auto.tfvars.json).
-terraform/*.auto.tfvars.json
-# Generated per-node topology (provider aliases + modules), written by the pve role.
-terraform/*.auto.tf
-# Generated OpenTofu encryption config (key provider selection by `make encryption`).
-terraform/*.auto.tofu
+terraform/**/*.auto.tfvars.json
+# Generated per-unit backend/encryption config, written by Terragrunt root.hcl.
+terraform/**/*.auto.tf
+# Generated OpenTofu encryption config (key provider selection by ENCRYPTION).
+terraform/**/*.auto.tofu
+# Terragrunt download/working cache.
+**/.terragrunt-cache/
 
-# Active provider lock is tool-specific (Terraform vs OpenTofu). The per-tool
-# copies (terraform/.terraform.lock.hcl.terraform|opentofu) are committed and
-# restored by `make lock-restore` / recorded by `make lock-save`.
-terraform/.terraform.lock.hcl
+# Active provider lock is per-tool and per-unit; restored by `make lock-restore`.
+# The per-tool copies (terraform/.terraform.lock.hcl.terraform|opentofu) are
+# committed.
+terraform/**/.terraform.lock.hcl
 # Real S3/backend configs carry endpoints/keys; only *.example is committed.
 terraform/backends/*.tfbackend
 
@@ -70,6 +76,9 @@ ansible/inventory/group_vars/**/vault.yml
 # All vault*.yml stay OUT of the repo (secrets are local-only, not committed).
 # Only *.example templates are committed.
 !**/*.example
+# The shared helpers role's read/write vault tasks are code, not secret data.
+!ansible/roles/helpers/tasks/read_vault.yml
+!ansible/roles/helpers/tasks/write_vault.yml
 
 # ===== Python / tooling =====
 __pycache__/

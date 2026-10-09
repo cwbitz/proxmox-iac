@@ -1,7 +1,10 @@
 # ============================================================
-# terraform/tfvars/terraform.tfvars.example
-# Copy to terraform/tfvars/terraform.tfvars (gitignored) and fill in real values.
-# [REQUIRED] = must set; [OPTIONAL] = has a working default.
+# terraform/envs/cluster-1/terraform.tfvars.example
+# Copy to terraform/envs/cluster-1/terraform.tfvars (gitignored) and fill
+# in real values. [REQUIRED] = must set; [OPTIONAL] = has a working default.
+#
+# This file belongs to ONE unit (terraform/envs/cluster-1). To add another
+# independent PVE cluster/node, copy the whole envs/cluster-1 unit directory.
 #
 # Addresses below use the RFC 5737 documentation range (192.0.2.0/24) —
 # placeholders. Keep your own IPAM.
@@ -10,19 +13,17 @@
 # (one fully-commented `vms` block per supported OS image).
 #
 # Auto-generated bridge files (do NOT set their keys here):
-#   terraform/ansible.auto.tfvars    -> api_token          (make host-bootstrap)
-#   terraform/inventory.auto.tfvars  -> cluster_endpoint / node_endpoint / nodes
-#                                       (pve role, from the PVE inventory)
-#   terraform/nodes.auto.tf          -> provider aliases + one module per node
-#                                       (pve role)
+#   terraform/envs/cluster-1/ansible.auto.tfvars     -> api_token      (make host-bootstrap)
+#   terraform/envs/cluster-1/inventory.auto.tfvars   -> endpoint/nodes (pve role, from inventory)
+#   terraform/envs/cluster-1/passthrough.auto.tfvars.json -> pci/usb mappings (pve role)
 #
 # Credentials may also come from env (empty -> env fallback):
 #   PROXMOX_VE_ENDPOINT / PROXMOX_VE_API_TOKEN
 # ============================================================
 
-# PVE connection settings. Endpoints are NOT set here: the pve role emits
-# `cluster_endpoint` (cluster mode) or `node_endpoint` (standalone) from the
-# inventory. NOTE: we avoid a generic `proxmox_*` prefix because the Proxmox
+# PVE connection settings. The endpoint is NOT set here: the pve role emits the
+# unit's single `endpoint` from the inventory (the cluster leader, or the sole
+# node). NOTE: we avoid a generic `proxmox_*` prefix because the Proxmox
 # product line also includes PBS and PMG.
 tls_insecure       = true          # [OPTIONAL] skip TLS verification (self-signed PVE cert)
 ssh_user           = "terraform"   # [OPTIONAL] dedicated provider SSH user (never root)
@@ -130,6 +131,17 @@ vm_defaults = {
 # built by `make nixos-images` (which first runs `make nixos-sync`,
 # the generated Terraform -> Nix bridge). The flake ref must be a local `path:`
 # (see group_vars/pve/vault.example -> vault_nixos_flake_ref).
+#
+# MULTI-HOST PLACEMENT: this file is the ONE `vms` map for the unit
+# `cluster-1`. A unit may span several PVE hosts (a cluster): each VM's
+# `node_name` (a key of the generated `nodes` map) selects which host runs it,
+# and the stack fans the map out to one `module "node"` per host. So hosts get
+# DIFFERENT VMs with DIFFERENT attributes from this single file — no per-host
+# tfvars. `vm_id` must be unique within the unit; `ip_cidr` is the unit's IPAM.
+# Two INDEPENDENT clusters are two units (two envs/<unit>/ dirs + states), not
+# two node_names. Example (unit with nodes `pve-node-1` + `pve-node-2`):
+#   pve-web-01  = { vm_id = 210, node_name = "pve-node-1", image = "...", ip_cidr = "192.0.2.21/24", gateway = "192.0.2.1" }
+#   pve-gpu-01  = { vm_id = 310, node_name = "pve-node-2", image = "...", ip_cidr = "192.0.2.31/24", gateway = "192.0.2.1", cores = 8 }
 vms = {
   nas-01 = {
     vm_id        = 201
@@ -196,7 +208,7 @@ vms = {
     # per-OS/per-vendor drivers (they differ too much across OSes and hardware).
     # Put your own commands here. The only combo verified on real hardware is an
     # NVIDIA RTX 3050 [10de:2582] on Debian; the tested recipe (see
-    # terraform/tfvars/terraform.tfvars) also registers the Docker nvidia runtime durably with a
+    # envs/cluster-1/terraform.tfvars) also registers the Docker nvidia runtime durably with a
     # systemd path+oneshot pair, so it survives reboots and daemon.json rewrites
     # (docs/runbooks.md -> GPU passthrough). AMD/Intel and other OS/vendor
     # combinations in these examples are ILLUSTRATIVE ONLY — configure and debug
