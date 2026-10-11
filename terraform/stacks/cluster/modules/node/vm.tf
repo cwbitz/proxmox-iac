@@ -1,6 +1,19 @@
 
 # --- Per-VM VM resource -------------------------------------------------------
 
+# Image-identity trigger: the VM disk is populated via disk.import_from /
+# file_id, which are applied ONLY at creation time. Changing vms.<name>.image
+# (or the per-VM `nixos` image) therefore would NOT recreate the VM on its own —
+# Terraform would update in place and keep the OLD OS disk. This per-VM
+# terraform_data encodes the resolved image key so the VM can force a
+# replacement when it changes (see `replace_triggered_by` in the VM lifecycle).
+resource "terraform_data" "vm_image_identity" {
+  for_each = var.vms
+  triggers_replace = {
+    image = local.vm_image_key[each.key]
+  }
+}
+
 resource "proxmox_virtual_environment_vm" "this" {
   for_each = var.vms
 
@@ -32,6 +45,11 @@ resource "proxmox_virtual_environment_vm" "this" {
   # See docs/runbooks.md -> "Terraform state & drift".
   lifecycle {
     ignore_changes = [machine]
+
+    # Recreate the VM when the selected base image changes. disk.import_from /
+    # file_id only take effect at creation, so without this an image swap would
+    # update in place and leave the OLD OS disk (see vm_image_identity above).
+    replace_triggered_by = [terraform_data.vm_image_identity[each.key]]
 
     # `passthrough` entries must reference a mapping that exists in the table
     # Ansible generated (terraform/passthrough.auto.tfvars.json) ...
