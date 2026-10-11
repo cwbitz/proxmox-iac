@@ -28,6 +28,14 @@
 # Mirrors: images come from official sources where fast enough. The Arch and
 # FreeBSD images use fast CN mirrors (the official hosts are slow/stall from the
 # PVE node); adjust if your network differs.
+#
+# IMMUTABLE URLS (IMPORTANT): pin a DATED/versioned image URL — Ubuntu
+# `.../releases/<ver>/release-<YYYYMMDD>/...`, Debian `.../<suite>/<YYYYMMDD>-<build>/...`,
+# Rocky `.../Rocky-<ver>-GenericCloud-<rel>-<date>.x86_64.qcow2` — so the checksum
+# pin stays STABLE and the catalog never needs editing on a rolling release.
+# Do NOT pair a rolling `latest`/`release` URL with a `checksum`: the upstream
+# image changes in place and the pin drifts (image_verify then fails). If you
+# really want a rolling URL, omit `checksum` (no integrity pin) instead.
 
 variable "vm_images" {
   description = "[OPTIONAL] Terraform-native VM image catalog. `vms.<name>.image` selects an entry. Override any entry in terraform/envs/<unit>/terraform.tfvars; add your own."
@@ -51,18 +59,19 @@ variable "vm_images" {
   }))
   default = {
     "debian-13-generic" = {
-      os        = "debian"
-      method    = "import"
-      url       = "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-amd64.qcow2"
-      file_name = "debian-13-generic-amd64.qcow2"
-      checksum  = "b6e3a4dac69b38d55a763b1752e8fd7bb12e3948672a79fee4ef13fa53839d2f"
+      os                 = "debian"
+      method             = "import"
+      url                = "https://cloud.debian.org/images/cloud/trixie/20261001-2618/debian-13-generic-amd64-20261001-2618.qcow2"
+      file_name          = "debian-13-generic-amd64.qcow2"
+      checksum           = "6f0f93335bdef4ccf523c4317cc663ea52ca23b862667785f3d6d186ab4674a937385ccff0c55996b4b2e4c19e440cdf211e2a75ffa2f6548037ab43950c841d"
+      checksum_algorithm = "sha512"
     }
     "ubuntu-26.04-genericcloud" = {
       os        = "debian"
       method    = "import"
-      url       = "https://cloud-images.ubuntu.com/releases/26.04/release/ubuntu-26.04-server-cloudimg-amd64.img"
+      url       = "https://cloud-images.ubuntu.com/releases/26.04/release-20260927/ubuntu-26.04-server-cloudimg-amd64.img"
       file_name = "ubuntu-26.04-server-cloudimg-amd64.qcow2"
-      checksum  = "4908fb59ccd4e87ae4e8e973b7ef56f535448eacb24a87fd787270c0048987bc"
+      checksum  = "8800651811af9a85465ad1d552add729947bb16488dddb4a9b5305a3d97332b2"
     }
     "rocky-10-genericcloud" = {
       os        = "rhel"
