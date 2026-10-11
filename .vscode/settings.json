@@ -1,4 +1,7 @@
 {
+  "files.associations": {
+    "*.tftpl": "plaintext"
+  },
   "python.analysis.exclude": [
     "**/ansible/collections/**",
     "**/ansible/.ansible/**"

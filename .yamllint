@@ -23,6 +23,7 @@ rules:
 
 ignore:
   - "*.tpl"
+  - "*.tftpl"
   - "*.j2"
   # Installed collections / local runtime caches are third-party or generated.
   - "ansible/collections/"
