@@ -103,7 +103,7 @@ resource "terraform_data" "image_prepare" {
         "sudo -n bash -c 'set -e; cd \"$iso_dir\"; \
          rm -f \"${each.value.file_name}\" \"${each.value.archive_name}\" disk.raw disk.qcow2; \
          curl -fL --retry 3 --retry-delay 5 --connect-timeout 15 -o \"${each.value.archive_name}\" \"${local.image_url[each.key]}\"; \
-         %{if try(each.value.checksum, "") != ""}echo ${each.value.checksum}  ${each.value.archive_name} | sha256sum -c -; %{endif}\
+         %{if try(each.value.checksum, "") != ""}echo ${each.value.checksum}  ${each.value.archive_name} | ${each.value.checksum_algorithm == "sha512" ? "sha512sum" : "sha256sum"} -c -; %{endif}\
          %{if each.value.prepare == "xz"}xz -dc \"${each.value.archive_name}\" > disk.qcow2; qemu-img convert -f qcow2 -O raw disk.qcow2 \"${each.value.file_name}\"; rm -f disk.qcow2; \
          %{endif}%{if each.value.prepare == "tar-qcow2"}tar -xf \"${each.value.archive_name}\"; mv -f disk.raw \"${each.value.file_name}\"; \
          %{endif}rm -f \"${each.value.archive_name}\" disk.raw disk.qcow2; \
@@ -142,8 +142,8 @@ resource "terraform_data" "image_verify" {
         "sudo -n pvesh get /storage/${var.image_storage_id} --output-format json" \
         | python3 -c 'import sys,json;print(json.load(sys.stdin)["path"])')
       printf '%s  %s\n' '${each.value.checksum}' "$dir/import/${each.value.file_name}" \
-        | ssh $ssh_opts ${var.ssh_user}@${var.node.host} "sudo -n sha256sum -c -"
-      echo "verified ${each.value.file_name} (sha256) on ${var.node_hostname}"
+        | ssh $ssh_opts ${var.ssh_user}@${var.node.host} "sudo -n ${each.value.checksum_algorithm == "sha512" ? "sha512sum" : "sha256sum"} -c -"
+      echo "verified ${each.value.file_name} (${each.value.checksum_algorithm}) on ${var.node_hostname}"
     EOT
   }
 }
