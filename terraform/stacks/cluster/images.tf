@@ -140,7 +140,7 @@ variable "vm_images" {
       os           = "freebsd"
       method       = "iso"
       prepare      = "xz"
-      url          = "https://mirrors.huaweicloud.com/freebsd/releases/VM-IMAGES/15.1-RELEASE/amd64/Latest/FreeBSD-15.1-RELEASE-amd64-BASIC-CLOUDINIT-ufs.qcow2.xz"
+      url          = "https://download.freebsd.org/releases/VM-IMAGES/15.1-RELEASE/amd64/Latest/FreeBSD-15.1-RELEASE-amd64-BASIC-CLOUDINIT-ufs.qcow2.xz"
       archive_name = "freebsd-15.1-cloudinit-tar.img"
       file_name    = "freebsd-15.1-cloudinit.img"
       ostype       = "other"
