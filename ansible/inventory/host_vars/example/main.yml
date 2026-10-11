@@ -170,7 +170,7 @@ pcie_passthrough_devices:
 #   vendor_device: "<vendor:device>"
 #   pci_address: "<BDF>"
 #
-# # --- SAS/SATA HBA (TrueNAS SCALE owns the disks) — LSI/Broadcom/Dell PERC
+# # --- SAS/SATA HBA (the NAS/storage VM owns the disks) — LSI/Broadcom/Dell PERC
 # - name: hba
 #   vendor_device: "<vendor:device>"   # e.g. an LSI/Broadcom SAS controller
 #   pci_address: "<BDF>"               # this host's controller BDF

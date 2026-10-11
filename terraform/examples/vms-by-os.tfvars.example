@@ -309,33 +309,6 @@ vms = {
   # Configure the guest (network, storage, services) inside the guest itself.
   # The image file must exist in <image_storage_id>:iso/ (precheck enforces it).
   # ==========================================================================
-  # TrueNAS SCALE (family: none | method: iso + prepare none | min disk 16 GB).
-  # Boots the installed disk `TrueNAS-SCALE-25.10.3.1.img` (named after the
-  # source installer ISO); os="none" means NO cloud-init and NO user-data —
-  # configure the guest from its console / Web UI. UEFI WITHOUT Secure Boot: the
-  # TrueNAS bootloader is unsigned, so Secure Boot MUST stay off.
-  # Build the disk once (see docs/runbooks.md -> "TrueNAS installed disk").
-  # Minimal runnable: 2 cores / 8192 MB / 16 GB (TrueNAS SCALE minimums).
-  # ==========================================================================
-  # truenas-01 = {
-  #   vm_id         = 1201
-  #   node_name     = "pve-node-1"
-  #   image         = "truenas-scale"
-  #   cores         = 2
-  #   memory_mb     = 8192
-  #   disk_size_gb  = 16              # >= the installed disk's base size
-  #   bios          = "ovmf"          # TrueNAS SCALE expects UEFI
-  #   secure_boot   = false           # unsigned bootloader — MUST stay off
-  #   disk_discard  = false           # TrueNAS manages ZFS; don't advertise TRIM
-  #   scsihw        = "virtio-scsi-single"
-  #   disk_iothread = true
-  #   agent_enabled = false           # no guest agent by default
-  #   tags          = ["truenas", "storage"]
-  #   # Real deployments: pass the HBA through (create the `hba` PVE mapping first).
-  #   # passthrough = [{ name = "hba" }]
-  #   # os="none": no cloud-init, so `packages` does not apply.
-  # }
-
   # openwrt-01 = {                     # OpenWrt x86-64 combined EFI image
   #   vm_id         = 1202
   #   node_name     = "pve-node-1"
@@ -379,21 +352,15 @@ vms = {
   #   ]
   # }
   #
-  # --- TrueNAS SCALE with the SAS HBA (all disks live behind it) -------------
-  # truenas-disk = {
-  #   vm_id         = 1101
-  #   node_name     = "pve-node-1"
-  #   image         = "truenas-scale"
-  #   cores         = 4
-  #   memory_mb     = 16384
-  #   disk_size_gb  = 16
-  #   bios          = "ovmf"
-  #   secure_boot   = false          # unsigned bootloader
-  #   disk_discard  = false
-  #   scsihw        = "virtio-scsi-single"
-  #   disk_iothread = true
-  #   agent_enabled = false
-  #   passthrough   = [{ name = "hba" }]   # -> hostpci0
+  # --- NAS / ZFS storage VM with the SAS HBA (all data disks live behind it) --
+  # storage-01 = {
+  #   vm_id        = 1101
+  #   node_name    = "pve-node-1"
+  #   image        = "debian-13-generic"
+  #   cores        = 4
+  #   memory_mb    = 8192
+  #   disk_size_gb = 32              # boot disk only; data disks come via the HBA
+  #   passthrough  = [{ name = "hba" }]   # -> hostpci0
   # }
   #
   # --- Multiple GPUs: one mapping name each; list order = hostpci slots ------

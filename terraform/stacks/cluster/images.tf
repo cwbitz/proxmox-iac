@@ -174,13 +174,6 @@ variable "vm_images" {
     # The file is named after the SOURCE installer ISO (stem + .img). Place the
     # installed disk on the image storage as `<name>.img` (prepare "none"); the
     # content may be qcow2/raw/vhdx/vmdk and is auto-detected at import.
-    "truenas-scale" = {
-      os        = "none"
-      method    = "iso"
-      prepare   = "none"
-      file_name = "TrueNAS-SCALE-25.10.7.img"
-      ostype    = "l26"
-    }
     "openwrt" = {
       os        = "none"
       method    = "iso"

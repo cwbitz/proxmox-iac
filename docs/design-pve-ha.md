@@ -156,12 +156,12 @@ still pinned by `node_name` (no automatic failover yet).
   datastore so any cluster node can start any VM; enables live migration +
   real self-heal.
 - **Deliberate conflict with the current storage convention** ("PVE host runs
-  NO ZFS; TrueNAS SCALE VM owns all ZFS via HBA passthrough"): introducing Ceph
-  means PVE hosts take back a storage role. Decide the boundary in this design
-  before any implementation:
+  NO ZFS; the storage VM `storage-1` owns all ZFS via HBA passthrough"):
+  introducing Ceph means PVE hosts take back a storage role. Decide the boundary
+  in this design before any implementation:
   - Option A: Ceph OSDs on the PVE hosts on disks NOT passed through to the
-    TrueNAS VM (PVE keeps some internal disks for Ceph; TrueNAS keeps ZFS for
-    media/backup).
+    storage VM `storage-1` (PVE keeps some internal disks for Ceph; the
+    storage VM keeps ZFS for media/backup).
   - Option B: Ceph on separate small hosts (mirrors the "PBS mini-PC" idea) —
     keeps the PVE hosts disk-less, at extra hardware cost.
 - Ceph itself prefers ≥ 3 monitors and ≥ 3 OSD hosts; see the quorum note §5.

@@ -640,7 +640,6 @@ Notes:
 | `nixos-generic` | nixos | iso / none (shared fallback; built by `make nixos-images`) | needs builder |
 | `nixos-<vm>` (synthesized) | nixos | iso / none (per-VM, from `vms.<name>.nixos`) | needs builder |
 | `windows-11` | windows | iso / none (hand-built installed disk uploaded as `.img`) | needs image |
-| `truenas-scale` | none | iso / none (prebuilt installed disk; NO cloud-init) | place image |
 | `openwrt` | none | iso / none (prebuilt; NO cloud-init) | place image |
 
 Notes:
@@ -665,39 +664,19 @@ Notes:
   family, per-VM `tpm`/`bios=ovmf` (opt-in `secure_boot`), prebuilt disk
   `prepare="none"`). **macOS is NOT supported** (no cloud-init/cloudbase-init;
   OpenCore hackintosh boot is not a cloud-image workflow).
-- **Non-cloud-init images (`os = "none"`)**: TrueNAS, OpenWrt, … are imported
+- **Non-cloud-init images (`os = "none"`)**: OpenWrt, … are imported
   **verbatim** — no cloud-init drive and no user-data are injected; configure the
   guest internally. They use `method = "iso"` + `prepare = "none"`. Build the
   installed disk by hand (e.g. install on Hyper-V/VMware), convert it to `.img`,
-  and upload it to the PVE `iso` storage (TrueNAS Scale included). Their EFI
-  bootloaders are unsigned, so leave `secure_boot = false` (the default); with
-  Secure Boot enabled the firmware rejects them
-  (`Access Denied -- rejected probably by Secure Boot`).
+  and upload it to the PVE `iso` storage. Their EFI bootloaders are unsigned, so
+  leave `secure_boot = false` (the default); with Secure Boot enabled the firmware
+  rejects them (`Access Denied -- rejected probably by Secure Boot`).
 - **Prebuilt images must exist**: for `prepare = "none"` Terraform downloads
   nothing. `terraform_data.image_precheck` SSHes to the node and fails with an
   actionable error if `<image_storage_id>:iso/<file_name>` is missing (instead
   of a cryptic `qm importdisk` failure). For a prebuilt disk, just place it there
   as `<name>.img` (content format auto-detected); use `prepare = "xz"` /
   `"tar-qcow2"` only for archives.
-- **TrueNAS installed disk (one-time build)**: TrueNAS publishes only an installer
-  ISO, so the catalog imports an installed disk named after the source ISO
-  (`TrueNAS-SCALE-25.10.3.1.img`). Build it once on the PVE host:
-  1. Create a throwaway VM — OVMF **without** Secure Boot (`pre-enrolled-keys=0`),
-     the installer ISO on `ide2`, and a blank 16 GB disk on `scsi0`:
-     `qm create 82999 --name truenas-build --cores 2 --memory 4096 --machine q35 --bios ovmf --ostype l26 --scsihw virtio-scsi-single --serial0 socket --net0 virtio,bridge=vmbr0`
-     then `qm set 82999 --efidisk0 <storage>:0,efitype=4m,format=raw`,
-     `--scsi0 <storage>:16`, `--ide2 local:iso/TrueNAS-SCALE-<ver>.iso,media=cdrom`,
-     `--boot order=ide2`.
-  2. `qm start 82999` and boot the serial GRUB entry
-     `Start TrueNAS SCALE Installation (115200 baud)`; in the installer choose
-     **Install/Upgrade**, select the disk, confirm, and pick
-     **Configure using Web UI** for authentication.
-  3. After "Installation completed successfully", shut the VM down and export the
-     disk: `qemu-img convert -O qcow2 /dev/pve/vm-82999-disk-1 /var/lib/vz/template/iso/TrueNAS-SCALE-<ver>.img`
-     (adjust the volume path to your disk storage). Destroy the build VM.
-  4. The installed disk keeps the UEFI fallback `/EFI/boot/bootx64.efi`, so a fresh
-     (NVRAM-less) OVMF VM boots it. Terraform VMs then set `secure_boot = false`
-     (the default).
 
 ### NixOS images (opt-in, separate path)
 
@@ -1224,10 +1203,10 @@ The only legitimate "same mapping in two VMs" case is a deliberate **time-share*
 **mapping name still resolves to exactly one device** — never register two names
 for the same BDF.
 
-Targets for this homelab: the **TrueNAS SCALE VM gets the HBA mapping** (TrueNAS
-manages all ZFS — the PVE host runs NO ZFS/ZED by default; the only opt-in
-PVE-host ZFS is a `pbs_datastore_fs: zfs` datastore) and the **docker host VM
-gets the GPU** (`gpu` + `gpu-audio`).
+Targets for this homelab: the **storage VM (`storage-1`) gets the HBA
+mapping** (it runs ZFS and manages all ZFS/data disks — the PVE host runs NO
+ZFS/ZED by default; the only opt-in PVE-host ZFS is a `pbs_datastore_fs: zfs`
+datastore) and the **docker host VM gets the GPU** (`gpu` + `gpu-audio`).
 
 ### `vfio_blacklist_drivers` — auto-detected, with a safety guard
 
@@ -1435,7 +1414,7 @@ the host loses the disks behind it, so verify before you flip it.
    make pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'
    ssh <pve> 'lspci -nnk -s 02:00.0 | grep -i "driver in use"'   # expect vfio-pci
    ```
-7. **Attach in Terraform**: `passthrough = [{ name = "hba" }]` on the TrueNAS VM.
+7. **Attach in Terraform**: `passthrough = [{ name = "hba" }]` on the storage VM (`storage-1`).
 
 > Data safety: back up before the first attempt and keep a console/IPMI path — a
 > wrong group or blacklist can make the disks (or the host) unreachable.

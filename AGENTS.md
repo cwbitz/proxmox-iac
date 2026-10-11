@@ -507,18 +507,19 @@ whenever a new converged convention is decided.
   - Terraform no longer hardcodes the mapping in `hostpci`
     (`hostpci.id` needs root creds — incompatible with the `api_token`
     provider, so `mapping` by name is the mechanism). Targets:
-  **TrueNAS SCALE VM (HBA mapping) manages all ZFS** — the PVE host does
-  NOT run ZFS/ZED by default, and no ZFS module is added (the only opt-in
-  PVE-host ZFS usage is a ZFS-backed PBS datastore, `pbs_datastore_fs: zfs`);
-  the **docker host VM gets the GPU** (separate `gpu` + `gpu-audio` mappings,
-  since one PVE mapping resolves to a single device).
+  the **storage VM `storage-1` (HBA mapping) manages all ZFS** — a
+  Debian 13 guest running ZFS 2.4 (trixie-backports) + 45Drives Houston UI on
+  Cockpit; the PVE host does NOT run ZFS/ZED by default, and no ZFS module is
+  added (the only opt-in PVE-host ZFS usage is a ZFS-backed PBS datastore,
+  `pbs_datastore_fs: zfs`); the **docker host VM gets the GPU** (separate `gpu` +
+  `gpu-audio` mappings, since one PVE mapping resolves to a single device).
 - **Deferred PVE features (extension interface reserved, NOT implemented)**:
   cluster / multi-node / corosync / Ceph / HA groups / watchdog (IPMI/NMI).
   `pve/tasks/main.yml` documents the reserved tags and the add-one-import wiring
   so they can be introduced later without restructuring. ZFS is NOT managed on
-  the PVE host in this operator's default setup (TrueNAS SCALE owns it via
-  passthrough); the only supported PVE-host ZFS usage is the opt-in ZFS-backed
-  PBS datastore (`pbs_datastore_fs: zfs`).
+  the PVE host in this operator's default setup (the storage VM `storage-1`
+  owns it via HBA passthrough); the only supported PVE-host ZFS usage is the
+  opt-in ZFS-backed PBS datastore (`pbs_datastore_fs: zfs`).
 - **NUT (power)**: single-UPS master-slave model. Only the PVE host runs the
   `pve` role's **nut** slice (netserver). NUT slaves are **self-managed** on
   their own devices (HAOS integration, TrueNAS UI/API, manual RPi config) and
@@ -878,8 +879,8 @@ whenever a new converged convention is decided.
   - **Phase 2 — `ha` + `watchdog`**: `ha-manager` groups/resources (Terraform
     `proxmox_virtual_environment_haresource`) + fencing watchdog.
   - **Phase 3 — `ceph` slice (accepted major change)**: shared storage for
-    live migration. Deliberate conflict with the "PVE host runs NO
-    ZFS / TrueNAS SCALE owns storage via HBA passthrough" convention — resolve
-    in the design (see doc). Ceph itself prefers >= 3 monitors/OSD hosts.
+    live migration. Deliberate conflict with the "PVE host runs NO ZFS / the
+    storage VM `storage-1` owns storage via HBA passthrough" convention —
+    resolve in the design (see doc). Ceph itself prefers >= 3 monitors/OSD hosts.
   - **Quorum constraint**: a 2-node corosync cluster is NOT HA — needs a 3rd
     vote (corosync-qdevice) or a 3rd PVE node. Decide in the design doc.
