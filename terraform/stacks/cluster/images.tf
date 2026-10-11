@@ -73,12 +73,31 @@ variable "vm_images" {
       file_name = "ubuntu-26.04-server-cloudimg-amd64.qcow2"
       checksum  = "8800651811af9a85465ad1d552add729947bb16488dddb4a9b5305a3d97332b2"
     }
+    # Ubuntu 24.04 (noble): ships OpenZFS 2.2 (libzfs5). Used to evaluate
+    # community-packaged cockpit-zfs on a newer distro (45Drives' jammy repo).
+    "ubuntu-24.04-genericcloud" = {
+      os        = "debian"
+      method    = "import"
+      url       = "https://cloud-images.ubuntu.com/releases/24.04/release-20260926/ubuntu-24.04-server-cloudimg-amd64.img"
+      file_name = "ubuntu-24.04-server-cloudimg-amd64.qcow2"
+      checksum  = "6a81c37564db9b1ee84e141922625e1d7c5b389b99bb3c572e0243607d5bb4d2"
+    }
     "rocky-10-genericcloud" = {
       os        = "rhel"
       method    = "import"
       url       = "https://dl.rockylinux.org/pub/rocky/10/images/x86_64/Rocky-10-GenericCloud-Base.latest.x86_64.qcow2"
       file_name = "rocky-10-genericcloud.qcow2"
       checksum  = "9fc9e9ff16888bb68ac39b0392e25c9c92684d50c85f1cce6ab549363bbc4b48"
+    }
+    # Rocky 9: used to run ZFS 2.2 + 45Drives cockpit-zfs (libzfs5). The 45Drives
+    # el9 repo provides zfs-2.2.x + cockpit-zfs; matches pools at the 2.2 feature
+    # level (e.g. com.klarasystems:vdev_zaps_v2).
+    "rocky-9-genericcloud" = {
+      os        = "rhel"
+      method    = "import"
+      url       = "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2"
+      file_name = "rocky-9-genericcloud.qcow2"
+      checksum  = "92c206cc6f790c61583247eefe87890f8828420662c17cacf247cec78ab4eec8"
     }
     "fedora-44-generic" = {
       os        = "rhel"
