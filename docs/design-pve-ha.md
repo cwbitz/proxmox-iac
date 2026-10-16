@@ -110,7 +110,7 @@ double; nothing is HA yet.
 ### Phase 1 — `cluster` slice (corosync / `pvecm`)
 
 Turn the hosts into one PVE cluster. **Gated default-off**
-(`pve_cluster_enabled: false` in `group_vars/pve/vars.yml`).
+(`cluster_mode_enabled: false` in the cluster's `group_vars/pve_cluster_<N>/main.yml`).
 
 - New orchestration play `ansible/playbooks/pve-cluster.yml` (the single entry,
   analogous to `pve.yml`), NOT a per-host slice: cluster formation is an
@@ -118,13 +118,13 @@ Turn the hosts into one PVE cluster. **Gated default-off**
   - Play 1 (localhost): reuse the connection probe style from `pve.yml` to pick
     the connection user per host.
   - Play 2 (leader, `run_once`): `pvecm create <name>` when not yet in a
-    cluster. Leader = first host in the sorted `pve` group, or an explicit
-    `pve_cluster_leader` host var.
+    cluster. Leader = first host in the sorted cluster group, or an explicit
+    `cluster_mode_leader` in that group's policy file.
   - Play 3 (the rest): `pvecm add <leader-ip>` when not yet in a cluster.
   - Every step idempotent via `pvecm status` (already a cluster -> skip).
-- Group vars: `pve_cluster_name`, `pve_cluster_enabled`, optional
-  `pve_cluster_leader`; per-host ring address if the management iface is not
-  the default (`pve_cluster_link_addr`, unicast on the management network).
+- Cluster vars: `cluster_mode_enabled`, optional `cluster_mode_leader` (and a
+  future `cluster_name`); per-host ring address if the management iface is not
+  the default (`cluster_link_addr`, unicast on the management network).
 - Prerequisites (asserted, not silently fixed): `/etc/hosts` name interop
   between nodes, consistent NTP, no local storage/VMID conflicts on the joiner.
 - **Timing: during day-0, BEFORE creating VMs.** Joining nodes must be clean —
@@ -188,7 +188,7 @@ documented fallback only.
   `pve-cluster.yml`; the per-host `pve.yml` role stays unchanged except the
   reserved slices being filled in later. Do NOT fold cross-host ordering into
   the per-host role.
-- **Gates default-off**: `pve_cluster_enabled`, and later HA/ceph toggles,
+- **Gates default-off**: `cluster_mode_enabled`, and later HA/ceph toggles,
   mirror the existing `pbs_datastore_device_id` pattern (skip unless set).
 - **Day-0 before VMs**: cluster + upgrade + templates all precede
   `vm-fleet`; keep the runbook ordering.
@@ -196,7 +196,7 @@ documented fallback only.
   `rbac` slice) covers all nodes; VM `node_name` still controls
   placement. In the env-per-unit model a clustered unit is simply one unit whose
   `nodes` map holds all member hosts and whose single `endpoint` is the cluster
-  leader (`nodes.auto.tf` and per-node provider aliases are gone). PVE RBAC is
+  leader (one unit = one endpoint; no per-node provider aliases). PVE RBAC is
   Ansible-owned, so the per-node modules stay
   interchangeable (no cluster singleton).
 - **Reserved slices stay inert**: nothing in §4 is implemented by this doc.

@@ -7,7 +7,7 @@
 #   make init   TF=tofu ENCRYPTION=openbao
 #
 # `make encryption` copies this template to the gitignored
-# `terraform/encryption.auto.tofu`, which is what OpenTofu loads. Terraform
+# `the unit's generated encryption.auto.tofu`, which is what OpenTofu loads. Terraform
 # ignores `.tofu` entirely (no conditional HCL).
 #
 # Envelope encryption: an AES-GCM data key encrypts state/plan; that data key is

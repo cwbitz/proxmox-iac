@@ -1,32 +1,28 @@
 # Design: Terraform env-per-unit layout with Terragrunt
 
-Status: implemented. Supersedes the single-root Terraform topology.
+Status: implemented.
 
-## 1. Problem
+## 1. Why env-per-unit
 
-The original Terraform side used a **single root module + single state**, with
-the per-node topology (provider aliases + one `module` per PVE host) **generated
-by the Ansible `pve` role** into the gitignored `terraform/nodes.auto.tf`.
-
-That design served exactly one independent PVE unit. It cannot express **two
-independent PVE clusters** at once, because a Terraform root has a single
-provider endpoint and provider aliases cannot be built dynamically from a
-variable or `for_each`.
+A Terraform root has a single provider endpoint, and provider aliases cannot be
+built dynamically (from a variable or `for_each`). One root can therefore
+describe exactly ONE independent PVE unit. The layout below gives every unit its
+own root configuration and state, so the fleet can grow to several independent
+clusters by adding a unit directory — no Terraform code restructuring.
 
 ## 2. Decision
 
 Adopt an **env-per-unit** layout driven by **Terragrunt**:
 
-- A **unit** (Terragrunt term) = one independent PVE unit (a cluster, or a
-  single standalone node) = one Terraform state.
-- Shared Terraform code lives in one place and is reused by every unit.
-- Terragrunt provides: per-unit backend/state generation, `run --all`
-  orchestration, and (in future) dependency ordering between units.
+- A **unit** (Terragrunt term) = one independent PVE unit (a cluster, or a single
+  standalone node) = one Terraform state = one inventory cluster group
+  (`pve_cluster_<N>`) = one `terraform/envs/<unit>/` directory.
+- Shared Terraform code lives once in `terraform/stacks/cluster/` and is reused by
+  every unit (Terragrunt runs it AS that unit's root configuration).
+- Terragrunt provides per-unit backend/state generation and `run --all`
+  orchestration.
 
-This lets the fleet grow from one node to many independent clusters by adding
-**a unit directory + a state**, without restructuring Terraform code.
-
-## 3. Target layout
+## 3. Layout
 
 ```
 terraform/
@@ -41,9 +37,9 @@ terraform/
 │       ├── main.tf                # module "node" for_each over var.nodes
 │       └── outputs.tf             # merged vm_summary / backup_jobs
 ├── modules/
-│   └── node/                      # per-node module (VMs + snippets + backups), unchanged
+│   └── node/                      # per-node module (VMs + snippets + backups)
 └── envs/
-    └── cluster-1/                 # one unit = one independent PVE cluster/node
+    └── pve_cluster_1/             # one unit = one independent PVE cluster/node
         ├── terragrunt.hcl         # include root; source = ../../stacks/cluster
         ├── terraform.tfvars       # operator IPAM (vms)             - gitignored
         ├── inventory.auto.tfvars  # GENERATED (endpoint, nodes)     - gitignored
@@ -52,26 +48,25 @@ terraform/
         └── state/                 # local backend state             - gitignored
 ```
 
-Rationale for `stacks/cluster` holding the provider: Terragrunt runs the
-`source` directory **as the root configuration** of the unit, so a provider
-block there is a root provider, not a child-module provider (which Terraform
-discourages).
+`stacks/cluster` holds the provider block because Terragrunt runs the `source`
+directory **as the unit's root configuration**, so it is a root provider, not a
+child-module provider (which Terraform discourages).
 
 ## 4. Generated bridge (Ansible -> Terraform), per unit
 
-The `pve` role groups inventory hosts by their **unit** and writes, once per
-unit, into `terraform/envs/<unit>/`:
+The `pve` role groups inventory hosts by their unit and writes, once per unit,
+into `terraform/envs/<unit>/`:
 
-| File | Contents | Previously |
-|---|---|---|
-| `inventory.auto.tfvars` | `endpoint`, `nodes` | `terraform/inventory.auto.tfvars` (all hosts, one file) |
-| `ansible.auto.tfvars` | `api_token` | `terraform/ansible.auto.tfvars` |
-| `passthrough.auto.tfvars.json` | `pci_mappings`, `usb_mappings` | `terraform/passthrough.auto.tfvars.json` |
+| File | Contents |
+|---|---|
+| `inventory.auto.tfvars` | `endpoint`, `nodes` |
+| `ansible.auto.tfvars` | `api_token` |
+| `passthrough.auto.tfvars.json` | `pci_mappings`, `usb_mappings` |
 
-The unit name is the host/group var `terraform_env` (default
-`cluster-1`). `endpoint` replaces the old `cluster_endpoint` / `node_endpoint`
-pair: each unit has exactly one endpoint (the cluster leader, or the single
-node).
+The unit name is `terraform_env`, declared in that cluster's
+`group_vars/pve_cluster_<N>/main.yml` (shipped example: `pve_cluster_1`) and equal
+to the cluster's inventory group name. Each unit has exactly one endpoint: the
+cluster leader (cluster mode) or the single node.
 
 ## 5. Multi-host placement within a unit
 
@@ -91,8 +86,8 @@ module "node" {
 ```
 
 So different hosts get **different VMs with different attributes** from the same
-file: `terraform/envs/cluster-1/terraform.tfvars` (unit `cluster-1` with nodes
-`pve-a1` and `pve-a2`):
+file: `terraform/envs/pve_cluster_1/terraform.tfvars` (unit `pve_cluster_1` with
+nodes `pve-a1` and `pve-a2`):
 
 ```hcl
 vms = {
@@ -131,25 +126,20 @@ Rules and constraints:
   dir into its cache); there is deliberately **no per-host tfvars file** — the
   `vms` map + `node_name` is the placement mechanism.
 
-## 6. State, backend, migration
+## 6. State & backend
 
-- **Backend**: `terraform/root.hcl` generates `backend.tf` per unit. The
-  `local` backend path is `<unit>/state/terraform.tfstate` (absolute, so it
-  survives the `.terragrunt-cache`). `TF_BACKEND=s3` selects a remote backend
-  (key per unit). OpenTofu state encryption (`encryption.auto.tofu`) is copied
-  into each unit by the root config.
-- **Address change (MIGRATION REQUIRED)**: the module instance moves from the
-  generated `module.node_<node>` to `module.node["<node>"]`. On an existing
-  state this requires a one-time `terragrunt state mv` per node (see
-  docs/runbooks.md -> Terraform layout migration). Without it, `apply` would
-  destroy and recreate the VM.
-- **Prerequisite**: multi-node units require a real PVE cluster (corosync),
-  which is Phase 1 of `docs/design-pve-ha.md` and not yet implemented. A
-  single-node unit works today.
+- `terraform/root.hcl` generates `backend.tf` per unit. The `local` backend path
+  is `<unit>/state/terraform.tfstate` (absolute, so it survives the
+  `.terragrunt-cache`). `TF_BACKEND=s3` selects a remote backend (key per unit).
+  OpenTofu state encryption (`encryption.auto.tofu`) is copied into each unit by
+  the root config — see `docs/design-secrets-state.md` for the key providers,
+  transitions and rollback.
+- Multi-node units require a real PVE cluster (corosync), i.e. Phase 1 of
+  `docs/design-pve-ha.md`, not implemented yet. A single-node unit works today.
 
 ## 7. Non-goals
 
 - No provider-per-node aliases: a unit has a single endpoint.
-- No Terragrunt dependency graph between units yet (units are independent).
+- No Terragrunt dependency graph between units (units are independent).
 - Cluster formation, shared storage, HA/fencing remain out of scope (see
   `docs/design-pve-ha.md`).

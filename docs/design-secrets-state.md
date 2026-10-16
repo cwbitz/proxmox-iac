@@ -1,12 +1,7 @@
 # Design: Secrets & State (encryption, key management, remote backend)
 
-> **STATUS: PARTIALLY IMPLEMENTED (Phase 1 + Phase 2; `openbao` opt-in).**
-> Phase 1 (OpenTofu generated `terraform/encryption.auto.tofu` + `make
-> state-key`) and Phase 2 (optional S3-compatible backend via `TF_BACKEND` + generated
-> `backend.auto.tf` + per-tool lock files) are in place. The `openbao` key
-> provider is implemented as an **opt-in, non-default** template (the OpenBao
-> server itself is outside this repo). Phase 3 (other backends, secret-manager
-> providers) is deferred. The short version lives in `AGENTS.md` → Roadmap.
+> **STATUS: implemented (default `pbkdf2`; `openbao` opt-in); see §5.**
+> The short version lives in `AGENTS.md` → roadmap.
 
 ## 1. Goals / Non-Goals
 
@@ -15,8 +10,8 @@
 - Protect the **Terraform-managed secrets** in this repo: the VM admin
   credentials (`admin_user` / `admin_password`), which are rendered into the
   cloud-init user-data snippet and therefore land in the state
-  (`proxmox_virtual_environment_file.source_raw.data`) and in local
-  `terraform/state/terraform.tfstate` as plaintext.
+  (`proxmox_virtual_environment_file.source_raw.data`) and in the unit's local
+  `terraform/envs/<unit>/state/terraform.tfstate` as plaintext.
 - Keep supporting **both Terraform and OpenTofu** from the same configuration
   tree, without conditional logic and without breaking either tool.
 - Offer **optional cloud state storage** (S3-compatible first: MinIO / AWS S3)
@@ -43,7 +38,8 @@ Today:
   `terraform/stacks/cluster/modules/node/main.tf` (rendered from the per-OS `user_data/*.tftpl`),
   uploaded as a snippet (`proxmox_virtual_environment_file.source_raw.data`) and
   persisted to **state**.
-- State is local `terraform/state/terraform.tfstate` (plaintext JSON, gitignored).
+- State is local by default (`terraform/envs/<unit>/state/terraform.tfstate`,
+  plaintext JSON, gitignored).
 - `sensitive = true` is **display redaction only**; it does not encrypt the
   tfvars or the state.
 
@@ -128,8 +124,8 @@ encryption block.
 ### 4.1 Encryption: OpenTofu-only, via generated `encryption.auto.tofu`
 
 Commit `terraform/templates/encryption.pbkdf2.tofu.tpl` (a template) and let
-`make encryption` (run by `init`, `ENCRYPTION=pbkdf2` default) render the
-gitignored `terraform/encryption.auto.tofu`:
+`terraform/root.hcl` render `encryption.auto.tofu` into the unit's Terragrunt
+working copy (gitignored) (`ENCRYPTION=<name>`, default `pbkdf2`):
 
 ```hcl
 variable "state_encryption_passphrase_file" {
@@ -170,11 +166,12 @@ terraform {
   password). Read via `pathexpand` + `file()` at `tofu init`; can be overridden
   with `TF_VAR_state_encryption_passphrase_file` (CI/secret manager).
 - A `make state-key` helper will generate the file if missing (openssl) and
-  never overwrite; mirrors `ansible/roles/pve/tasks/ensure_secrets.yml`.
+  never overwrite; mirrors the reusable `ansible/roles/helpers` secret tasks
+  (`generate_shared_secrets` / `dispatch_secrets` / `store_secret`).
 - **Key provider is swappable**: `openbao` (recommended self-hosted KMS) and
   the cloud KMS options are documented; the default stays `pbkdf2` (zero new
-  services). To add a provider, drop `encryption.<name>.tofu.tpl` and run
-  `make encryption ENCRYPTION=<name>`; switching an already-encrypted state
+  services). To add a provider, drop `encryption.<name>.tofu.tpl` and set
+  `ENCRYPTION=<name>`; switching an already-encrypted state
   requires a `fallback {}` block (see §6).
 - **Terraform users**: the file is ignored; state stays unencrypted. Document
   the guidance to use a remote backend with encryption at rest instead.
@@ -198,10 +195,10 @@ Do **not** force a remote backend.
   (mirrors the repo's existing generated-bridge pattern). This is required
   because a single `backend` block has a fixed type and cannot be switched by a
   variable.
-- **Phase 1 scope: S3-compatible only** — AWS S3 and MinIO first (same backend
+- Scope is **S3-compatible only** — AWS S3 and MinIO (same backend
   type; differences via `endpoint` / `use_path_style` / `skip_*`). This also
   covers Ceph RGW, Cloudflare R2, Backblaze B2, Wasabi, Spaces, Scaleway, ...
-  `gcs` / `azurerm` are deferred to a later phase.
+  (`gcs` / `azurerm` are not implemented).
 - Keys via env (`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) or a gitignored
   `.tfbackend`.
 - Enable versioning and a lock (`use_lockfile`, or DynamoDB `dynamodb_table`
@@ -209,46 +206,38 @@ Do **not** force a remote backend.
 - OpenTofu client-side encryption is backend-agnostic: whatever is stored in
   MinIO/S3 is ciphertext.
 
-### 4.4 App secrets (VM admin) — unchanged for now
+### 4.4 App secrets (VM admin)
 
 Keep the current model: gitignored `terraform/envs/<unit>/terraform.tfvars` + `sensitive`. An
 external secret-manager provider (`bitwarden-secrets` / `vault`) to feed
-`admin_user`/`admin_password` is a **later** option; note that those values still
+`admin_user`/`admin_password` is a **remaining option**; note that those values still
 land in state (data sources are persisted), so it only removes them from
 `tfvars`, not from state. The meaningful protection for the state is §4.1
 (OpenTofu) or backend encryption (Terraform).
 
-## 5. Implementation plan (phased)
+## 5. Status: implemented / deferred
 
-**Phase 0 — docs/convention — DONE**
-- This design doc + `AGENTS.md` roadmap entry.
+**Implemented**
 
-**Phase 1 — OpenTofu encryption (additive, no backend change) — DONE**
-- `terraform/templates/encryption.pbkdf2.tofu.tpl` (PBKDF2 + AES-GCM, `enforced`) rendered
-  by `make encryption` (run by `init`, `ENCRYPTION=pbkdf2` default) into the
-  gitignored `terraform/encryption.auto.tofu`; `make state-key`; passphrase at
-  `~/.config/projects/proxmox-iac/state_encryption_passphrase`.
-- Existing plaintext state: operator runs the one-time `unencrypted` fallback
-  migration (documented in runbooks); the generated file ships already enforced.
-- `.gitignore`: per-tool lock split + generated `*.auto.tofu`; passphrase lives
-  outside the repo.
+- **OpenTofu client-side encryption** (default): `terraform/templates/encryption.pbkdf2.tofu.tpl`
+  (PBKDF2 + AES-GCM, `enforced`) rendered by `terraform/root.hcl` (at
+  `make init`, `ENCRYPTION=pbkdf2`) into the unit's gitignored `encryption.auto.tofu`;
+  `make state-key` creates the passphrase at
+  `~/.config/projects/proxmox-iac/state_encryption_passphrase` (outside the repo).
+- **Optional S3-compatible backend**: `TF_BACKEND=local|s3`;
+  `terraform/root.hcl` generates `terraform/envs/<unit>/backend.tf`,
+  `backends/s3.tfbackend.example`
+  (S3 + MinIO), per-tool lock files (`make lock-restore` / `lock-save`),
+  `init -migrate-state` documented in `docs/runbooks.md`.
+- **`openbao` key provider** as an opt-in, non-default template
+  (`terraform/templates/encryption.openbao.tofu.tpl`: Transit `key_name` +
+  `BAO_ADDR` / `BAO_TOKEN`) plus the transition templates of §6. Requires an
+  OpenBao instance **outside this repo**.
 
-**Phase 2 — optional S3-compatible backend — DONE**
-- Makefile: `TF_BACKEND` (`local` | `s3`), `make backend` generates
-  `terraform/envs/<unit>/backend.tf (generated by root.hcl)`; `backends/s3.tfbackend.example` (S3 + MinIO).
-- Per-tool lock files (`make lock-restore` / `make lock-save`).
-- Documented `init -migrate-state` and MinIO/S3 setup in `docs/runbooks.md`.
+**Deferred**
 
-**Phase 3a — `openbao` key provider (opt-in, NOT wired) — DONE**
-- `terraform/templates/encryption.openbao.tofu.tpl` (Transit `key_name` + `BAO_ADDR` /
-  `BAO_TOKEN`) plus transition templates selected with `ENCRYPTION=<name>`; the
-  default stays `pbkdf2`. Requires an OpenBao instance (Transit engine enabled +
-  named key) **outside this repo**. Full transition matrix in §6; all paths
-  verified end-to-end against a local OpenBao Transit server.
-
-**Phase 3b (deferred) — other backends / secret manager**
-- `gcs` / `azurerm` backend templates; optional bitwarden/vault provider for app
-  secrets.
+- `gcs` / `azurerm` backend templates.
+- Optional `bitwarden-secrets` / `vault` provider for app secrets (§4.4).
 
 ## 6. Migration and rollback
 
@@ -289,12 +278,12 @@ the target is enforced. Verified matrix (needs a state backup first):
   files mitigate.
 - `.tofu` precedence: never create `encryption.tf` with the same base name, or
   OpenTofu would ignore one of them.
-- Generated `backend.auto.tf` and `encryption.auto.tofu` must exist before
-  `init`; the Makefile (`make init`) owns both.
+- The generated `backend.tf` and `encryption.auto.tofu` are produced by
+  `terraform/root.hcl` at `make init`/`plan`; never hand-edit them.
 
 ## 8. Decisions and remaining questions
 
-**Decided (implemented in Phases 1-2)**
+**Decided**
 
 1. Default key provider is `pbkdf2` (zero new services); `openbao` / cloud KMS
    remain documented alternatives for later.

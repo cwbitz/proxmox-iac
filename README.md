@@ -1,10 +1,17 @@
-# proxmox-iac
+<div align="center">
 
-IaC for a personal homelab: manages the **PVE hypervisor host** (Ansible) and the
-**VMs on it** (Terraform). Other physical devices (OpenWrt, TrueNAS, PBS, ...)
-are out of scope and live in their own projects.
+# Proxmox IaC
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+IaC for a personal homelab: manages the PVE hypervisor host (Ansible) and the VMs on it (Terraform).
+
+Ansible for the host, Terraform for the VMs
+
+[![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square)](LICENSE)
+
+</div>
+
+Other physical devices (OpenWrt, TrueNAS, PBS, ...) are out of scope and live in
+their own projects.
 
 ## Tooling Split & Boundaries
 
@@ -12,13 +19,12 @@ are out of scope and live in their own projects.
 |-------|------|----------------|
 | PVE host (bare metal) | **Ansible** (role `pve`) | users, base, upgrade, NUT, PBS-local + storage |
 | VMs | **Terraform** (bpg/proxmox) | VM lifecycle (image import) + cloud-init user-data + per-VM backup jobs |
-| App stack | External `ansible-docker-stack-deployer` | Docker runtime & apps; this repo only delivers clean nodes |
 
 ## Architecture Overview
 
 ```
 make deploy
-  ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: pve, inventory/hosts.yml)
+  ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: all_clusters, inventory/hosts.yml)
   │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs
   │           └── PVE RBAC: terraform@pve token + <host_ssh_identities.admin.user>@pam (Administrator)
   └── vm-fleet    terragrunt -> terraform/envs/<unit>   (bpg/proxmox)
@@ -32,7 +38,9 @@ Core design decisions:
 - **Terraform is env-per-unit (Terragrunt)**: each independent PVE unit (a
   cluster, or a single node) is one unit under `terraform/envs/<unit>/` with its
   own state; shared code lives once in `terraform/stacks/cluster/`. Adding a
-  cluster = copy the unit dir. See `docs/design-terraform-env-terragrunt.md`.
+  cluster = add its inventory cluster group + `group_vars/<group>/main.yml` and
+  copy the unit dir (all under the same unit name). See
+  `docs/design-terraform-env-terragrunt.md`.
 - **IPAM is the source of truth**: static IPs are declared only in
   `terraform/envs/<unit>/terraform.tfvars` (`vms` map); the PVE host is
   static in `ansible/inventory/hosts.yml`. No inventory is rendered by
@@ -48,7 +56,7 @@ Core design decisions:
   customization (timezone / NTP / mirror / packages / qemu-guest-agent) is
   injected by the per-OS-family cloud-init user-data. The only exception is
   NixOS (control-node Nix builder).
-- **One playbook + one role for PVE**: `pve.yml` (hosts `pve`) + `roles/pve`;
+- **One playbook + one role for PVE**: `pve.yml` (hosts `all_clusters`) + `roles/pve`;
   slices are selected with tags (`--tags base`, `--tags nut`, ...).
 - **Secret isolation**: `terraform/envs/<unit>/terraform.tfvars` is gitignored; the vault password and
   the `terraform@pve` API token stay outside the repo (env vars /
@@ -69,21 +77,22 @@ proxmox-iac/
 │   │   ├── main.tf             # module "node" for_each over var.nodes
 │   │   ├── outputs.tf
 │   │   └── modules/node/       # per-node VM/snippet/backup module (+ tests/, README.md)
-│   ├── envs/cluster-1/         # ONE unit: terragrunt.hcl + terraform.tfvars(.example)
+│   ├── envs/pve_cluster_1/         # ONE unit: terragrunt.hcl + terraform.tfvars(.example)
 │   ├── templates/              # encryption.*.tofu.tpl (OpenTofu key providers)
 │   ├── backends/               # S3 backend configs (*.tfbackend.example)
 │   └── examples/               # per-OS vms copy-paste examples
 ├── ansible/
-│   ├── inventory/             # hosts.yml (local, from .example) + group_vars/pve + host_vars/
+│   ├── inventory/            # hosts.yml (local, from .example) + group_vars/{all_clusters,pve_cluster_N} + host_vars/
 │   ├── playbooks/             # pve.yml (the only playbook)
-│   ├── roles/pve/             # device-as-role (the only role; common folded in)
+│   ├── roles/pve/             # device-as-role (the only role)
 │   ├── requirements.yml       # collections
 │   └── ansible.cfg
-├── docs/                      # runbooks / design docs
+├── docs/                      # runbooks, topic docs (Ansible/Terraform/passthrough), design docs
 ├── .github/workflows/         # ci.yml (checks) + release-please.yml (releases)
 ├── .tool-versions              # pinned control-node toolchain (asdf/mise)
 ├── Makefile                   # unified orchestration
-├── README.md / README.zh-CN.md
+├── AGENTS.md                  # rules for AI agents (conventions, commands, doc index)
+├── README.md
 ```
 
 ## Quick Start
@@ -93,21 +102,23 @@ proxmox-iac/
 #    terraform/opentofu in .tool-versions. Install them once:
 mise install           # or: asdf install
 
-# 1) Inventory: create the local hosts.yml from the example and set your
-#    PVE host name + IP (a matching host_vars/<host>/ dir is required too).
-cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
+# 1) Inventory + PVE host scaffold in one step: creates the local hosts.yml from
+#    the example, the host_vars/<host>/ pair (main.yml + encrypted vault), the
+#    cluster policy (group_vars/<unit>/main.yml) and registers the host in its
+#    cluster group.
+#    HOST defaults to pve-node-1, UNIT to pve_cluster_1; an omitted HOST_IP writes
+#    the CHANGE_ME_HOST_IP placeholder, which the PVE preflight rejects until you
+#    set the real address (edit ansible/inventory/hosts.yml or re-run with HOST_IP=).
+make host-init HOST=pve-node-1 HOST_IP=192.0.2.11
 
-# 2) PVE host: copy host_vars example, fill key paths (rename to your host)
-cp ansible/inventory/host_vars/example/main.yml \
-   ansible/inventory/host_vars/pve-node-1/main.yml
-cp ansible/inventory/host_vars/example/vault.yml.example \
-   ansible/inventory/host_vars/pve-node-1/vault.yml
-#    encrypt the per-host vault:
-#    make vault-edit VAULT_FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
+# 2) Fill in your real values, e.g. the SSH key paths and the fresh-run root
+#    password (make vault-edit auto-detects the host vault; pass VAULT_FILE=
+#    explicitly when several hosts exist):
+make vault-edit VAULT_FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 3) Credentials (Terraform unit; one unit = one PVE cluster/node)
-cp terraform/envs/cluster-1/terraform.tfvars.example \
-   terraform/envs/cluster-1/terraform.tfvars   # fill token / keys / addresses
+cp terraform/envs/pve_cluster_1/terraform.tfvars.example \
+   terraform/envs/pve_cluster_1/terraform.tfvars   # fill token / keys / addresses
 
 make install         # install collections + control-node prereqs (sshpass, passlib, Keychain)
 make vault-init      # one-time: vault password (back it up)
@@ -115,7 +126,7 @@ make agent-setup     # ssh-agent = Keychain 3 (auto-installed); wire it into ~/.
 
 # 4) PVE day-0 (auto-connects as root on a fresh host, 'ansible' otherwise):
 #    fill root credentials ONCE:
-make vault-edit      # add vault_host_root_password to group_vars/pve/vault.yml
+make vault-edit      # add vault_host_root_password to host_vars/<host>/vault.yml
 #    Keychain provides the ssh-agent; load the PVE keys into it:
 make ssh-agent-load
 make host-bootstrap
@@ -129,7 +140,7 @@ make vm-fleet
 > A localhost probe picks the connection user **per host**, trying `root` first
 > (password, then the root key via the Keychain ssh-agent) and then the `ansible`
 > automation user (password then agent key); a host with no working credential
-> fails loudly. `vault_host_root_password` lives in `group_vars/pve/vault.yml`; KEY
+> fails loudly. `vault_host_root_password` lives in `host_vars/<host>/vault.yml`; KEY
 > auth (root and ansible) uses the Keychain ssh-agent. It
 > creates the standard users — `ansible` (key-first, NOPASSWD sudo), `terraform`
 > (key-only, NOPASSWD sudo, for the provider), and an optional `admin` user
@@ -151,13 +162,15 @@ make vm-fleet
 
 | Command | Purpose |
 |---------|---------|
-| `make plan/apply/destroy` | Terraform plan / apply / destroy (no inventory render) |
+| `make host-init` | Scaffold one host: `hosts.yml` entry + `host_vars/<host>/` + the cluster policy |
 | `make host-bootstrap` | **Path A**: PVE host bootstrap — base, upgrade, NUT, PBS-local + storage |
 | `make vm-fleet` | **Path B**: create VMs (Terraform) + per-VM backup jobs; alias of `apply` |
 | `make pve` | PVE host (users, base, upgrade, NUT, PBS-local + storage) |
-| `make nixos-images` | Build NixOS images for Terraform import (control-node Nix builder) |
+| `make plan/apply/destroy` | Terraform plan / apply / destroy for `ENV=<unit>` |
+| `make nixos-images` | Build NixOS images for Terraform import (disposable builder LXC) |
 | `make upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
 | `make deploy` | End-to-end: host-bootstrap + apply |
+| `make vault-edit` / `vault-view` | Edit / view a vault (`VAULT_FILE=<path>`, auto-detected) |
 
 `make lint` (Ansible `--syntax-check` + `ansible-lint`) is an **internal** target
 invoked by CI; it is intentionally hidden from `make help`, but developers can
@@ -177,14 +190,18 @@ still run it.
 
 ## Growth Path (smooth scaling)
 
-- **More PVE hosts**: add them to `ansible/inventory/hosts.yml` `[pve]`
-  (`group_vars/pve` is shared across hosts). A unit may span several hosts (a
-  cluster) — set `terraform_env` per host/group to pick the unit.
+- **More PVE hosts**: add them to `ansible/inventory/hosts.yml` under the
+  cluster's child group (a child of `all_clusters`, e.g. `pve_cluster_1`);
+  per-host knobs go in `host_vars/<host>/main.yml`, and the cluster policy
+  (`terraform_env`, API endpoint, cluster mode) lives in
+  `group_vars/pve_cluster_<N>/main.yml`.
 - **More VMs**: add an entry to the `vms` map in `terraform/envs/<unit>/terraform.tfvars` (per-VM `admin_*`
   overrides + optional `backup` block), then `make apply`.
-- **More units (clusters)**: copy `terraform/envs/cluster-1/` to a new dir, set
-  the matching inventory hosts' `terraform_env`, then
+- **More units (clusters)**: add a sibling cluster group (`pve_cluster_<N>`) to
+  `hosts.yml` with its own `group_vars/pve_cluster_<N>/main.yml` (set
+  `terraform_env` to a copy of `terraform/envs/pve_cluster_1/`), then
   `make apply ENV=<new-unit>`; each unit has its own state/backend. The shared
   code in `terraform/stacks/cluster/` is used by every unit — no copy.
-- **Remote state**: set `TF_BACKEND=s3` (config in `terraform/backends/s3.tfbackend`);
+- **Remote state**: set `TF_BACKEND=s3` (copy `terraform/backends/s3.tfbackend.example`
+  to `terraform/backends/s3.tfbackend` and fill it in);
   `terraform/root.hcl` generates the per-unit backend.

@@ -1,0 +1,327 @@
+# Terraform: VM fleet
+
+Terraform (bpg/proxmox, driven by Terragrunt) owns every VM: lifecycle, image
+import, cloud-init user-data and per-VM backup jobs. Layout/state design:
+`design-terraform-env-terragrunt.md`; secrets & state: `design-secrets-state.md`.
+
+## VM fleet model (image import, no PVE templates)
+
+- **Terraform-managed VMs (image import, no PVE templates)**: add an entry to
+  the `vms` map in `terraform/envs/<unit>/terraform.tfvars` (keep your own IPAM; the
+  `ip_cidr` values in this file are the code-side source of truth — omit
+  `ip_cidr`/`gateway` for DHCP). Each VM MUST set `image` (a key of the
+  Terraform-native `vm_images` catalog in `terraform/stacks/cluster/images.tf`) and `node_name`
+  (the PVE node it runs on) — no defaults. There are NO Ansible-built PVE
+  templates (except NixOS) and NO clone: Terraform downloads the official cloud
+  image and imports it directly as the VM disk. The per-node topology is NOT
+  hand-written: the pve role's **base slice** generates the gitignored
+  `terraform/envs/<unit>/inventory.auto.tfvars` (auto-loaded by Terraform) from the PVE
+  inventory (`ansible_host`, per-host `vm_storage_id`), so Ansible stays the
+  single source for host/storage and the operator never restates it. On the
+  Ansible side the VM-disk storage is the per-host `vm_storage_id`
+  (`host_vars/<host>/main.yml`, REQUIRED, no default). VM disk storage resolves
+  as `vms.<name>.disk_storage_id` > `nodes.<node_name>.storage_id` (both empty =
+  error). The image catalog declares how each image is obtained: `method =
+  "import"` (uncompressed qcow2 -> `disk.import_from`) or `method = "iso"`
+  (`disk.file_id`, with `prepare = "xz"` | `"tar-qcow2"` done on the host, or
+  `"none"` for a prebuilt NixOS image). Shared cloud-init user defaults are the
+  top-level `admin_user` / `admin_password` / `root_password` (all `sensitive`; empty =
+  no admin user / no root password), the fixed `admin_uid` / `admin_gid`
+  (default 5000:5000 — the shared data identity, matching the host
+  `host_admin_uid`/`host_admin_gid`) and the `vm_defaults` object (`admin_groups`
+  / `shell` / `admin_ssh_pubkey_file` / `root_ssh_pubkey_file` /
+  `permit_root_login` / `sshd_hardening_enabled` / `dns` / `console`). Each
+  identity uses ONLY its own explicitly configured key (`admin_ssh_pubkey_file`
+  for admin, `root_ssh_pubkey_file` for root) — there is NO admin->root fallback;
+  a missing key is not installed and a `check` warns when hardening (key-only
+  login) is enabled without it.
+  Each VM may override any of them per-VM (`admin_user` / `admin_password` /
+  `root_password` / `admin_uid` / `admin_gid` / `admin_groups` / `shell` /
+  `admin_ssh_pubkey_file` / `root_ssh_pubkey_file` / `permit_root_login` /
+  `sshd_hardening_enabled` / `dns`). `admin_groups` / `shell` default per OS family (sudo/wheel;
+  `/bin/sh` for FreeBSD). The node module renders a per-OS-family cloud-init
+  user-data (`modules/node/user_data/<os>.yaml.tftpl`) that carries the whole
+  first-boot bootstrap (timezone / NTP / mirror / packages / qemu-guest-agent /
+  a one-time machine-id) plus users/keys/hardening; FreeBSD instead uses nuageinit with a
+  v2 network-config. The machine-id is reset ONCE via a guard file outside
+  `/var/lib/cloud`; NEVER truncate `/etc/machine-id` on every boot — an
+  empty/changing machine-id makes cloud-init treat each boot as a new instance
+  and re-run (clobbering `/etc/docker/daemon.json` etc.). Hardware knobs default to `machine_type="q35"`,
+  `cpu_type="host"`, `nic_model="virtio"`, `scsihw="virtio-scsi-pci"`,
+  `disk_discard=true`, `disk_iothread=false`, `disk_ssd=false`. Per-VM backup
+  jobs are declared with
+  `backup = { storage, schedule?, keep_*, mode, compress }` and created by
+  Terraform (`proxmox_backup_job`); a fleet-wide `vm_backup_defaults` (default
+  `enabled=false`) can auto-add every VM, with per-VM `backup_enabled=false` as
+  the opt-out. Terraform NEVER clones; before creating a VM it runs
+  `terraform_data.image_precheck` (asserts the image storage exposes `Import` and
+  the host has `qemu-img`) and, for archives, `terraform_data.image_prepare`
+  (untar/convert/xz on the host, via the `terraform` user, host from
+  `nodes.<node>.host`). The image storage (`image_storage_id`, default `local`)
+  must expose both `Import` and `Iso` content.
+- **Env-per-unit with Terragrunt**: Terraform is organised as **units** — each
+  independent PVE unit (a cluster, or a single node) is a directory
+  `terraform/envs/<unit>/` with its **own state** (local backend under
+  `envs/<unit>/state/`), driven by Terragrunt. The shared code lives once in
+  `terraform/stacks/cluster/` (run AS each unit's root configuration via
+  `terraform { source }`); `terraform/root.hcl` generates the per-unit
+  `backend.tf` (+ the OpenTofu `encryption.auto.tofu`). The pve role generates,
+  per unit, `terraform/envs/<unit>/inventory.auto.tfvars` (the unit's single
+  `endpoint` + its `nodes` map) — the unit name is `terraform_env`, declared in that
+  cluster's `group_vars/pve_cluster_<N>/main.yml`. All VM/snippet/backup resources live in
+  `terraform/stacks/cluster/modules/node`. PVE RBAC is entirely Ansible-owned
+  (see `docs/ansible-pve.md` -> PVE RBAC). Adding a host to an existing unit:
+  `hosts.yml` (its cluster group) +
+  `host_vars/<host>/`; adding a new independent unit: add a sibling cluster group
+  (`pve_cluster_<N>`) with its own `group_vars/pve_cluster_<N>/main.yml` and point
+  `terraform_env` at a copy of `terraform/envs/pve_cluster_1/`
+  (each unit then has its own state/backend; no HCL copy). See
+  `docs/design-terraform-env-terragrunt.md` for the layout + migration.
+
+## Provider endpoint (Ansible -> Terraform bridge)
+
+- **Provider endpoint (bridge)**: the operator does NOT set the endpoint in
+  tfvars. The pve role derives each unit's single `endpoint =
+  "<scheme>://<host>:<port>/"` from the inventory — the cluster leader (cluster
+  mode), or the sole node (single-node unit). A domain is NOT required — TLS
+  verification can be skipped (`tls_insecure`) for the self-signed PVE cert. The
+  SSH precheck host comes from `nodes.<node>.host` (`ansible_host`). The bpg
+  provider resolves node SSH addresses from the API by default; an optional
+  `ssh { node { name, address } }` block is only needed behind NAT / non-standard
+  ports. Prefix note:
+  the Terraform connection settings are `tls_insecure` / `api_token` /
+  `ssh_user`; we avoid a generic `proxmox_*` prefix because the Proxmox product
+  line also includes PBS/PMG; `*_storage_id` = the PVE storage holding VM disks,
+  while the PBS backup repository keeps the term `datastore`.
+
+## Cloud-init user-data (snippet-based)
+
+- **Cloud-init VM user-data (Terraform, snippet-based)**: users/groups/
+  password/ssh-key/sshd-hardening are injected at VM creation via a rendered
+  `#cloud-config` snippet built as a Terraform object (`yamlencode`) in
+  `terraform/stacks/cluster/modules/node/main.tf`, uploaded as a PVE snippet and attached with
+  `user_data_file_id`. The config MUST set `hostname: <vm_name>` explicitly
+  (custom user-data overrides the PVE-injected local-hostname). `ip_config`/
+  `dns` stay inline on
+  the VM resource. The snippet creates the `admin` user (`admin_user` /
+  `admin_password`, empty => no admin user) AND root (`root_password` + the resolved
+  root key), with `disable_root: false`, and sets `ssh_pwauthentication` off via
+  the same key-only sshd hardening. The root SSH login policy is
+  `vm_defaults.permit_root_login` / per-VM `permit_root_login`
+  (`prohibit-password` default | `no`); with `no`, root's authorized key is not
+  written (root password, if any, stays console-only). `admin_user`/`admin_password`/
+  `root_password` and
+  the root/admin keys are Terraform-only and fully decoupled from the PVE host's
+  `host_ssh_identities`. sshd hardening is applied only
+  when the VM has at least one authorized key (admin or root) AND the VM's
+  effective `sshd_hardening_enabled` is true. This is the ONLY
+  place VM users/hardening are configured — never in an image build.
+  - **Per-instance `extra_runcmd`**: `vms.<name>.extra_runcmd` (optional
+    `list(string)`) appends extra first-boot shell commands to the base
+    template's `runcmd` **inside the same cloud-config document** (the base
+    templates have an `${extra_runcmd_yaml}` hook). It MUST NOT be a separate
+    cloud-init document/MIME part: cloud-init's cross-document merge treats
+    `runcmd` as **last-wins**, so a second part silently DROPS the base's
+    `runcmd` (mirror write / package install / guest agent) — verified on a live
+    VM. cloud-init concatenates ALL runcmd items into ONE script, so a bare
+    `set -e`/`exit` in one item would abort the rest: each item is therefore
+    wrapped in a SUBSHELL by the renderer (`main.tf`), a failure records
+    `/run/proxmox-iac-runcmd.failed` (and stderr), and the base templates append
+    a sentinel that fails the runcmd if the marker exists (isolation + visibility
+    — a failing GPU step does not block the other steps or the base setup).
+    Cloud-init families only (debian/rhel/suse/arch/kali/nixos); `none` /
+    `freebsd` (nuageinit) / `windows` (cloudbase-init) are rejected by a
+    plan-time validation. **GPU driver install/initialization is USER-MAINTAINED
+    — this project does NOT ship it**: vendors (NVIDIA/AMD/Intel) and hardware
+    models differ too much across OSes to maintain. Put your own commands in
+    `extra_runcmd`. The only combination verified on real hardware is an NVIDIA
+    RTX 3050 [10de:2582] on Debian (driver + nvidia-smi + nvidia-container-toolkit
+    + a durable Docker runtime registration; reboot required; containers use
+    `--runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all`, as the `--gpus all`
+    shorthand hits a toolkit/cgroup-v2 quirk on Debian's Docker). The
+    registration is a systemd path+oneshot pair (not a one-shot `nvidia-ctk`
+    line), because `/etc/docker/daemon.json` is operator-managed outside this repo
+    and its rewrites drop `runtimes.nvidia`; see
+    `docs/runbooks.md` -> GPU passthrough. AMD/Intel and
+    other OS/vendor examples are illustrative only.
+
+## Secrets & state protection (Terraform / OpenTofu)
+
+- **Secrets & state protection (Terraform / OpenTofu)**: the repo runs the same
+  `terraform/` tree under either tool (`make … TF=terraform|tofu`).
+  - **OpenTofu** gets client-side state/plan encryption from the generated
+    `encryption.auto.tofu`. Because it is a `.tofu` file, OpenTofu
+    loads it and **Terraform ignores it** — no conditional HCL. `terraform/root.hcl`
+    generates it (in the unit's Terragrunt working copy) from the committed
+    `terraform/templates/encryption.<provider>.tofu.tpl` (selected with
+    `ENCRYPTION=<name>`, default `pbkdf2`); the generated file is gitignored.
+    The **default** provider is `pbkdf2` (local passphrase + AES-GCM,
+    `enforced`); `pbkdf2-migrate` / `pbkdf2-rollback` convert state to/from
+    plaintext. The passphrase lives OUTSIDE the repo
+    (`~/.config/projects/proxmox-iac/state_encryption_passphrase`), created once
+    by `make state-key` (never overwritten; back it up). **`openbao`** (remote
+    self-hosted KMS via the Transit engine) is an **available but opt-in,
+    non-default** alternative — `templates/encryption.openbao.tofu.tpl` plus transition
+    templates (`openbao-migrate` / `openbao-rollback` /
+    `pbkdf2-to-openbao` / `openbao-to-pbkdf2`), selected with `ENCRYPTION=<name>`
+    (`BAO_ADDR` / `BAO_TOKEN`; the OpenBao server itself is OUTSIDE this repo).
+    All plaintext/PBKDF2/OpenBao transitions are verified (see
+    `docs/runbooks.md`).
+    **Terraform** has no client-side encryption and relies on a remote backend
+    with encryption at rest. `admin_user`/`admin_password`/`root_password` stay
+    `sensitive` (display redaction only). **Passwords are hashed before reaching
+    the cloud-init snippet**: `modules/node/scripts/hash_password.py` computes a
+    deterministic-salt SHA-512 crypt hash at plan time (needs `python3` +
+    `openssl`) and the user-data uses `hashed_passwd` (cloud-init) / `passwd`
+    (FreeBSD nuageinit) — the snippet never contains the plaintext. The
+    plaintext remains in `terraform/envs/<unit>/terraform.tfvars` and state, so state encryption still matters.
+  - **State backend is the operator's choice** (`TF_BACKEND=local|s3`, default
+    `local`; never forced). `terraform/root.hcl` generates the gitignored
+    `terraform/envs/<unit>/backend.tf` (the `local` backend keeps state under the
+    unit's `state/` dir); `s3` covers AWS S3 and any S3-compatible store
+    via `terraform/backends/s3.tfbackend.example` (copy it without the suffix).
+    Full design:
+    `docs/design-secrets-state.md`.
+  - **Provider locks are per tool** (`.terraform.lock.hcl.terraform` /
+    `.opentofu`); the active `.terraform.lock.hcl` is gitignored and restored by
+    `make lock-restore` (`make lock-save` records after `init`).
+
+## Per-VM backup jobs
+
+  - **Per-VM backup jobs are created by TERRAFORM** (`proxmox_backup_job`):
+    each VM declares `backup = { storage, schedule?, keep_daily?,
+    keep_weekly?, keep_monthly? }` in the `vms` map of `terraform/envs/<unit>/terraform.tfvars`.
+    Defaults: snapshot/zstd, nightly `02:00` (PVE systemd-calendar event, NOT
+    cron), GFS retention (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`).
+
+## VM images (image import catalog)
+
+- **VM images (Terraform image import — NO Ansible templates)**: Terraform owns
+  the whole image lifecycle. The catalog is `vm_images` in
+  `terraform/stacks/cluster/images.tf`; each VM selects one via `vms.<name>.image`. Supported
+  OSes: Debian / Ubuntu / Rocky / Fedora / CentOS Stream / openSUSE /
+  Arch / Kali / FreeBSD, plus NixOS (separate builder). `method = "import"`
+  downloads an uncompressed qcow2 and imports it via `disk.import_from`; `method
+  = "iso"` imports via `disk.file_id` and optionally prepares the archive on the
+  host (`prepare = "xz"` for FreeBSD's `.qcow2.xz`, `"tar-qcow2"` for Kali's
+  `.tar.xz`) or uses a prebuilt image (`prepare = "none"`, NixOS). The image
+  storage (`image_storage_id`, default `local`) must expose `Import` + `Iso`
+  content; PVE download-url rejects `.qcow2`/`.xz` names for iso content, so
+  those files use `.img`. There is NO
+  `virt-customize` / `qm template` / clone; the first-boot customization
+  (timezone / NTP / mirror / packages / qemu-guest-agent / a one-time machine-id) lives in
+  the per-OS-family cloud-init user-data. The family default package list is the
+  8 base tools (`wget` / `curl` / `sudo` / `vim` / `htop` / `rsync` /
+  `qemu-guest-agent` / `ca-certificates`) **plus a container engine and its
+  compose/builder CLI** chosen per family: `docker.io` + `docker-compose` +
+  `docker-buildx` (debian/ubuntu/kali; Debian-native `docker compose` / `docker
+  buildx` plugins, so a Docker host is usable without Docker CE), `docker` +
+  `docker-compose` + `docker-buildx` (suse/arch), `podman-docker` +
+  `podman-compose` + `buildah` (rhel — the RHEL repos ship no Docker engine, so
+  the docker CLI is a podman shim; podman has no buildx, `buildah` is the
+  builder), and `podman` + `buildah` + `sysutils/podman-compose` (freebsd —
+  installed by port origin because `podman-compose` ships as a Python-flavored
+  `py3XX-` package). NixOS is declarative: its image bakes
+  `virtualisation.docker.enable` (nixpkgs `docker` bundles the buildx/compose
+  plugins) + the base tools in `ansible/nix-flake`, so its Terraform-side
+  `packages` list is intentionally empty (ignored — NixOS packages come from the
+  image; use the first-class `vms.<name>.nixos` block (described above) for per-VM
+  packages). A per-VM `packages = [...]` overrides the family
+  list. FreeBSD 15.1 uses **nuageinit** (not
+  cloud-init): it needs a v2 network-config and writes the sshd hardening from
+  `runcmd`; its base packages are installed with `pkg` and `qemu-guest-agent` is
+  enabled (so `agent_enabled` is `true` like the other families). Never add a
+  new device role/playbook for a VM OS — extend the Terraform catalog instead.
+  NixOS is the only image still built by Ansible
+  (`make nixos-images`, `nixos_templates.yml`): it is COMPILED with
+  nixos-generators inside a **dedicated, disposable builder LXC** on the PVE
+  host (`nixos_builder_*` knobs; the LXC template is chosen by PATTERN so no
+  point-release is pinned), which keeps `/nix`, the `nixbld` users and the
+  build off the hypervisor, bind-mounts `vm_image_iso_dir` (zero transfer) and
+  is destroyed after the build unless `nixos_builder_keep`. Nix +
+  `nixos-generators` are installed automatically INSIDE that container (no
+  control-node Nix toolchain). Images land in `vm_image_iso_dir` for Terraform
+  import. TWO modes: the **shared fallback**
+  (`vms.<name>.image = "nixos-generic"`, one image from the `nixos_templates`
+  shared flake output) and a **dedicated per-VM image** declared with the
+  first-class `vms.<name>.nixos = { packages, docker }` block (image
+  `<name>.img`, built from the generated bridge
+  `ansible/nix-flake/generated/vms.json`, which `make nixos-sync` writes
+  from `terraform console`). Each VM MUST set EXACTLY ONE of
+  `vms.<name>.image` / `vms.<name>.nixos` (validated). The flake ref MUST be a
+  local `path:` ref (the generated bridge is gitignored, so a git-based ref
+  cannot see it); the playbook copies the shipped flake (`ansible/nix-flake`,
+  nixpkgs pinned to `nixos-unstable`) into the container and builds
+  `path:/root/nix-flake/nix-flake#<attr>` (`nixos_templates[].flake_ref` provides
+  the attribute; `nixos_flake_ref`). No sshd hardening / users / password
+  in any image — those belong to the Terraform cloud-init user-data at VM
+  creation.
+
+## Guest metrics, upgrade policy, swap, console
+
+- **VM node-exporter (prometheus-node-exporter)**: installed + enabled by
+  default in every cloud-init VM (debian / kali / rhel / suse / arch / freebsd)
+  from the per-OS cloud-init user-data; NixOS bakes it declaratively into the
+  image (`services.prometheus.exporters.node.enable`, fed through the same
+  generated bridge). Controlled by `vm_defaults.node_exporter` (default
+  **true**) with a per-VM `vms.<name>.node_exporter` override; `false` omits the
+  cloud-init block entirely (nothing installed, no service). `os = "none"`
+  (TrueNAS/OpenWrt) and `windows` are skipped (no cloud-init). FreeBSD installs
+  the port origin **`sysutils/node_exporter`** (renamed from the now-gone
+  `sysutils/prometheus-node-exporter`); the service is `node_exporter`. The PVE
+  host's own node-exporter stays Ansible-owned (`install_node_exporter`). GPU
+  metrics are NOT node-exporter's job and are out of scope here — the external
+  container-stack project owns any GPU exporter container.
+- **Guest OS upgrade policy (`unattended-upgrades`-class + node-exporter metrics)**:
+  `vm_defaults.upgrade_policy` (per-VM `vms.<name>.upgrade_policy`) selects
+  `off` (default; nothing installed), `notify` (install the checker + write
+  metrics, never apply/reboot), `upgrade` (also auto-apply SECURITY updates
+  excluding the blacklist, never reboot) or `upgrade-reboot` (also reboot when
+  required). `vm_defaults.upgrade_time` (per-VM override) is the preferred
+  upgrade/reboot window (`HH:MM`, default `03:00`). `vm_defaults.upgrade_blacklist`
+  (per-VM override) is a list of package-name regexes (default
+  docker/containerd/runc/kernel/nvidia) excluded from auto-apply AND counted
+  separately so the operator still sees the pending manual items. Implemented
+  per family: debian/kali (`unattended-upgrades`), rhel (`dnf-automatic`),
+  suse (zypper patch timer), arch (full `pacman -Syu` timer — rolling, no
+  security subset), freebsd (`freebsd-update cron` + `pkg upgrade`), nixos
+  (declarative `system.autoUpgrade`, rendered into the image via the generated
+  bridge). `os = "none"` / `windows` must stay `off` (validated loudly). Each
+  guest writes `node_os_upgrades_pending`, `node_os_upgrades_excluded`,
+  `node_os_security_upgrades`, `node_os_reboot_required` to the node-exporter
+  textfile dir; `notify` never applies. The alarm rules / scrape targets live in
+  the external container-stack project (file_sd). NOTE (apt): Debian 13's
+  `mirror+file://` sources make `apt list --upgradable` show "unknown" (suite
+  lost), so the apt script derives the security count from the built-in
+  node-exporter `apt` collector (`apt_upgrades_pending{origin=~".*security.*"}`),
+  which still knows the origin (see docs/runbooks.md). The apt `needrestart` is
+  pinned to list-only
+  (`$nrconf{restart} = 'l'`) so an interactive apt run never restarts the
+  container runtime.
+- **Guest swap (`swap_size_gb`)**: `vm_defaults.swap_size_gb` (per-VM
+  `vms.<name>.swap_size_gb`) sets the guest swap size in GiB (default `0` =
+  disabled). PVE has NO swap field for KVM VMs (the WebUI "Swap" applies to LXC
+  containers only), so swap is a guest-side `/swapfile` created at first boot:
+  a POSIX `dd`-backed swapfile + `/etc/fstab` entry for the cloud-init families
+  (debian/kali/rhel/suse/arch), a `md(4)` vnode swapfile for freebsd
+  (nuageinit), and a declarative NixOS `swapDevices` entry rendered into the
+  per-VM image via the generated bridge (`gen_vms.py` + `flake.nix`). `chattr +C`
+  keeps it btrfs-safe. `os = "none"` / `windows` must stay `0` (validated
+  loudly). Like every other first-boot knob, it only runs on a fresh VM; an
+  ALREADY-RUNNING VM keeps whatever swap it had (create/edit the swapfile in the
+  guest, or re-run cloud-init). Memory (`memory_mb`) is separate and takes
+  effect on the next VM reboot.
+- **VM console (noVNC / xterm.js / SPICE)**: two booleans, set per VM
+  (Terraform: `vm_defaults.console` + per-VM `vms.<name>.console`). `xtermjs`
+  (default **true** for OS families that expose a serial console; **false** for
+  `windows`, whose client OS has no usable interactive serial console) adds the
+  serial device (`serial0`) for **xterm.js**, which
+  is independent of the display; `spice` (default **false**) selects the display
+  — `qxl` (**SPICE**) vs `std` (**noVNC**) — so noVNC and SPICE are mutually
+  exclusive. noVNC is built into PVE and needs only the VGA display. The
+  image-import model does not bake `spice-vdagent`; install it in the guest if
+  you need GUI clipboard / dynamic resolution (SPICE audio is added
+  automatically). The NixOS flake keeps `console=ttyS0` plus
+  `getty@tty1`/`serial-getty@ttyS0` (both `Restart=always`) so both consoles are
+  usable. The serial line is **single-client**: a leftover `qm terminal` (Ctrl+O
+  to exit) or a second serial viewer blocks xterm.js.

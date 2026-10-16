@@ -7,32 +7,9 @@ each independent PVE unit (a cluster, or a single node) is a directory
 `terraform/envs/<unit>/` with its **own state**; the shared code lives once in
 `terraform/stacks/cluster/`. Operator vars live in
 `terraform/envs/<unit>/terraform.tfvars`. Make targets take `ENV=<unit>`
-(default `cluster-1`), e.g. `make plan ENV=cluster-1`, `make apply ENV=cluster-1`.
-Adding a cluster = copy the unit dir + set the inventory hosts' `terraform_env`.
-
-### One-time migration from the old single-root layout
-
-The old layout used one root/state at `terraform/state/terraform.tfstate` and a
-generated `module.node_<alias>` per node (alias = `node_` + hostname with
-non-alphanumerics replaced by `_`). The new layout uses `module.node["<node>"]`.
-**Without the state moves below, `apply` would destroy and recreate the VMs.**
-
-```bash
-ENV=cluster-1                       # the unit name (envs/<unit>)
-# 1) Keep a copy of the old state and seed the unit's state with it
-mkdir -p terraform/envs/$ENV/state
-cp terraform/state/terraform.tfstate terraform/envs/$ENV/state/terraform.tfstate
-
-# 2) Regenerate the unit bridge (writes envs/$ENV/*.auto.tfvars*)
-make pve
-
-# 3) Move each node's module address (repeat per node; alias is the OLD one)
-terragrunt --working-dir terraform/envs/$ENV run -- state mv \
-  'module.node_<alias>' 'module.node["<node>"]'
-
-# 4) Verify: expect NO changes
-make plan ENV=$ENV
-```
+(default `pve_cluster_1`), e.g. `make plan ENV=pve_cluster_1`, `make apply ENV=pve_cluster_1`.
+Adding a cluster = add its inventory cluster group + `group_vars/<group>/main.yml`
++ copy the unit dir, all under the same unit name.
 
 ## 0. First-Time Bootstrap (Day 0)
 
@@ -45,15 +22,15 @@ mise install           # or: asdf install; `mise current` shows the active tools
 #    - ~/.ssh/id_ed25519_ci.pub  (ansible automation user)
 #    - ~/.ssh/id_ed25519.pub     (operator admin user, host + VMs)
 #    - ~/.ssh/id_ed25519_tf.pub  (terraform provider SSH user)
-#    Create the local inventory and per-host vars (hosts.yml + host_vars are
-#    gitignored — only the *.example templates are committed):
-cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml   # set your host/IP
-mkdir ansible/inventory/host_vars/pve-node-1
-cp ansible/inventory/host_vars/example/main.yml \
-   ansible/inventory/host_vars/pve-node-1/main.yml                  # fill vault_* key paths
-cp ansible/inventory/host_vars/example/vault.yml.example \
-   ansible/inventory/host_vars/pve-node-1/vault.yml
-#   encrypt it: make vault-edit VAULT_FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
+#    Create the local inventory and the per-host scaffold (hosts.yml, host_vars
+#    and the host vault are gitignored — only the *.example templates are committed):
+make host-init HOST=pve-node-1 HOST_IP=<pve-management-ip>
+#   HOST defaults to pve-node-1; without HOST_IP the entry is written as
+#   CHANGE_ME_HOST_IP and the PVE preflight rejects it until it is set.
+#   then fill in your real values — the host vault holds the SSH key paths and the
+#   fresh-run root password (vault-edit auto-detects it; pass VAULT_FILE= when
+#   several hosts exist):
+#     make vault-edit VAULT_FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
 # 2) Control-node prerequisites + vault password (once)
 make install         # collections + sshpass + passlib + Keychain 3 (passlib installed into the Ansible interpreter: mise/pipx venv or user site)
@@ -86,7 +63,7 @@ make vault-init
 #    reachable, otherwise the 'ansible' user (password then agent key). After
 #    hardening, root PASSWORD login stops working — subsequent runs use the
 #    'ansible' user (or a root key loaded in the Keychain ssh-agent).
-make vault-edit      # add vault_host_root_password to group_vars/pve/vault.yml
+make vault-edit      # add vault_host_root_password to host_vars/<host>/vault.yml
 #    Keychain provides the agent; `make ssh-agent-load` loads the PVE keys.
 make host-bootstrap
 
@@ -98,27 +75,40 @@ make host-bootstrap
 
 > The bootstrap applies sshd hardening when the effective value differs (file:
 > `99-security-hardening.conf`): `PasswordAuthentication no` +
-> `PermitRootLogin <permit_root_login>`, where the group var `permit_root_login`
-> is `prohibit-password` (default, key-only root) or `no` (root SSH disabled).
+> `PermitRootLogin <permit_root_login>`, where `permit_root_login` in
+> `host_vars/<host>/main.yml` is `prohibit-password` (default, key-only root) or
+> `no` (root SSH disabled).
 > With `no`, the root public key is NOT installed. PVE ships
 > `PermitRootLogin yes` (root password works); stock Debian/Ubuntu default to
 > `prohibit-password` (root key only, Ubuntu also locks root).
 
-## Per-Host Configuration
+## Operator configuration
+
+An inventory is three layers (all created by `make host-init UNIT=<cluster>`):
+
+- `ansible/inventory/hosts.yml` — the hosts, grouped `all_clusters` (parent) →
+  `pve_cluster_<N>` (one child group per cluster = one Terraform unit).
+- `group_vars/pve_cluster_<N>/main.yml` — that cluster's policy: `terraform_env`
+  (must equal the group name), `api_endpoint_*`, `cluster_mode_enabled` /
+  `cluster_mode_leader`. Read once per unit, never per host.
+- `host_vars/<host>/main.yml` — the per-host knobs (below).
+
+The shared identity wiring lives in the committed
+`group_vars/all_clusters/main.yml`; no operator input.
 
 The PVE host keeps its user-facing variables in TWO files:
 
 - `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
-  operator maintains: non-sensitive settings inline (`host_ssh_identities`,
-  `host_admin_enabled`, `host_admin_groups`, the UID:GID scheme (admin 5000:5000,
-  ansible 6000:6000, terraform 6001:6001), `host_sshd_hardening_enabled`) plus
-  `{{ vault_host_* }}` references for the sensitive ones (the identity
-  `user`/`password` and key paths, and `host_terraform_ssh_pubkey_file`). Root
-  SSH policy is the group var
-  `permit_root_login` (`prohibit-password` default = key-only root |
-  `no` = root SSH disabled, root key not installed) — **overridable per host**
-  by setting `permit_root_login` in `host_vars/<host>/main.yml` (host_vars wins
-  over group_vars); a configured root key under `no` is ignored with a warning.
+  operator maintains: non-sensitive settings inline (`host_admin_enabled`,
+  `host_admin_groups`, the UID:GID scheme (admin 5000:5000, ansible 6000:6000,
+  terraform 6001:6001), `host_sshd_hardening_enabled`) plus `{{ vault_host_* }}`
+  references for the sensitive ones (the identity `user`/`password` and key paths,
+  and `host_terraform_ssh_pubkey_file`). The shared SSH connection wiring
+  (`host_ssh_identities`) lives in the committed `group_vars/all_clusters/main.yml`. Root
+  SSH policy is `permit_root_login` in `host_vars/<host>/main.yml`
+  (`prohibit-password` default = key-only root |
+  `no` = root SSH disabled, root key not installed); a configured root key under
+  `no` is ignored with a warning.
   `vault_host_root_ssh_pubkey_file` is set to the same key as admin by
   convention.
 - `ansible/inventory/host_vars/<host>/vault.yml` — encrypted per-host
@@ -140,9 +130,8 @@ users are provisioned with the right keys.
 
 Two **independent** settings:
 
-- **PVE host OS** — `timezone` in `group_vars/pve/vars.yml` (group-wide; defaults
-  to **`UTC`** when unset), overridable per host in `host_vars/<host>/main.yml`
-  (host_vars wins). Applied by the base slice's `time` task
+- **PVE host OS** — `timezone` in `host_vars/<host>/main.yml` (defaults
+  to **`UTC`** when unset). Applied by the base slice's `time` task
   (`community.general.timezone` → `timedatectl` / `/etc/localtime`). An unknown
   IANA name is **warned about and skipped** (the current host timezone is kept).
 - **VM guests** — the Terraform `timezone` variable in `terraform/envs/<unit>/terraform.tfvars`
@@ -150,8 +139,7 @@ Two **independent** settings:
 
 ```bash
 make pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # applies the host tz
-# group override: group_vars/pve/vars.yml    -> timezone: UTC
-# per-host override: host_vars/<host>/main.yml -> timezone: Europe/Berlin
+# host value: host_vars/<host>/main.yml -> timezone: UTC | Europe/Berlin
 ```
 
 ## Mirrors (global, all VM guests)
@@ -288,8 +276,8 @@ A plain one-shot `nvidia-ctk runtime configure --runtime=docker` in
 - It runs inside the same `runcmd` block as the base package install; an
   unrelated apt/dpkg error (e.g. `docker-buildx` vs `docker-buildx-plugin`)
   aborts the block with `set -e` **before** the registration line runs.
-- The external `ansible-docker-stack-deployer` owns `/etc/docker/daemon.json`
-  and rewrites it (with `live-restore`, log-driver, metrics, ...), dropping the
+- `/etc/docker/daemon.json` is managed by the operator (outside this repo) and
+  gets rewritten with `live-restore`, log-driver, metrics, ... which drops the
   `runtimes.nvidia` entry added at first boot.
 
 The verified recipe therefore installs a small idempotent script plus a systemd
@@ -321,9 +309,9 @@ AMD (in-tree `amdgpu` + firmware/(optional) ROCm; containers use
 `--device=/dev/kfd --device=/dev/dri`) and Intel (in-tree `i915`/`xe` +
 media/OpenCL; containers use `--device=/dev/dri`) examples elsewhere in the repo
 are **for demonstration only**; other OS/vendor/model combinations must be
-configured and debugged by the operator. The container stack itself — including
-any GPU metrics exporter — is deployed by the external container-stack project
-(`ansible-docker-stack-deployer`), NOT here.
+configured and debugged by the operator. The container runtime and the app
+stack itself — including any GPU metrics exporter — are managed **outside this
+repo**, NOT here.
 
 ## Add a New VM
 
@@ -425,7 +413,7 @@ make host-bootstrap    # pve: base/users, guarded upgrade, NUT, PBS-local
   (`vault_host_root_password`, then the root key via the Keychain ssh-agent) and
   then the `ansible` user (password then agent key). A host with no working
   credential fails loudly. `vault_host_root_password` lives in
-  `group_vars/pve/vault.yml`; KEY auth (root and ansible) uses the Keychain
+  `host_vars/<host>/vault.yml`; KEY auth (root and ansible) uses the Keychain
   ssh-agent (keys loaded by `make ssh-agent-load`).
   `-e ansible_user=root ...` remains an override.
 - Prints the `terraform@pve` API token secret once and persists it to
@@ -531,10 +519,9 @@ PVE host or VMs.
 
 At VM creation, Terraform builds a `#cloud-config` snippet per OS family
 (`terraform/stacks/cluster/modules/node/user_data/<os>.yaml.tftpl`), uploaded as a PVE snippet
-and attached via `user_data_file_id`. It now carries BOTH the first-boot
-customization that the old PVE templates used to bake in (timezone, NTP, package
-mirror, base packages, qemu-guest-agent, a one-time machine-id) AND the
-users/keys/sshd-hardening that Terraform always injected:
+and attached via `user_data_file_id`. It carries the whole first-boot
+bootstrap (timezone, NTP, package mirror, base packages, qemu-guest-agent, a
+one-time machine-id) plus the users / keys / sshd hardening:
 
 - `hostname` = VM name (`vms` map key) — set explicitly because custom
   user-data overrides the PVE-injected local-hostname.
@@ -581,9 +568,9 @@ state encryption (see "Secrets & State") and prefer SSH keys over passwords.
 
 ## VM base images (Terraform image catalog)
 
-There are **no Ansible-built PVE templates** anymore (except NixOS, see below).
 Terraform downloads the official cloud images and imports them directly as the
-VM disk — no `qm template`, no clone. The catalog is `vm_images` in
+VM disk — no PVE template, no clone (NixOS is the only exception: `make
+nixos-images` builds it, see below). The catalog is `vm_images` in
 `terraform/stacks/cluster/images.tf`; each VM picks one with `vms.<name>.image`.
 
 ```hcl
@@ -618,8 +605,8 @@ Notes:
   VMs on the node that use it.
 - The VM disk (`disk_size_gb`) must be ≥ the image's virtual disk size (PVE
   cannot shrink).
-- First boot installs packages and enables `qemu-guest-agent` for every family
-  (the old templates baked this in). Set `agent_enabled = false` only for a
+- First boot installs packages and enables `qemu-guest-agent` for every family.
+  Set `agent_enabled = false` only for a
   guest that cannot run an agent, so plans do not block on the agent timeout.
 - PVE's download-url rejects a `.qcow2`/`.xz` extension for iso content, so those
   files use `.img`; the import auto-detects the format (no `file_format` needed).
@@ -710,14 +697,15 @@ Two modes (each VM sets EXACTLY ONE of `vms.<name>.image` / `vms.<name>.nixos`):
   the single source of truth) and writes the gitignored
   `ansible/nix-flake/generated/vms.json`, which the flake imports.
   `make nixos-images` runs `nixos-sync` first automatically. See
-  AGENTS.md -> "Cross-domain data exchange (generated bridge)".
+  AGENTS.md -> Conventions -> "Variable ownership & generated bridges", and
+  docs/design-terraform-env-terragrunt.md -> "Generated bridge".
 
-- Configure the shared `nixos_templates` in `group_vars/pve/vars.yml`
+- Configure `nixos_templates` in `host_vars/<host>/main.yml`
   (`name` / `flake_ref`); the entry's attribute is the shared flake output
   (e.g. `nixosConfigurations.template`). The playbook copies the shipped flake
   (`ansible/nix-flake`, nixpkgs pinned to `nixos-unstable`) into the container
   and builds `path:/root/nix-flake/nix-flake#<attr>` — hence a local `path:`
-  ref; the value lives in the vault as `vault_nixos_flake_ref`.
+  ref; the value lives in `host_vars/<host>/main.yml` as `nixos_flake_ref`.
 - `format` defaults to `openstack` — the image ships **cloud-init**, so the
   Terraform cloud-init user-data injection (admin user / keys / sshd hardening)
   works unchanged.
@@ -779,9 +767,9 @@ tools as follows:
 
 **OpenTofu — client-side state/plan encryption (recommended).**
 
-- `make encryption` (run automatically by `make init`) renders the gitignored
-  `terraform/encryption.auto.tofu` from the committed
-  `terraform/templates/encryption.pbkdf2.tofu.tpl` template. It enables AES-GCM
+- `terraform/root.hcl` renders `encryption.auto.tofu` (at `make init`) into the
+  unit's Terragrunt working copy (`.terragrunt-cache/…`, gitignored) from the
+  committed `terraform/templates/encryption.pbkdf2.tofu.tpl` template. It enables AES-GCM
   state/plan encryption with a PBKDF2 key. Because it is a `.tofu` file,
   OpenTofu loads it while **Terraform ignores it entirely** — same config tree,
   no conditional logic. Select another key provider with `ENCRYPTION=<name>`;
@@ -821,8 +809,8 @@ tools as follows:
 state/plan data keys can be wrapped by an **OpenBao Transit** named key, which
 gives key versioning/rotation (no AES-GCM key saturation) at the cost of a
 runtime dependency (OpenBao down = state unreadable). OpenBao runs **outside
-this repo** (separate project / container stack) — this repo only ships the
-Terraform-side key provider option. Server-side prerequisites:
+this repo** — this repo only ships the Terraform-side key provider option.
+Server-side prerequisites:
 
 ```bash
 bao secrets enable transit
@@ -876,8 +864,8 @@ state is protected only by a backend with encryption at rest (e.g. S3 `encrypt`
 
 ```bash
 cp terraform/backends/s3.tfbackend.example terraform/backends/s3.tfbackend  # fill in
-make init  ENV=cluster-1 TF_BACKEND=s3   # root.hcl generates the unit backend, then init
-make apply ENV=cluster-1 TF_BACKEND=s3
+make init  ENV=pve_cluster_1 TF_BACKEND=s3   # root.hcl generates the unit backend, then init
+make apply ENV=pve_cluster_1 TF_BACKEND=s3
 ```
 
 `TF_BACKEND=s3` covers AWS S3 **and** any S3-compatible store (MinIO, Ceph RGW,
@@ -1465,8 +1453,8 @@ Role: `ansible/roles/pve` (nut slice; `--tags nut` for a solo run).
 - **Hardware pre-detection**: `nut-scanner` probes the USB bus; if no supported
   UPS is found the UPS configuration is skipped (no failure).
 - **Passwords**: `vault_nut_admin_password` and `vault_nut_slave_password` are
-  auto-generated (unless present) into the encrypted project vault
-  (`group_vars/pve/vault.yml`) and **printed at the end of the run**.
+  auto-generated (unless present) into the encrypted host vault
+  (`host_vars/<host>/vault.yml`) and **printed at the end of the run**.
 - **Slaves are SELF-MANAGED** — this repo does NOT run a `nut_slave` role.
   Every protected machine configures itself and connects to the master:
 
@@ -1542,7 +1530,7 @@ backing model:
   itself succeeds but PVE's `prune-backups` step fails the whole job with
   `permission check failed - missing Datastore.Modify|Datastore.Prune`. Its
   password is auto-generated into
-  `group_vars/pve/vault.yml` (`vault_pbs_backup_password`) and printed at run end.
+  `host_vars/<host>/vault.yml` (`vault_pbs_backup_password`) and printed at run end.
 
 ### Finding `pbs_datastore_device_id` (hardware names are error-prone)
 
@@ -1606,7 +1594,7 @@ The same `mirror_*` settings cover BOTH the PVE host and every VM template:
 the PVE host's **Debian base** sources (deb.debian.org / security.debian.org,
 one-line and deb822) are redirected by the pve role's `mirror` slice (before
 any apt operation), and the same mirror is baked into cloud-init VM templates
-during Part B. Configure in `group_vars/pve/vars.yml`:
+during Part B. Configure in `host_vars/<host>/main.yml`:
 
 - `package_mirror_provider` — `tuna` (Tsinghua) | `ustc`.
 - `package_mirror_base_url` — optional custom mirror ROOT
@@ -1625,14 +1613,14 @@ they are configured by the `pve` role.
   repo**, chmod 600); decryption is automatic via
   `ANSIBLE_VAULT_PASSWORD_FILE` (exported by the Makefile).
 - Vault files are **gitignored (NOT committed)** — secrets stay local-only:
-  `group_vars/pve/vault.yml` (project secrets) and per-host
-  `host_vars/<host>/vault.yml`. Only the `*.example` templates are committed
+  one encrypted `host_vars/<host>/vault.yml` per host (operator-set values plus
+  the auto-generated passwords). Only the `*.example` templates are committed
   (e.g. `host_vars/example/vault.yml.example`).
 
 ```bash
 make vault-init   # generate the 256-bit vault password (once)
 # BACK UP the password: cat ~/.config/projects/proxmox-iac/ansible_vault_password
-make vault-view VAULT_FILE=ansible/inventory/group_vars/pve/vault.yml
+make vault-view VAULT_FILE=ansible/inventory/host_vars/<host>/vault.yml
 ```
 
 Safety notes:
@@ -1647,6 +1635,6 @@ Safety notes:
 | Symptom | Action |
 |---------|--------|
 | SSH refused right after VM creation | Check Cloud-Init ran (PVE: Cloud-Init status) and key format |
-| Ansible can't find a host | The PVE host is in `ansible/inventory/hosts.yml` (`[pve]`); VMs are NOT in the Ansible inventory |
+| Ansible can't find a host | The PVE host is in `ansible/inventory/hosts.yml` (in a cluster group under `all_clusters`); VMs are NOT in the Ansible inventory |
 | No qemu-agent data in PVE | Guest agent enabled in VM options (module sets it); service must be started inside the VM |
 | Subscription popup reappears | Re-run `make pve` (or `--tags nag`) after a PVE upgrade (replace keeps a backup) |
