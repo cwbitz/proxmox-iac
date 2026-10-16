@@ -92,7 +92,7 @@ resource "proxmox_virtual_environment_vm" "this" {
   disk {
     datastore_id = local.vm_storage[each.key]
     # method "import": uncompressed image downloaded as import content.
-    import_from = local.vm_image[each.key].method == "import" ? proxmox_virtual_environment_download_file.image_import[local.vm_image_key[each.key]].id : null
+    import_from = local.vm_image[each.key].method == "import" ? proxmox_download_file.image_import[local.vm_image_key[each.key]].id : null
     # method "iso": prepared/prebuilt disk on an iso-content storage.
     file_id   = local.vm_image[each.key].method == "iso" ? "${var.image_storage_id}:iso/${local.vm_image[each.key].file_name}" : null
     interface = "scsi0"

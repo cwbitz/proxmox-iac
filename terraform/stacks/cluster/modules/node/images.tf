@@ -50,7 +50,7 @@ resource "terraform_data" "image_precheck" {
 
 # --- Image downloads ----------------------------------------------------------
 
-resource "proxmox_virtual_environment_download_file" "image_import" {
+resource "proxmox_download_file" "image_import" {
   for_each = local.import_images
 
   content_type   = "import"
@@ -125,7 +125,7 @@ resource "terraform_data" "image_verify" {
     if try(img.checksum, null) != null && img.checksum != ""
   }
 
-  depends_on = [proxmox_virtual_environment_download_file.image_import]
+  depends_on = [proxmox_download_file.image_import]
 
   triggers_replace = [
     each.key,
