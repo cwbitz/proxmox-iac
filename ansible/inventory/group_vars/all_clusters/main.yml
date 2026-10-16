@@ -1,0 +1,17 @@
+---
+# Shared PVE configuration for EVERY host of EVERY cluster (PROJECT-OWNED and
+# committed). It holds only the SSH connection identities wiring: identical for
+# every host, with the values derived per host from that host's encrypted vault
+# (`vault_host_*`).
+# Per-CLUSTER policy lives in `group_vars/pve_cluster_<N>/main.yml`; per-HOST knobs
+# live in `host_vars/<host>/main.yml`.
+host_ssh_identities:
+  root:
+    password: "{{ vault_host_root_password | default('', true) }}"
+    pubkey: "{{ vault_host_root_ssh_pubkey_file | default('', true) }}"
+  admin:
+    user: "{{ vault_host_admin_user | default('admin', true) }}"
+    pubkey: "{{ vault_host_admin_ssh_pubkey_file | default('', true) }}"
+  ansible:
+    password: "{{ vault_host_ansible_password | default('', true) }}"
+    pubkey: "{{ vault_host_ansible_ssh_pubkey_file | default('', true) }}"

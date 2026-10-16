@@ -1,4 +1,4 @@
-# UNIT: cluster-1 — ONE independent PVE unit (a cluster, or a single node).
+# UNIT: pve_cluster_1 — ONE independent PVE unit (a cluster, or a single node).
 #
 # A unit owns exactly one Terraform state. The shared code lives once in
 # ../../stacks/cluster; this file only selects it and inherits the root config

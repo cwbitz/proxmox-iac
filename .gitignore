@@ -15,9 +15,6 @@ terraform.rc
 # Terragrunt copies the unit dir into its cache, so Terraform auto-loads it
 # there, together with the generated *.auto.tfvars / *.auto.tfvars.json.
 terraform/envs/*/terraform.tfvars
-# Legacy single-root operator tfvars (pre env-per-unit migration); ignored so a
-# leftover file can never be committed. Move it to envs/<unit>/terraform.tfvars.
-terraform/tfvars/terraform.tfvars
 terraform/**/*.auto.tfvars
 # Generated JSON tfvars (Ansible -> Terraform bridge, e.g. the PCI/USB
 # resource-mapping table passthrough.auto.tfvars.json).
@@ -37,15 +34,16 @@ terraform/**/.terraform.lock.hcl
 terraform/backends/*.tfbackend
 
 # ===== Ansible =====
-# Generated Terraform -> Nix bridge for the per-VM NixOS images (see AGENTS.md
-# "generated bridge"). Produced by `make nixos-sync` from terraform
+# Generated Terraform -> Nix bridge for the per-VM NixOS images (see AGENTS.md ->
+# Conventions -> "Variable ownership & generated bridges"). Produced by `make nixos-sync` from terraform
 # console; consumed (never hand-edited) by the flake.
 ansible/nix-flake/generated/
 # hosts.yml is local-only (contains your real host/IP); hosts.yml.example is committed.
 ansible/inventory/hosts.yml
-# group_vars/pve/vars.yml is local-only (operator entry point); only the
-# *.example template next to it is committed.
-ansible/inventory/group_vars/**/vars.yml
+# Per-cluster policy is local-only (your unit name / endpoint / cluster mode); only
+# the *.example template is committed. The shared group_vars/all_clusters/main.yml
+# (SSH identity wiring) IS committed.
+ansible/inventory/group_vars/pve_cluster_*/main.yml
 ansible/collections/
 ansible/.cache/
 ansible/.ansible/

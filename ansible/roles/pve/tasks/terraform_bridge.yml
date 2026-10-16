@@ -6,8 +6,11 @@
 #   * <unit>/inventory.auto.tfvars -> endpoint + nodes (SSH host + VM storage)
 # The api_token is written by rbac.yml; the resource mappings by mapping_bridge.yml.
 # Terraform/Terragrunt auto-loads *.auto.tfvars in the unit dir, so no host data
-# is restated in the operator tfvars. The unit name is the host/group var
-# `terraform_env` (default: `terraform_env_default`).
+# is restated in the operator tfvars. The unit name is the `terraform_env` var of
+# the host's cluster group (group_vars/pve_cluster_<N>/main.yml).
+#
+# The unit's endpoint/cluster policy is resolved from a host OF THAT UNIT, so each
+# cluster reads its own group_vars (never another unit's values).
 
 - name: Assert every PVE host sets a VM storage (no default)
   ansible.builtin.assert:
@@ -16,7 +19,7 @@
     fail_msg: >-
       Host '{{ item }}' must set vm_storage_id in
       host_vars/<host>/main.yml (there is no default VM storage).
-  loop: "{{ groups['pve'] }}"
+  loop: "{{ groups['all_clusters'] }}"
   run_once: true
 
 - name: Query the registered PVE storages on this node
@@ -60,13 +63,13 @@
               'host': hostvars[item].ansible_host
                       | default(hostvars[item].ansible_facts.hostname | default(item)),
               'storage_id': hostvars[item].vm_storage_id | default('', true),
-              'env': hostvars[item].terraform_env | default(terraform_env_default, true),
+              'env': hostvars[item].terraform_env | default('', true),
               'alias': 'node_' ~ (hostvars[item].ansible_facts.hostname | default(item)
                                   | regex_replace('[^A-Za-z0-9_]', '_'))
             }
           })
       }}
-  loop: "{{ groups['pve'] }}"
+  loop: "{{ groups['all_clusters'] }}"
   run_once: true
 
 - name: Map every PVE host to its Terraform unit
@@ -74,9 +77,8 @@
     host_env: >-
       {{
         dict(
-          groups['pve']
-          | zip(groups['pve'] | map('extract', hostvars, 'terraform_env')
-                | map('default', terraform_env_default, true) | list)
+          groups['all_clusters']
+          | zip(groups['all_clusters'] | map('extract', hostvars, 'terraform_env') | list)
         )
       }}
   run_once: true
@@ -94,9 +96,15 @@
     loop_var: unit
     label: "{{ unit }}"
   vars:
-    endpoint_scheme: "{{ api_endpoint_scheme | default('https', true) }}"
-    endpoint_port: "{{ api_endpoint_port | default(8006, true) }}"
-    cluster_mode: "{{ pve_cluster_enabled | default(false) }}"
+    # Per-unit policy: resolved from THIS unit's first host, so every cluster reads
+    # its own group_vars/pve_cluster_<N>/main.yml (never another unit's values).
+    unit_first_host: >-
+      {{ host_env | dict2items | selectattr('value', 'equalto', unit)
+         | map(attribute='key') | list | sort | first }}
+    endpoint_scheme: "{{ hostvars[unit_first_host].api_endpoint_scheme | default('https', true) }}"
+    endpoint_port: "{{ hostvars[unit_first_host].api_endpoint_port | default(8006, true) }}"
+    cluster_mode: "{{ hostvars[unit_first_host].cluster_mode_enabled | default(false) | bool }}"
+    cluster_leader: "{{ hostvars[unit_first_host].cluster_mode_leader | default('', true) }}"
   run_once: true
 
 # Keep the resource-mapping bridge fresh on every base run (mappings may have

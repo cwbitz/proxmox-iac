@@ -5,10 +5,10 @@ TF       ?= tofu
 TG       ?= terragrunt
 TF_DIR   := terraform
 # Terraform units (env-per-unit): each unit = one independent PVE cluster/node
-# with its own state. Default unit is ENV=cluster-1. Terragrunt runs the unit's
+# with its own state. Default unit is ENV=pve_cluster_1. Terragrunt runs the unit's
 # shared stack and generates the per-unit backend/encryption files.
 ENVS_DIR := $(TF_DIR)/envs
-ENV      ?= cluster-1
+ENV      ?= pve_cluster_1
 UNIT_DIR := $(ENVS_DIR)/$(ENV)
 # Terragrunt runs the selected Terraform/OpenTofu binary (TF=tofu|terraform).
 export TG_TF_PATH := $(TF)
@@ -60,12 +60,21 @@ endif
 ANS_DIR  := ansible
 ANS_PLAY := ansible-playbook
 INV      := $(ANS_DIR)/inventory/hosts.yml
-VARS_FILE := $(ANS_DIR)/inventory/group_vars/pve/vars.yml
 
 # Ansible Vault password file (outside the repo), exported under Ansible's own
 # env-var name so every ansible-* invocation picks it up.
 export ANSIBLE_VAULT_PASSWORD_FILE := $(HOME)/.config/projects/proxmox-iac/ansible_vault_password
-VAULT_FILE ?= $(ANS_DIR)/inventory/group_vars/pve/vault.yml
+# Vault used by vault-edit / vault-view when VAULT_FILE is not given: the per-host
+# vault is auto-detected; pass VAULT_FILE=<path> explicitly when several hosts exist.
+VAULT_FILE ?= $(shell ls -1d $(ANS_DIR)/inventory/host_vars/*/vault.yml 2>/dev/null | grep -v /example/ | head -1)
+
+# Operator knobs for `host-init` (command-line inputs; a value inherited from the
+# environment is called out, because make lets an environment variable win over
+# the file default silently).
+HOST    ?=
+UNIT    ?=
+HOST_IP ?=
+$(foreach v,HOST UNIT HOST_IP,$(if $(filter environment,$(origin $(v))),$(warning $(v) is inherited from the environment; pass $(v)=... explicitly if unintended)))
 
 # Unified operator hint, printed only when a vault command cannot decrypt a
 # file (the vault password is missing or does not match).
@@ -133,14 +142,14 @@ define SSH_AGENT_PREPARE
 endef
 
 # Public targets, listed by `make help` in this exact order.
-HELP_TARGETS := install host-bootstrap vault-init vault-edit vault-view \
+HELP_TARGETS := install host-init host-bootstrap vault-init vault-edit vault-view \
                 deploy init fmt plan apply destroy \
                 lock-restore lock-save state-key tf-lint tf-docs \
                 agent-setup ssh-agent-load vm-fleet pve upgrade nixos-sync nixos-images \
                 help
 
 .PHONY: help lock-restore lock-save state-key init fmt plan apply destroy tf-lint tf-docs \
-        agent-setup install host-bootstrap vm-fleet pve upgrade deploy \
+        agent-setup install host-init host-bootstrap vm-fleet pve upgrade deploy \
         nixos-images nixos-sync ssh-agent-load vault-init vault-edit vault-view
 
 # Internal helpers (not listed in `make help`; not part of the public interface).
@@ -173,7 +182,7 @@ state-key: ## Generate the OpenTofu state encryption passphrase (outside the rep
 		echo "state encryption passphrase exists: $(STATE_KEY_FILE)"; \
 	fi
 
-init: lock-restore ## Init the unit; ENV=cluster-1, TF=terraform|tofu, TF_BACKEND=local|s3, ENCRYPTION=<provider>
+init: lock-restore ## Init the unit; ENV=pve_cluster_1, TF=terraform|tofu, TF_BACKEND=local|s3, ENCRYPTION=<provider>
 	@$(STATE_KEY_GUARD)
 	$(TG) --working-dir $(UNIT_DIR) run -- init
 
@@ -210,7 +219,7 @@ host-bootstrap: vault-init install agent-fallback ## Path A: PVE host bootstrap 
 	@echo "!! Connection user is SELECTED PER HOST (localhost probe), trying:"
 	@echo "!!   root password -> root agent key -> ansible password -> ansible agent key"
 	@echo "!! Root PASSWORD (fresh host, filled once): vault_host_root_password in"
-	@echo "!!   group_vars/pve/vault.yml (make vault-edit)."
+	@echo "!!   host_vars/<host>/vault.yml (make vault-edit)."
 	@echo "!! KEY auth uses the Keychain ssh-agent, started automatically when needed"
 	@echo "!!   (or run 'make ssh-agent-load' to load keys explicitly)."
 	@echo ""
@@ -441,13 +450,48 @@ upgrade: vault-init install agent-fallback ## PVE online dist-upgrade (forced; r
 	@echo ""
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml -e require_fresh_install=false $(ANS_EXTRA)
 
-nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignored; see AGENTS.md "generated bridge")
+nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignored; see AGENTS.md -> Conventions)
 	@python3 $(ANS_DIR)/nix-flake/scripts/gen_vms.py \
 		--tg $(TG) --unit-dir $(UNIT_DIR) \
 		--out $(ANS_DIR)/nix-flake/generated/vms.json
 
 nixos-images: vault-init install nixos-sync agent-fallback ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos_templates.yml $(ANS_EXTRA)
+
+host-init: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster policy + the inventory entry (HOST default pve-node-1, UNIT default pve_cluster_1, HOST_IP default CHANGE_ME_HOST_IP)
+	@host="$(HOST)"; host="$${host:-pve-node-1}"; \
+	unit="$(UNIT)"; unit="$${unit:-pve_cluster_1}"; \
+	ip="$(HOST_IP)"; [ -n "$$ip" ] || ip="CHANGE_ME_HOST_IP"; \
+	[ -e $(INV) ] || { python3 $(CURDIR)/scripts/render_clean_template.py $(INV).example $(INV); echo "created $(INV) from example (comments stripped)"; }; \
+	g="$(ANS_DIR)/inventory/group_vars/$$unit"; mkdir -p "$$g"; \
+	if [ ! -s "$$g/main.yml" ]; then \
+		python3 $(CURDIR)/scripts/render_clean_template.py "$$g/main.yml.example" "$$g/main.yml"; \
+		echo "cluster policy created: $$g/main.yml"; \
+	else \
+		echo "cluster policy exists: $$g/main.yml"; \
+	fi; \
+	d="$(ANS_DIR)/inventory/host_vars/$$host"; mkdir -p "$$d"; \
+	if [ ! -s "$$d/main.yml" ]; then \
+		python3 $(CURDIR)/scripts/render_clean_template.py $(ANS_DIR)/inventory/host_vars/example/main.yml "$$d/main.yml"; \
+		echo "host config created: $$d/main.yml"; \
+	else \
+		echo "host config exists: $$d/main.yml"; \
+	fi; \
+	if [ ! -s "$$d/vault.yml" ]; then \
+		python3 $(CURDIR)/scripts/render_clean_template.py $(ANS_DIR)/inventory/host_vars/example/vault.yml.example "$$d/vault.yml"; \
+		ansible-vault encrypt "$$d/vault.yml"; \
+		echo "encrypted host vault created: $$d/vault.yml"; \
+	else \
+		echo "host vault exists: $$d/vault.yml"; \
+	fi; \
+	python3 $(CURDIR)/scripts/ensure_inventory_host.py $(INV) "$$host" --group "$$unit" --ansible-host "$$ip"; \
+	printf '%s\n' \
+		"" \
+		"Scaffold ready: $(INV) (host $$host in cluster $$unit, ansible_host: $$ip)" \
+		"                $$d/main.yml + $$d/vault.yml (encrypted) + $$g/main.yml (cluster policy)" \
+		"next: fill in your real values — make vault-edit VAULT_FILE=$$d/vault.yml" \
+		"      and the cluster policy ($$g/main.yml: terraform_env / api_endpoint_*)" \
+		"      then: make host-bootstrap / make pve"
 
 vault-init: ## One-time: generate the vault password (idempotent)
 	@mkdir -p $(dir $(ANSIBLE_VAULT_PASSWORD_FILE))

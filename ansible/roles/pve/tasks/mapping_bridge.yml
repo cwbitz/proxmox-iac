@@ -13,9 +13,8 @@
     host_env: >-
       {{
         dict(
-          groups['pve']
-          | zip(groups['pve'] | map('extract', hostvars, 'terraform_env')
-                | map('default', terraform_env_default, true) | list)
+          groups['all_clusters']
+          | zip(groups['all_clusters'] | map('extract', hostvars, 'terraform_env') | list)
         )
       }}
   when: host_env is not defined

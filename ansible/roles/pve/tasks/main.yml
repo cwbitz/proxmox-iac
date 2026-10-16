@@ -67,7 +67,7 @@
   ansible.builtin.import_tasks: passthrough.yml
   tags: [passthrough]
 
-# --- Reserved slices (deferred, see AGENTS.md) -------------------------------
+# --- Reserved slices (deferred, see docs/ansible-pve.md) ----------------------
 # cluster / ceph / ha / watchdog are intentionally NOT implemented yet. To add
 # one later: create pve/tasks/<name>.yml and add a single import here, e.g.:
 #   - name: Include PVE <name> tasks

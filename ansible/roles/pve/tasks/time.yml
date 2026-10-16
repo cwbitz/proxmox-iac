@@ -1,11 +1,8 @@
 ---
-# PVE HOST timezone (base slice). Group-wide value is `timezone` in
-# group_vars/pve/vars.yml, overridable per host in host_vars/<host>/main.yml
-# (Ansible var precedence: host_vars wins). Falls back to UTC when unset.
-#
-# This sets ONLY the PVE hypervisor's OS timezone. Each VM's timezone is a
-# separate Terraform/cloud-init concern (terraform/envs/<unit>/terraform.tfvars `timezone`, default
-# "UTC"), injected at first boot — the two are intentionally independent.
+# PVE HOST timezone (base slice): `timezone` in host_vars/<host>/main.yml; falls
+# back to UTC when unset.
+# This sets ONLY the hypervisor's OS timezone -- each VM's timezone is the separate
+# Terraform `timezone` var, applied at first boot; the two are independent.
 
 - name: Check that the configured timezone exists in the tz database
   ansible.builtin.stat:
@@ -19,7 +16,7 @@
       timezone '{{ timezone | default('UTC') }}' is not a valid IANA zoneinfo
       name (no /usr/share/zoneinfo/{{ timezone | default('UTC') }}); keeping the
       current host timezone. Use e.g. 'UTC' or 'Asia/Shanghai'. Set it in
-      group_vars/pve/vars.yml (group) or host_vars/<host>/main.yml (per host).
+      host_vars/<host>/main.yml.
   when: not pve_timezone_zoneinfo.stat.exists
 
 - name: Set the host timezone

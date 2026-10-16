@@ -1,248 +1,144 @@
 ---
-# Per-host configuration (inventory/host_vars/<host>/main.yml).
-# Copy this file to host_vars/<pve-host>/main.yml for every PVE host.
-#
-# Sensitive per-host values (usernames / SSH key paths) are NOT stored here —
-# they live in the encrypted vault.yml next to this file and are referenced as
-# {{ vault_* }}. Copy vault.yml.example -> vault.yml, fill the values, then
-# edit/encrypt with:
-#   make vault-edit FILE=ansible/inventory/host_vars/<host>/vault.yml
-# (vault.yml is gitignored; only the *.example templates are committed.)
-# vault_host_admin_password is auto-generated when host_admin_enabled is set;
-# vault_host_ansible_password only when no ansible public key is configured
-# (key-first). Passwords use a per-account random salt with update_password=on_create.
-# Non-sensitive settings stay inline below.
+# THE operator entry point for one PVE host: copy this file to
+# `host_vars/<pve-host>/main.yml` and edit it. Every PER-HOST knob lives here; the
+# per-cluster policy (unit name, API endpoint, cluster mode) lives in
+# `group_vars/pve_cluster_<N>/main.yml` and the shared SSH identity wiring in the
+# committed `group_vars/all_clusters/main.yml`. It is gitignored (local-only); only
+# this example is committed.
+# Secrets do NOT belong here: they live in the encrypted `vault.yml` next to it
+# (copy `vault.yml.example`, then `make vault-edit FILE=<host>/vault.yml`) and
+# are referenced from here as `{{ vault_* }}`.
 
-# --- SSH connection identities (aliases over the vault) -----------------------
-# `make host-bootstrap` probes [root, ansible] (password then SSH-agent key) and
-# injects the chosen connection per host. Each identity is `{user, password,
-# privkey, pubkey, become}` over the encrypted vault `vault_host_*`; the `pubkey`
-# (a control-node path) is installed for that account during bootstrap
-# (empty/unset is ignored; keys are never generated).
-host_ssh_identities:
-  root:
-    user: "root"
-    password: "{{ vault_host_root_password | default('', true) }}"
-    privkey: "{{ vault_host_root_ssh_privkey_file | default('', true) }}"
-    pubkey: "{{ vault_host_root_ssh_pubkey_file | default('', true) }}"
-    become: false
-  admin:
-    user: "{{ vault_host_admin_user | default('admin', true) }}"
-    password: "{{ vault_host_admin_password | default('', true) }}"
-    privkey: "{{ vault_host_admin_ssh_privkey_file | default('', true) }}"
-    pubkey: "{{ vault_host_admin_ssh_pubkey_file | default('', true) }}"
-    become: true
-  ansible:
-    user: "{{ vault_host_ansible_user | default('ansible', true) }}"
-    password: "{{ vault_host_ansible_password | default('', true) }}"
-    privkey: "{{ vault_host_ansible_ssh_privkey_file | default('', true) }}"
-    pubkey: "{{ vault_host_ansible_ssh_pubkey_file | default('', true) }}"
-    become: false
+# --- SSH connection identities ------------------------------------------------
+# The `host_ssh_identities` wiring (project-owned, committed) lives in
+# `group_vars/all_clusters/main.yml`; its values come per host from `vault.yml`.
+# `make host-bootstrap` probes each host as `root` then `ansible` (password first,
+# then SSH-agent key) and injects the working one per run. Only `admin` is
+# renameable (`vault_host_admin_user`); the `root` / `ansible` account names are
+# fixed.
 
-# --- Standard users ----------------------------------------------------------
-# 'ansible' automation user: always created (key-first, NOPASSWD sudo).
-# 'admin' user: for your personal daily maintenance (password sudo); created only
-#   when host_admin_enabled: true is set (then the `admin` identity above needs a
-#   `user`).
-# 'terraform' SSH user (key-only, NOPASSWD sudo): created only when
-#   host_terraform_ssh_pubkey_file is set (bpg provider node access).
+# --- Base toggles (all on by default; usually leave as-is) --------------------
+remove_enterprise_repo: true # [OPTIONAL] drop the Proxmox enterprise apt sources
+no_subscription_repo_enabled: true # [OPTIONAL] add the PVE no-subscription repo
+remove_subscription_nag: true # [OPTIONAL] remove the WebUI subscription nag
+install_node_exporter: true # [OPTIONAL] PVE-host node-exporter; unset => true (inline role default)
+
+# --- NixOS images (opt-in; the only images still built by Ansible) -------------
+# `make nixos-images` compiles them with nixos-generators inside a disposable
+# builder LXC on this host (knobs below) and leaves them on this host's iso
+# storage for Terraform to import. `format` defaults to `openstack` (ships
+# cloud-init). Images for every other OS are downloaded and imported by Terraform.
+nixos_templates: []
+# Example (one shared fallback image for every NixOS VM):
+# nixos_templates:
+#   - name: nixos-generic
+#     flake_ref: "{{ nixos_flake_ref }}"
+# Flake attribute for the images built above (e.g. "...#nixosConfigurations.template").
+nixos_flake_ref: ""
+
+# NixOS builder LXC (opt-in): a dedicated, disposable container that COMPILES the
+# images, keeping the Nix store / toolchain / build users off the hypervisor; it
+# bind-mounts the iso storage, so the built disk needs no transfer. The LXC
+# template is chosen by PATTERN (newest match), so no point release is pinned.
+# Defaults shown.
+#   nixos_builder_vmid: 82900
+#   nixos_builder_cores: 8
+#   nixos_builder_memory_mb: 8192
+#   nixos_builder_disk_gb: 32
+#   nixos_builder_storage: local-lvm
+#   nixos_builder_bridge: vmbr0
+#   nixos_builder_ip: dhcp            # or a static IP (also set cidr/gateway/nameservers)
+#   nixos_builder_template_pattern: 'debian-13-standard_.*_amd64\.tar\.zst'
+#   nixos_builder_keep: false         # true = keep the builder warm between runs
+
+# --- PBS datastore maintenance (GC + verification) ----------------------------
+# GC reclaims the chunks of pruned snapshots; verification checks chunk/snapshot
+# integrity and populates each snapshot's "Verify State" (without it every
+# snapshot shows "None"). BOTH are DATASTORE-GLOBAL (not per-VM). Defaults shown.
+#   pbs_gc_schedule: "daily"           # PBS calendar; a value is required or GC never runs
+#   pbs_verify_job_id: "autoverify"    # verification job name
+#   pbs_verify_schedule: "sat 03:00"   # weekly window (systemd calendar)
+#   pbs_verify_outdated_after: 30      # re-verify snapshots older than N days
+
+# --- Standard users -----------------------------------------------------------
+# `ansible` (automation) is always created: key-first, NOPASSWD sudo, and a
+# password only when no public key is set. `admin` exists only when
+# host_admin_enabled is true (then it needs a user); it always gets a password
+# plus any configured key. `terraform` exists only when
+# host_terraform_ssh_pubkey_file is set.
 host_admin_enabled: false
-host_admin_groups: "sudo"
-# [OPTIONAL] Fixed UID:GID allocation scheme (defaults below), kept explicit per
-# host so ownership stays stable across rebuilds. The admin user is the "shared
-# data identity": use the SAME uid:gid on the PVE host and inside every VM
-# (Terraform `admin_uid` / `admin_gid`) so shared data (e.g. NFS) has consistent
-# ownership. Service/automation accounts use 6000..6499 (host-only).
+host_admin_groups: "sudo"  # [OPTIONAL] supplementary groups for the admin user
+# Fixed UID:GID scheme, kept explicit per host so ownership survives rebuilds.
+# 5000:5000 is the SHARED DATA IDENTITY -- the same numeric identity on the PVE
+# host and inside every VM (Terraform `admin_uid`/`admin_gid`), so shared data
+# (e.g. NFS exports) keeps consistent owners. 6000..6499 is reserved for
+# host-only service accounts.
 host_admin_uid: 5000
 host_admin_gid: 5000
 host_ansible_uid: 6000
 host_ansible_gid: 6000
 host_terraform_uid: 6001
 host_terraform_gid: 6001
-# Provider SSH key (terraform) — proxmox-specific, not one of the 3 identities.
 host_terraform_ssh_pubkey_file: "{{ vault_host_terraform_ssh_pubkey_file | default('', true) }}"
 
-# --- sshd hardening ----------------------------------------------------------
-# [OPTIONAL] true  = disable password login + root password login (only applied
-#                     when the effective value differs).
-#            false = skip hardening entirely.
+# --- sshd hardening -----------------------------------------------------------
+# true = key-only SSH (password login off) plus the root policy below; false =
+# skip hardening entirely. Only written when the effective value differs.
 host_sshd_hardening_enabled: true
 
-# [OPTIONAL] Per-host OVERRIDE of the group var `permit_root_login`
-# (group_vars/pve/vars.yml). Values:
-#   prohibit-password (default) = key-only root; the root pubkey IS installed
-#   no                          = root SSH disabled; a configured root pubkey is
-#                                 IGNORED (with a warning); root stays on console/sudo
-# Uncomment to override for this host only:
-# permit_root_login: no
+# Root SSH policy (`prohibit-password` default | `no`): with `no`, root's key is
+# not installed and root stays reachable only via the console/sudo.
+permit_root_login: prohibit-password
 
-# --- VM storage --------------------------------------------------------------
-# [REQUIRED] PVE storage that holds this node's VM disks (e.g. local-lvm,
-# local-zfs, a Ceph pool). There is NO default: leaving it empty fails the run.
-# It is emitted to Terraform as nodes.<node>.storage_id and becomes the default
-# disk storage for this node's VMs (per-VM override: vms.<name>.disk_storage_id
-# in terraform/envs/<unit>/terraform.tfvars). VM base images are imported by Terraform (terraform/stacks/cluster/images.tf).
+# --- VM storage ---------------------------------------------------------------
+# [REQUIRED] PVE storage id holding this node's VM disks (e.g. local-lvm,
+# local-zfs). There is no default: empty fails the run. Emitted to Terraform as
+# `nodes.<node>.storage_id`, overridable per VM via `vms.<name>.disk_storage_id`.
 vm_storage_id: local-lvm
 
-# --- PBS backup ---------------------------------------------------------------
-# PBS is installed/enabled ONLY when pbs_datastore_device_id is set. Prefer a
-# dedicated disk or external PSSD over the system disk. Host-specific: the
-# by-id names differ per node, so keep these in host_vars, not group_vars.
-# The locator is the STABLE /dev/disk/by-id name, NOT the filesystem UUID
-# (a UUID changes on every mkfs; the by-id name survives it).
-# DESENSITIZED: replace the placeholder with this host's real by-id name
-# (prefer the wwn-* link; list them with `ls -l /dev/disk/by-id/`). For the
-# full discovery procedure and edge cases (USB without serial, partitions,
-# identical disks, NVMe aliases) see docs/runbooks.md -> PBS -> "Finding
-# pbs_datastore_device_id". Leave empty to skip PBS.
+# --- PBS backup (optional) ----------------------------------------------------
+# PBS runs on this host only when pbs_datastore_device_id is set. Use the STABLE
+# /dev/disk/by-id name (prefer the wwn-* link), never the filesystem UUID: a UUID
+# changes on every mkfs. See docs/runbooks.md -> PBS.
 pbs_datastore_device_id: "wwn-0xXXXXXXXXXXXXXXXX" # [OPTIONAL] empty => PBS skipped
 pbs_datastore_path: /mnt/pbs_datastore # [OPTIONAL]
-pbs_datastore_fs: ext4 # [OPTIONAL] ext4/xfs (block-device fs, mounted by by-id path) or zfs (pre-mounted dataset path)
-# [OPTIONAL] DESTRUCTIVE opt-in: let the role format the datastore device.
-# Prefer a one-shot `-e pbs_datastore_format=true` over persisting it here.
-# pbs_datastore_format creates the filesystem when the device is unformatted or
-# holds a different one (idempotent: an already-correct FS is skipped);
-# pbs_datastore_format_force additionally wipes a device that already holds
-# pbs_datastore_fs. The role refuses to format a mounted device.
-# See docs/runbooks.md -> PBS.
+pbs_datastore_fs: ext4 # [OPTIONAL] ext4 | xfs (block device) | zfs (pre-mounted dataset)
+# [OPTIONAL] DESTRUCTIVE: let the role mkfs the datastore device (it refuses a
+# mounted device). Prefer the one-shot `-e pbs_datastore_format=true` over
+# persisting it. `_force` also wipes a device that already holds the target fs.
 pbs_datastore_format: false # [OPTIONAL]
 pbs_datastore_format_force: false # [OPTIONAL]
 
-# --- PCIe / USB passthrough ---------------------------------------------------
-# Opt-in: if the BIOS prerequisites (VT-x/AMD-V + IOMMU) are missing the role
-# warns and skips, changing nothing. Host-specific: BDFs and the owning driver
-# differ per node. Device->VM assignment happens at the VM layer (Terraform);
-# this only prepares the host and registers PVE resource mappings.
+# --- PCIe / USB passthrough (opt-in) ------------------------------------------
+# Prepares the host and registers one PVE resource mapping per device; the
+# device-to-VM assignment happens in Terraform. If the BIOS prerequisites
+# (VT-x/AMD-V + IOMMU) are missing the slice warns, changes nothing and skips.
+# Full procedure and hardware menu: docs/runbooks.md -> PCIe/USB passthrough.
 pcie_passthrough_enabled: true # [OPTIONAL] false => the slice is a no-op
-#
-# Declare every PCI function to pass through. `subsystem-id` + `iommugroup` are
-# AUTO-DETECTED from sysfs (never set them); only name / vendor_device /
-# pci_address are required. The role binds each `vendor_device` to vfio-pci and
-# registers a PVE resource mapping named `name`; Terraform then references that
-# NAME. Detect the values on the host with:
-#   lspci -nnk                                  # BDF, vendor:device, driver in use
-#   lspci -vnn -s <BDF> | grep -i subsystem     # subsystem id (auto, for reference)
-#   readlink -f /sys/bus/pci/devices/<BDF>/iommu_group   # IOMMU group
-#
-# ACTIVE example: a discrete GPU + its HDMI/DP audio (one mapping per function).
+# One entry per PCI FUNCTION (a GPU is `gpu` + `gpu-audio`). Only name /
+# vendor_device / pci_address are required: `subsystem-id` and `iommugroup` are
+# auto-detected from sysfs. Name by role/model, never by BDF -- Terraform refers
+# to the NAME (`vms.<name>.passthrough = [{ name = "gpu" }]`).
 pcie_passthrough_devices:
   - name: gpu
-    vendor_device: "<vendor:device>" # e.g. "xxxx:xxxx" (from `lspci -nn`)
-    pci_address: "<BDF>"             # e.g. "0000:00:00.0"
+    vendor_device: "<vendor:device>" # e.g. "10de:2582" (from `lspci -nn`)
+    pci_address: "<BDF>"             # e.g. "0000:01:00.0"
   - name: gpu-audio
-    vendor_device: "<vendor:device>" # e.g. "xxxx:xxxx"
-    pci_address: "<BDF>"             # e.g. "0000:00:00.0"
-#
-# DEVICE vs DRIVER (important): a device and a driver are different things.
-#   * Pass a device even when its driver is SHARED WITH THE HOST. Example:
-#     `gpu-audio` shares the driver `snd_hda_intel` with the onboard audio; it is
-#     still passed fine (vfio-pci claims it by `ids=`), and the host keeps audio.
-#   * What you must NOT do is BLACKLIST that host-shared driver
-#     (`snd_hda_intel`): blacklisting is global and would disable the onboard
-#     audio too. The auto detection skips host-shared drivers. The override
-#     `vfio_blacklist_allow_host_shared_drivers` only forces that (dangerous:
-#     you accept losing the host's other devices on that driver).
-#   * If such a device still loses the boot race, force the SPECIFIC DEVICE to
-#     vfio-pci (device-scoped) rather than blacklisting the driver — see
-#     docs/runbooks.md -> "Forcing a host-shared device without blacklisting".
-#
-# --- COMPLETE PASSTHROUGH DEVICE MENU (all desensitized) ----------------------
-# Uncomment the groups you need. Names are arbitrary but must be unique; they are
-# what Terraform references (`vms.<name>.passthrough = [{ name = "..." }]`).
-# Facts: (a) each PCIe FUNCTION is a separate device — a GPU is `gpu`+`gpu-audio`,
-# a NIC may be one entry per port; (b) pass the WHOLE IOMMU group when its members
-# are not individually isolated; (c) name by role/model, never by BDF; (d) one
-# mapping resolves to exactly ONE device (2 GPUs = 2 names).
-#
-# # --- Discrete GPU + HDMI/DP audio (compute / transcode / HTPC)
-# - name: gpu
-#   vendor_device: "<vendor:device>"   # a discrete GPU function (from `lspci -nn`)
-#   pci_address: "<BDF>"
-# - name: gpu-audio
-#   vendor_device: "<vendor:device>"   # the card's HDMI/DP audio function
-#   pci_address: "<BDF>"
-#
-# # --- 2nd GPU (multi-GPU: give each card + its audio a unique name)
-# - name: gpu2
-#   vendor_device: "<vendor:device>"
-#   pci_address: "<BDF>"
-# - name: gpu2-audio
-#   vendor_device: "<vendor:device>"
-#   pci_address: "<BDF>"
-#
-# # --- SAS/SATA HBA (the NAS/storage VM owns the disks) — LSI/Broadcom/Dell PERC
-# - name: hba
-#   vendor_device: "<vendor:device>"   # e.g. an LSI/Broadcom SAS controller
-#   pci_address: "<BDF>"               # this host's controller BDF
-#
-# # --- Dedicated NVMe SSD (fast VM storage; often shares its group with the port)
-# - name: nvme
-#   vendor_device: "<vendor:device>"
-#   pci_address: "<BDF>"
-#
-# # --- Network NIC (router/firewall VM; 10/25/40GbE SFP+) — one entry per port
-# - name: nic0
-#   vendor_device: "<vendor:device>"
-#   pci_address: "<BDF>"
-# - name: nic1
-#   vendor_device: "<vendor:device>"
-#   pci_address: "<BDF>"
-#
-# # --- USB controller card (pass a whole xHCI card to one VM)
-# - name: usb-controller
-#   vendor_device: "<vendor:device>"
-#   pci_address: "<BDF>"
-#
-# # --- Sound / video-capture / TV-tuner card
-# - name: sound
-#   vendor_device: "<vendor:device>"
-#   pci_address: "<BDF>"
-#
-# NOT PCI mappings (handle separately, see docs/runbooks.md -> PCIe/USB passthrough):
-#   * Intel iGPU (Quick Sync): expose /dev/dri to containers, or Arc SR-IOV —
-#     NOT vfio (no mapping).
-#   * A single raw disk/partition: attach by /dev/disk/by-id, not a mapping.
-#   * Individual USB devices (dongles): use a PVE **USB** resource mapping
-#     (`/cluster/mapping/usb`), observed by Terraform as `usb_mappings` and used
-#     via `passthrough = [{ name = "...", kind = "usb" }]`. See the runbook.
-#
-# --- vfio_blacklist_drivers ---------------------------------------------------
-# OPTIONAL — LEAVE UNSET (recommended). The role then AUTO-DETECTS the safe set:
-# for each declared device it reads the owning/"would-own" driver (`lspci -nnk`),
-# keeps the drivers that EXCLUSIVELY own passed-through devices, and SKIPS any
-# driver that also owns a NON-passthrough device (boot NVMe, SATA/ahci, console
-# GPU, management NIC, onboard audio, ...) — blacklisting such a driver is the
-# classic way to render the host unbootable.
-#
-# If you set it explicitly, the role REFUSES (fails) when a listed driver is
-# shared with the host (it also owns a non-passthrough device), unless you set
-# `vfio_blacklist_allow_host_shared_drivers: true` (dangerous — only when you
-# know the host's other device on that driver is safe to lose).
-#
-# In most cases you do NOT need to blacklist at all: `options vfio-pci ids=...`
-# plus the initramfs early-load already claims the devices. If, AFTER a reboot, a
-# passed-through device is still on its in-tree driver (`lspci -nnk -s <BDF>`
-# shows e.g. `nouveau`, not `vfio-pci`), prefer a DEVICE-scoped force (udev
-# `driver_override` / runtime unbind+bind) over blacklisting — especially for a
-# host-shared driver. See docs/runbooks.md -> "Forcing a host-shared device
-# without blacklisting". The role prints the auto-detected set, the skipped
-# host-shared drivers, and any device still on its in-tree driver, every run.
-#
-# Owner-driver reference (run `lspci -nnk -s <BDF>` to confirm on YOUR host):
-#   NVIDIA GPU:     nouveau (open) | nvidia (proprietary)
-#   AMD GPU:        amdgpu (newer) | radeon (older)
-#   Intel GPU:      i915
-#   SAS/RAID HBA:   mpt3sas (LSI/Broadcom) | megaraid_sas
-#   NVMe:           nvme
-#   NIC:            ixgbe | i40e | ice | mlx5_core | r8169
-#   GPU HDMI audio: snd_hda_intel
-# Explicit override examples (audit each line against the "exclusive" rule):
-#   vfio_blacklist_drivers: ["nouveau", "mpt3sas"]   # NVIDIA GPU + LSI HBA
-#   vfio_blacklist_drivers: ["amdgpu"]               # AMD GPU
+    vendor_device: "<vendor:device>" # the card's HDMI/DP audio function
+    pci_address: "<BDF>"
+# Add one `- name:` entry per further device (HBA, NVMe, NIC port, USB card, ...).
+# Do NOT set `vfio_blacklist_drivers` yourself: the role auto-detects the safe set
+# and fails on a driver that also owns a host device (boot disk, console GPU,
+# management NIC, onboard audio), unless you accept the risk with
+# `vfio_blacklist_allow_host_shared_drivers: true`.
 iommu_passthrough_enabled: true # [OPTIONAL] adds iommu=pt to the kernel cmdline
 iommu_unsafe_interrupts_enabled: false # [OPTIONAL] some boards need allow_unsafe_interrupts=1
 ignore_pcie_msrs: false # [OPTIONAL] Windows guests: kvm ignore_msrs=1
 
-# --- Global defaults ---------------------------------------------------------
-# timezone / mirror_* / ntp_servers / api_endpoint_* live in group_vars/pve/vars.yml;
-# override any of them here per host if needed.
+# --- Time / mirror / UPS ------------------------------------------------------
+timezone: UTC # [OPTIONAL] IANA name, e.g. "Asia/Shanghai"
+package_mirror_provider: tuna # [OPTIONAL] tuna (Tsinghua) | ustc (USTC)
+package_mirror_base_url: "" # [OPTIONAL] custom mirror ROOT (overrides the provider)
+nut_ups_user: ups # [OPTIONAL] UPS identity for the NUT master
+nut_driver: "" # [OPTIONAL] empty => auto-detected (e.g. usbhid-ups)
+nut_battery_charge_low: 30 # [OPTIONAL] low-battery threshold in percent

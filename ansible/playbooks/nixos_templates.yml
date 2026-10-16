@@ -1,25 +1,21 @@
 ---
-# Build NixOS cloud-init VM images on a DEDICATED, disposable LXC builder on the
-# PVE host, then place them in `vm_image_iso_dir` for Terraform to import
-# (disk.file_id). Run via `make nixos-images` (which first runs
-# `nixos-sync` to regenerate the gitignored Terraform -> Nix bridge).
+# Build NixOS cloud-init VM images in a DEDICATED, disposable LXC builder on the
+# PVE host, then leave them in `vm_image_iso_dir` for Terraform to import
+# (disk.file_id). Run via `make nixos-images`, which first runs `nixos-sync` to
+# regenerate the gitignored Terraform -> Nix bridge.
 #
-# Why a builder LXC: NixOS has no prebuilt cloud image and must be COMPILED; a
-# container keeps the Nix store/toolchain/build users OFF the hypervisor, gives
-# it a dedicated disk, can be resource-capped and destroyed after use, and
-# bind-mounts `vm_image_iso_dir` so the produced disk (qcow2 content, `.img` name) needs NO transfer.
+# Why a builder LXC: NixOS has no prebuilt cloud image and must be COMPILED; the
+# container keeps the Nix store/toolchain/build users off the hypervisor, is
+# destroyed after use, and bind-mounts `vm_image_iso_dir`, so the produced disk
+# (qcow2 content, placed as `.img`) needs no transfer. The LXC template is chosen
+# by PATTERN (newest match), so no point release is pinned in this repo.
 #
-# TWO kinds of images are built:
-#   * the SHARED fallback template(s) from `nixos_templates` (shared image,
-#     selected with image = "nixos-generic");
-#   * one DEDICATED image per VM declared with the first-class `nixos` block in
-#     terraform/envs/<unit>/terraform.tfvars (list read from the generated bridge, generated/vms.json).
-#
-# The LXC template is selected by PATTERN (newest match), so no point-release
-# version is maintained in this repo (operator override: nixos_builder_template_pattern).
+# Two kinds of image are built: the SHARED fallback from `nixos_templates`, and one
+# DEDICATED image per VM declared with the first-class `nixos` block in
+# terraform/envs/<unit>/terraform.tfvars (read from the generated bridge).
 
 - name: "NixOS builder: ensure + build in the builder LXC (PVE host)"
-  hosts: pve
+  hosts: all_clusters
   gather_facts: false
   become: true
   vars:
@@ -44,18 +40,16 @@
     nb_remote_tgz: "/root/nix-flake.tgz"
     nb_path: "/root/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
   tasks:
-    - name: Load the shared PVE operator config, role defaults and role constants
+    - name: Load the role defaults and role constants
       ansible.builtin.include_vars:
         file: "{{ item }}"
       loop:
-        - "{{ playbook_dir }}/../inventory/group_vars/pve/vars.yml"
         - "{{ playbook_dir }}/../roles/pve/defaults/main.yml"
         - "{{ playbook_dir }}/../roles/pve/vars/main.yml"
 
-    # The generated bridge lives on the CONTROL node (it is produced by
-    # `nixos-sync` there), so the check MUST run locally — otherwise the
-    # stat runs on the PVE host, never finds the file, and the per-VM images are
-    # silently skipped.
+    # The generated bridge lives on the CONTROL node (produced there by
+    # `nixos-sync`), so this check MUST run locally -- otherwise the stat runs on
+    # the PVE host, finds nothing, and the per-VM images are silently skipped.
     - name: Check for the generated per-VM NixOS bridge (control node)
       ansible.builtin.stat:
         path: "{{ playbook_dir }}/../nix-flake/generated/vms.json"
@@ -110,13 +104,13 @@
                 | zip(((nixos_bridge | default({})).vms | default([]) | map(attribute='name') | list))
                 | list) }}
 
-    - name: Assert every shared NixOS template has a non-empty flake_ref (from the vault)
+    - name: Assert every shared NixOS template has a non-empty flake_ref (from nixos_flake_ref)
       ansible.builtin.assert:
         that:
           - item.flake_ref | default('', true) | length > 0
         fail_msg: >-
           nixos_templates '{{ item.name }}' has an empty flake_ref. Set
-          vault_nixos_flake_ref in group_vars/pve/vault.yml (see vault.yml.example).
+          nixos_flake_ref in host_vars/<host>/main.yml.
       loop: "{{ nixos_templates | default([], true) }}"
       loop_control:
         label: "{{ item.name }}"
@@ -126,7 +120,7 @@
         that:
           - nixos_templates | default([], true) | length > 0
         fail_msg: >-
-          Configure at least one entry in nixos_templates (group_vars/pve/vars.yml)
+          Configure at least one entry in nixos_templates (host_vars/<host>/main.yml)
           as the flake source; the shared fallback `nixos-generic` entry also
           provides the per-VM images' flake base.
 

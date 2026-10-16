@@ -9,7 +9,7 @@
     that: pveversion_bin.stat.exists
     fail_msg: >-
       pveversion not found -- this playbook must only run on hosts in the
-      [pve] inventory group.
+      'all_clusters' inventory group.
 
 # --- Fresh-install guard ---------------------------------------------------
 # With the guard on, the upgrade only runs when no guest is RUNNING (a stopped

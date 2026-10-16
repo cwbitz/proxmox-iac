@@ -109,7 +109,7 @@
         fail_msg: >-
           Set host_ssh_identities.root.pubkey to the path of the root user's public key
           on the control node (vault_host_root_ssh_pubkey_file in the per-host
-          vault), or set permit_root_login: no (group var, overridable per host)
+          vault), or set permit_root_login: no (host_vars/<host>/main.yml)
           to disable root SSH entirely.
 
     - name: Install the root user's public key
@@ -123,7 +123,7 @@
     msg: >-
       permit_root_login=no: root SSH login is DISABLED, so the configured root
       public key '{{ host_ssh_identities.root.pubkey }}' is IGNORED (not installed).
-      Set permit_root_login: prohibit-password (group var or per-host override)
+      Set permit_root_login: prohibit-password (host_vars/<host>/main.yml)
       to enable key-only root, or remove host_ssh_identities.root.pubkey.
   when:
     - (permit_root_login | default('prohibit-password')) == 'no'

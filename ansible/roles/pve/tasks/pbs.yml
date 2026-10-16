@@ -1,5 +1,5 @@
 ---
-# --- PBS datastore + services -------------------------------------------------
+# PBS datastore + services.
 
 - name: Resolve the PBS datastore filesystem (operator knob; default ext4)
   ansible.builtin.set_fact:
@@ -163,14 +163,14 @@
   when: pbs_configured
   become: true
   block:
-    - name: Ensure vault_pbs_backup_password exists in the project vault
+    - name: Ensure vault_pbs_backup_password exists in this host's vault
       ansible.builtin.include_role:
         name: helpers
         tasks_from: generate_shared_secrets
       vars:
         secrets_component: pbs
-        secrets_vault_dir: "{{ group_vault_file | dirname }}"
-        secrets_vault_file: "{{ group_vault_file | basename }}"
+        secrets_vault_dir: "{{ host_vault_file | dirname }}"
+        secrets_vault_file: "{{ host_vault_file | basename }}"
         secrets_list:
           - { var: vault_pbs_backup_password, type: hex, length: 24 }
 
@@ -255,13 +255,10 @@
       changed_when: false
 
     # --- Datastore maintenance: GC + verification ---------------------------
-    # GC reclaims the chunks of pruned snapshots; verification checks chunk /
-    # snapshot integrity and populates each snapshot's "Verify State" (without
-    # it every snapshot shows "None"). BOTH are datastore-global (NOT per-VM).
-    # Operator knobs (group_vars/pve/vars.yml): pbs_gc_schedule (default daily),
-    # pbs_verify_job_id / pbs_verify_schedule (default weekly) /
-    # pbs_verify_outdated_after. A changed schedule needs the verify job removed
-    # or `verify-job update` (this task only creates it when missing).
+    # GC reclaims the chunks of pruned snapshots; verification populates each
+    # snapshot's "Verify State" (without it every snapshot shows "None"). Both are
+    # datastore-global. Knobs live in host_vars/<host>/main.yml; a changed schedule
+    # needs the verify job removed or `verify-job update` (the task only creates).
     - name: Check the current datastore GC schedule
       ansible.builtin.command: >-
         grep -qE '^[[:space:]]+gc-schedule[[:space:]]+{{ pbs_gc_schedule | default('daily') }}$'

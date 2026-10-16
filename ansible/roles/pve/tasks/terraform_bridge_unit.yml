@@ -1,9 +1,10 @@
 ---
 # Per-unit worker for terraform_bridge.yml. Provided vars from the caller:
 #   unit            -- the Terraform unit (env) name
-#   endpoint_scheme -- https
-#   endpoint_port   -- 8006
-#   cluster_mode    -- pve_cluster_enabled
+#   endpoint_scheme -- https (that unit's api_endpoint_scheme)
+#   endpoint_port   -- 8006 (that unit's api_endpoint_port)
+#   cluster_mode    -- cluster_mode_enabled of that unit
+#   cluster_leader  -- cluster_mode_leader of that unit (PVE node name; may be empty)
 # `node_topology` (all hosts, with .env) is set by the caller.
 
 - name: "Resolve unit node names (unit {{ unit }})"
@@ -19,8 +20,8 @@
 - name: "Resolve unit endpoint host (unit {{ unit }})"
   ansible.builtin.set_fact:
     unit_endpoint_host: >-
-      {{ (cluster_mode and (pve_cluster_leader | default('') in unit_node_names))
-         | ternary(node_topology[pve_cluster_leader | default(unit_node_names | first)].host,
+      {{ (cluster_mode and (cluster_leader | default('') in unit_node_names))
+         | ternary(node_topology[cluster_leader | default(unit_node_names | first)].host,
                    node_topology[unit_node_names | first].host) }}
 
 - name: "Generate the unit inventory bridge (unit {{ unit }})"

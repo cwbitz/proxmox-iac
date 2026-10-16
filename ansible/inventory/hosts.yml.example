@@ -1,14 +1,27 @@
 ---
-# Static inventory: the PVE bare-metal host(s). VMs are NOT listed here (they
-# are owned by Terraform). This file is local-only (gitignored) — copy this
-# example to `hosts.yml`, replace the host name and IP below with yours, and
-# add a matching `host_vars/<host>/main.yml` (see host_vars/example/).
-# Add another PVE host by appending under `pve:`.
-# Connection user is NOT set here: the default lives in ansible.cfg
-# (remote_user) and is overridden per run by the localhost probe.
+# Static inventory: the PVE bare-metal host(s) only -- VMs are managed by
+# Terraform. Gitignored (local-only): `make host-init HOST=<host> UNIT=<cluster>
+# HOST_IP=<ip>` creates this file from the example and appends the host entry to
+# its cluster group, e.g.
+#   pve-1:
+#     ansible_host: 192.0.2.11
+#
+# Structure: `all_clusters` is the parent group holding EVERY PVE host (the plays
+# target it, and the Terraform bridges aggregate all hosts), and each child group
+# is ONE cluster unit (`pve_cluster_1`, `pve_cluster_2`, ...); that unit's policy
+# lives in `group_vars/pve_cluster_<N>/`.
+# No connection user is set here: ansible.cfg supplies the default and the pve
+# playbook probes the working credential per host.
 all:
   children:
-    pve:
-      hosts:
-        pve-node-1:
-          ansible_host: 192.0.2.10 # TODO: your PVE host IP
+    all_clusters:
+      children:
+        pve_cluster_1:
+          hosts:
+            # pve-1:
+            #   ansible_host: 192.0.2.11
+        # Add a second, independent cluster:
+        # pve_cluster_2:
+        #   hosts:
+        #     pve-prod-4:
+        #       ansible_host: 192.0.2.14

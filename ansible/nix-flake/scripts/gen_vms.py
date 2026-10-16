@@ -7,7 +7,8 @@ generated backend/provider/var files are wired up) to evaluate the per-VM
 `nixos` blocks and writes the result to
 `ansible/nix-flake/generated/vms.json`, which the flake imports to build one
 NixOS image per VM. The output file is GENERATED; never hand-edit it (it is
-gitignored). See AGENTS.md -> "Cross-domain data exchange (generated bridge)".
+gitignored). See AGENTS.md -> Conventions -> "Variable ownership & generated
+bridges", and docs/design-terraform-env-terragrunt.md -> "Generated bridge".
 
 Standard library only (no Terraform/HCL parsing here: Terraform itself
 evaluates the expression, so this stays version-proof).
@@ -115,7 +116,7 @@ def normalize(vms: list) -> list:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--tg", default="terragrunt", help="terragrunt binary")
-    ap.add_argument("--unit-dir", default="terraform/envs/cluster-1", help="Terraform unit (env) directory")
+    ap.add_argument("--unit-dir", default="terraform/envs/pve_cluster_1", help="Terraform unit (env) directory")
     ap.add_argument(
         "--out",
         default="ansible/nix-flake/generated/vms.json",

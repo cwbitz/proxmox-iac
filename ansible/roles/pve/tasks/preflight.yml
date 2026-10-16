@@ -3,14 +3,71 @@
 # actually SSHes into every host (root/ansible, password/agent key) before this
 # role runs — so there is no separate credential assertion here.
 
-- name: "Preflight: cluster mode requires at least three PVE hosts (quorum)"
+- name: "Preflight: the inventory must define the 'all_clusters' PVE group"
   ansible.builtin.assert:
     that:
-      - groups['pve'] | length >= 3
+      - "'all_clusters' in groups"
     fail_msg: >-
-      pve_cluster_enabled=true requires at least 3 PVE hosts: a 2-node corosync
-      cluster has no fault-tolerant quorum (corosync-qdevice would be needed).
-      Found {{ groups['pve'] | length }} host(s) in the 'pve' group.
-    success_msg: "cluster mode: {{ groups['pve'] | length }} PVE hosts (quorum OK)"
+      ansible/inventory/hosts.yml has no 'all_clusters' group. List every PVE host
+      under it, one child group per cluster (e.g. pve_cluster_1); see
+      hosts.yml.example.
   run_once: true
-  when: pve_cluster_enabled | default(false)
+
+- name: Resolve each cluster unit and its hosts
+  ansible.builtin.set_fact:
+    host_env: >-
+      {{ dict(groups['all_clusters']
+              | zip(groups['all_clusters'] | map('extract', hostvars, 'terraform_env') | list)) }}
+    cluster_units: >-
+      {{ groups['all_clusters'] | map('extract', hostvars, 'terraform_env') | list | unique | sort }}
+  run_once: true
+
+- name: "Preflight: every PVE host must resolve a Terraform unit"
+  ansible.builtin.assert:
+    that:
+      - host_env[item] | default('', true) | string | trim | length > 0
+    fail_msg: >-
+      Host '{{ item }}' resolves no Terraform unit ('terraform_env' is empty). Put
+      the host in a cluster group in ansible/inventory/hosts.yml (a child group of
+      'all_clusters', e.g. pve_cluster_1) and make sure that group's
+      group_vars/pve_cluster_<N>/main.yml exists (`make host-init` copies it).
+  loop: "{{ groups['all_clusters'] }}"
+  run_once: true
+
+- name: "Preflight: terraform_env must equal the host's cluster group name"
+  ansible.builtin.assert:
+    that:
+      - (hostvars[item].group_names | difference(['all', 'all_clusters']) | length) == 1
+      - (hostvars[item].terraform_env | default('', true) | string) ==
+        (hostvars[item].group_names | difference(['all', 'all_clusters']) | first)
+    fail_msg: >-
+      Host '{{ item }}': a PVE host must sit in exactly ONE cluster group (a child
+      of 'all_clusters', e.g. pve_cluster_1), and that group's
+      group_vars/<group>/main.yml must set `terraform_env` to the SAME name -- the
+      cluster, its Terraform unit and terraform/envs/<unit>/ are one name.
+      Found group(s): {{ hostvars[item].group_names | difference(['all', 'all_clusters']) }},
+      terraform_env='{{ hostvars[item].terraform_env | default('') }}'.
+  loop: "{{ groups['all_clusters'] }}"
+  run_once: true
+
+- name: "Preflight: cluster mode requires at least three hosts in the unit (quorum)"
+  ansible.builtin.assert:
+    that:
+      - unit_host_count >= 3
+    fail_msg: >-
+      Unit '{{ item }}' sets cluster_mode_enabled=true but has only
+      {{ unit_host_count }} host(s): a 2-node corosync cluster has no fault-tolerant
+      quorum (corosync-qdevice would be needed). Add hosts to the unit's cluster
+      group, or set cluster_mode_enabled: false.
+    success_msg: "unit '{{ item }}': {{ unit_host_count }} hosts (quorum OK)"
+  loop: "{{ cluster_units }}"
+  loop_control:
+    label: "{{ item }}"
+  vars:
+    unit_host_count: >-
+      {{ host_env | dict2items | selectattr('value', 'equalto', item) | list | length }}
+    unit_first_host: >-
+      {{ host_env | dict2items | selectattr('value', 'equalto', item)
+         | map(attribute='key') | list | sort | first }}
+  when: hostvars[unit_first_host].cluster_mode_enabled | default(false) | bool
+  run_once: true

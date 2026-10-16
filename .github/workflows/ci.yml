@@ -33,7 +33,7 @@ jobs:
       - name: Validate unit wiring (Terragrunt)
         env:
           TG_TF_PATH: terraform
-        run: terragrunt --working-dir terraform/envs/cluster-1 run -- validate -no-color
+        run: terragrunt --working-dir terraform/envs/pve_cluster_1 run -- validate -no-color
       - name: TFLint
         run: tflint --chdir=terraform --recursive --config "$PWD/.tflint.hcl"
       - name: terraform-docs check

@@ -1,10 +1,10 @@
 # ============================================================
-# terraform/envs/cluster-1/terraform.tfvars.example
-# Copy to terraform/envs/cluster-1/terraform.tfvars (gitignored) and fill
+# terraform/envs/pve_cluster_1/terraform.tfvars.example
+# Copy to terraform/envs/pve_cluster_1/terraform.tfvars (gitignored) and fill
 # in real values. [REQUIRED] = must set; [OPTIONAL] = has a working default.
 #
-# This file belongs to ONE unit (terraform/envs/cluster-1). To add another
-# independent PVE cluster/node, copy the whole envs/cluster-1 unit directory.
+# This file belongs to ONE unit (terraform/envs/pve_cluster_1). To add another
+# independent PVE cluster/node, copy the whole envs/pve_cluster_1 unit directory.
 #
 # Addresses below use the RFC 5737 documentation range (192.0.2.0/24) —
 # placeholders. Keep your own IPAM.
@@ -13,9 +13,9 @@
 # (one fully-commented `vms` block per supported OS image).
 #
 # Auto-generated bridge files (do NOT set their keys here):
-#   terraform/envs/cluster-1/ansible.auto.tfvars     -> api_token      (make host-bootstrap)
-#   terraform/envs/cluster-1/inventory.auto.tfvars   -> endpoint/nodes (pve role, from inventory)
-#   terraform/envs/cluster-1/passthrough.auto.tfvars.json -> pci/usb mappings (pve role)
+#   terraform/envs/pve_cluster_1/ansible.auto.tfvars     -> api_token      (make host-bootstrap)
+#   terraform/envs/pve_cluster_1/inventory.auto.tfvars   -> endpoint/nodes (pve role, from inventory)
+#   terraform/envs/pve_cluster_1/passthrough.auto.tfvars.json -> pci/usb mappings (pve role)
 #
 # Credentials may also come from env (empty -> env fallback):
 #   PROXMOX_VE_ENDPOINT / PROXMOX_VE_API_TOKEN
@@ -82,8 +82,8 @@ admin_gid = 5000                           # [OPTIONAL]
 # Fleet-wide defaults merged into each VM when the per-VM field is unset.
 vm_defaults = {
   admin_groups           = ["sudo"]                            # [OPTIONAL]
-  admin_ssh_pubkey_file  = "/home/ubuntu/.ssh/id_ed25519.pub"  # [OPTIONAL] admin key; empty = no key on VMs
-  root_ssh_pubkey_file   = "/home/ubuntu/.ssh/id_ed25519.pub"  # [OPTIONAL] root key (key-only root); no fallback to the admin key
+  admin_ssh_pubkey_file  = "/home/CHANGE_ME_USER/.ssh/id_ed25519.pub"  # [OPTIONAL] admin key; empty = no key on VMs
+  root_ssh_pubkey_file   = "/home/CHANGE_ME_USER/.ssh/id_ed25519.pub"  # [OPTIONAL] root key (key-only root); no fallback to the admin key
   permit_root_login      = "prohibit-password"                # [OPTIONAL] prohibit-password (key-only root) | no (root SSH off; root key ignored)
   sshd_hardening_enabled = false                              # [OPTIONAL] only effective with a pubkey
   node_exporter          = true                               # [OPTIONAL] install+enable prometheus-node-exporter in every cloud-init VM (default true)
@@ -130,10 +130,10 @@ vm_defaults = {
 # block instead of `image`; each such VM gets its OWN image (`<name>.qcow2`)
 # built by `make nixos-images` (which first runs `make nixos-sync`,
 # the generated Terraform -> Nix bridge). The flake ref must be a local `path:`
-# (see group_vars/pve/vault.example -> vault_nixos_flake_ref).
+# (see `nixos_flake_ref` in ansible/inventory/host_vars/<host>/main.yml).
 #
 # MULTI-HOST PLACEMENT: this file is the ONE `vms` map for the unit
-# `cluster-1`. A unit may span several PVE hosts (a cluster): each VM's
+# `pve_cluster_1`. A unit may span several PVE hosts (a cluster): each VM's
 # `node_name` (a key of the generated `nodes` map) selects which host runs it,
 # and the stack fans the map out to one `module "node"` per host. So hosts get
 # DIFFERENT VMs with DIFFERENT attributes from this single file — no per-host
@@ -208,7 +208,7 @@ vms = {
     # per-OS/per-vendor drivers (they differ too much across OSes and hardware).
     # Put your own commands here. The only combo verified on real hardware is an
     # NVIDIA RTX 3050 [10de:2582] on Debian; the tested recipe (see
-    # envs/cluster-1/terraform.tfvars) also registers the Docker nvidia runtime durably with a
+    # envs/pve_cluster_1/terraform.tfvars) also registers the Docker nvidia runtime durably with a
     # systemd path+oneshot pair, so it survives reboots and daemon.json rewrites
     # (docs/runbooks.md -> GPU passthrough). AMD/Intel and other OS/vendor
     # combinations in these examples are ILLUSTRATIVE ONLY — configure and debug

@@ -1,14 +1,41 @@
 ---
-# Provision the PVE host (users, base, upgrade, NUT, PBS).
-# Run it via `make host-bootstrap` / `make pve`.
-# VMs (and their base images) are managed by Terraform, not here.
+# Provision the PVE host (users, base, upgrade, NUT, PBS, NixOS images).
+# Run it via `make host-bootstrap` / `make pve`; VMs are managed by Terraform.
 #
-# No connection flag is needed: the first play probes EVERY PVE host and picks a
-# working credential per host, trying `root` first (password, then SSH-agent
-# key) and then the `ansible` automation user (password, then SSH-agent key). A
-# host with no working credential fails loudly. The chosen connection vars are
-# injected with add_host, so hosts.yml sets no connection user. All role tasks
-# are idempotent, so a run from any reachable state converges.
+# No connection flag is needed: the probe play runs on the control node, tries
+# `root` then `ansible` on every PVE host (password first, then SSH-agent key)
+# and injects the working credential with add_host, so hosts.yml carries no
+# connection user. A host with no working credential fails loudly, and all role
+# tasks are idempotent, so a run converges from any reachable state.
+#
+# The preflight play runs before any connection: an unfilled address (written as
+# CHANGE_ME_HOST_IP when `make host-init` is run without HOST_IP) fails here with
+# the command that fixes it instead of an opaque SSH-resolution error. Tagged
+# `always`, so focused runs check it too.
+- name: "Preflight: verify the managed hosts are configured"
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tags: [always]
+  tasks:
+    - name: "[Preflight] Require a real management address for every host"
+      ansible.builtin.assert:
+        that:
+          - (hostvars[item].ansible_host | default('', true) | string | trim | length) > 0
+          - >-
+            (hostvars[item].ansible_host | default('', true) | string | trim)
+            is not match('(?i)^(change_?me|todo)')
+        fail_msg: |-
+          { item }: ansible_host is
+          '{ hostvars[item].ansible_host | default('<unset>', true) }', which is not a
+          usable management address. Set the real address in the gitignored
+          ansible/inventory/hosts.yml, or re-scaffold the host:
+            make host-init HOST={{ item }} HOST_IP=<management-ip>
+        quiet: true
+      loop: "{{ groups['all_clusters'] | default([]) }}"
+      loop_control:
+        label: "{{ item }}"
+
 - name: "Probe connectivity and select the connection user (per PVE host)"
   hosts: localhost
   gather_facts: false
@@ -40,7 +67,7 @@
           result="ansible:key"
         fi
         printf '%s\n' "$result"
-      loop: "{{ groups['pve'] }}"
+      loop: "{{ groups['all_clusters'] }}"
       loop_control:
         loop_var: probe_host
         label: "{{ probe_host }}"
@@ -61,7 +88,7 @@
           Host '{{ probe_result.probe_host }}': no working SSH credential. Tried
           'root' (password, then SSH-agent key) and the 'ansible' user (password,
           then SSH-agent key). Load the keys into the SSH agent (`ssh-add`) or set
-          vault_host_root_password in group_vars/pve/vault.yml
+          vault_host_root_password in host_vars/<host>/vault.yml
           (`make vault-edit`), then re-run.
         success_msg: "{{ probe_result.probe_host }}: connecting as {{ probe_result.stdout | trim }}"
       loop: "{{ pve_probe.results }}"
@@ -88,7 +115,7 @@
         label: "{{ probe_result.probe_host }}"
 
 - name: "PVE hypervisor (users + base + upgrade + NUT + PBS + templates)"
-  hosts: pve
+  hosts: all_clusters
   gather_facts: true
   become: true
   roles:

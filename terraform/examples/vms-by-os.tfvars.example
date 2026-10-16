@@ -30,7 +30,7 @@
 #     docs/runbooks.md.
 #   * `user_data_extra` adds a per-INSTANCE cloud-init document (cloud-init
 #     families only), merged with the base via a MIME multipart — e.g. a
-#     passed-through GPU's guest driver. See terraform/envs/cluster-1/terraform.tfvars.example.
+#     passed-through GPU's guest driver. See terraform/envs/pve_cluster_1/terraform.tfvars.example.
 #   * hardware knobs default to: machine_type="q35", cpu_type="host",
 #     bios="seabios", nic_model="virtio", scsihw="virtio-scsi-pci",
 #     disk_discard=true, disk_iothread=false, disk_ssd=false. Override per OS
