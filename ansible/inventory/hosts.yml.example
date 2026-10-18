@@ -12,16 +12,14 @@
 # lives in `group_vars/pve_cluster_<N>/`.
 # No connection user is set here: ansible.cfg supplies the default and the pve
 # playbook probes the working credential per host.
-all:
+all_clusters:
   children:
-    all_clusters:
-      children:
-        pve_cluster_1:
-          hosts:
-            # pve-1:
-            #   ansible_host: 192.0.2.11
-        # Add a second, independent cluster:
-        # pve_cluster_2:
-        #   hosts:
-        #     pve-prod-4:
-        #       ansible_host: 192.0.2.14
+    pve_cluster_1:
+      hosts:
+        # pve-1:
+        #   ansible_host: 192.0.2.11
+    # Add a second, independent cluster:
+    # pve_cluster_2:
+    #   hosts:
+    #     pve-prod-4:
+    #       ansible_host: 192.0.2.14
