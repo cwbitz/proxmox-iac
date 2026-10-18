@@ -17,11 +17,11 @@ export TG_TF_PATH := $(TF)
 #   make host-bootstrap ANS_EXTRA='-e pbs_datastore_format_force=true'
 ANS_EXTRA ?=
 
-# Refresh SSH host keys before connecting (HOST_KEY=1). Useful after a PVE host
+# Refresh SSH host keys before connecting (REFRESH=1). Useful after a PVE host
 # is rebuilt: its new host key would otherwise fail the "host key changed"
 # check. hostkey-init scans every inventory host and (re)writes its key into
 # the control node's known_hosts. deploy/host-bootstrap call it when set.
-HOST_KEY ?=
+REFRESH ?=
 # known_hosts file to write (control node). Defaults to OpenSSH's user file.
 KNOWN_HOSTS ?= $(HOME)/.ssh/known_hosts
 
@@ -142,19 +142,19 @@ define SSH_AGENT_PREPARE
 endef
 
 # Public targets, listed by `make help` in this exact order.
-HELP_TARGETS := install host-init host-bootstrap vault-init vault-edit vault-view \
+HELP_TARGETS := install host-init host-bootstrap hostkey-init vault-init vault-edit vault-view \
                 deploy init fmt plan apply destroy \
                 lock-restore lock-save state-key tf-lint tf-docs \
                 agent-setup ssh-agent-load vm-fleet pve upgrade nixos-sync nixos-images \
                 help
 
 .PHONY: help lock-restore lock-save state-key init fmt plan apply destroy tf-lint tf-docs \
-        agent-setup install host-init host-bootstrap vm-fleet pve upgrade deploy \
+        agent-setup install host-init host-bootstrap hostkey-init vm-fleet pve upgrade deploy \
         nixos-images nixos-sync ssh-agent-load vault-init vault-edit vault-view
 
 # Internal helpers (not listed in `make help`; not part of the public interface).
 .PHONY: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections \
-        ensure-keychain keychain-fetch verify-keychain-pin lint hostkey-init \
+        ensure-keychain keychain-fetch verify-keychain-pin lint \
         agent-needed agent-fallback agent-ensure
 
 help: ## Show this help
@@ -214,7 +214,7 @@ destroy: agent-ensure init ## Destroy all resources of the unit
 #   B. vm-fleet        alias of apply; create VMs + backup jobs (Terraform)
 #   C. Operational upgrade / pve / nixos-images
 
-host-bootstrap: vault-init install agent-fallback ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local); ANS_EXTRA=<extra -e vars>; HOST_KEY=1 refreshes host keys first
+host-bootstrap: vault-init install agent-fallback ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local); ANS_EXTRA=<extra -e vars>; REFRESH=1 refreshes host keys first
 	@echo ""
 	@echo "!! Connection user is SELECTED PER HOST (localhost probe), trying:"
 	@echo "!!   root password -> root agent key -> ansible password -> ansible agent key"
@@ -223,7 +223,7 @@ host-bootstrap: vault-init install agent-fallback ## Path A: PVE host bootstrap 
 	@echo "!! KEY auth uses the Keychain ssh-agent, started automatically when needed"
 	@echo "!!   (or run 'make ssh-agent-load' to load keys explicitly)."
 	@echo ""
-	@if [ -n "$(HOST_KEY)" ]; then $(MAKE) --no-print-directory hostkey-init; fi
+	@if [ -n "$(REFRESH)" ]; then $(MAKE) --no-print-directory hostkey-init; fi
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml $(ANS_EXTRA)
 
 vm-fleet: apply ## Path B: create VMs (equivalent to `apply`; Terraform cloud-init injects users/groups/keys/hardening)
@@ -419,10 +419,11 @@ lint: vault-init install
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
 
-# (internal) Scan every inventory host and (re)write its SSH host key into the
-# control node's known_hosts (removing any stale entry first). Invoked by
-# deploy/host-bootstrap when HOST_KEY=1, and usable standalone.
-hostkey-init: vault-init
+# Refresh every managed host's SSH host key in the control node's known_hosts
+# (removing any stale entry first). Also run automatically when REFRESH=1 is set
+# on deploy / host-bootstrap.
+.PHONY: hostkey-init
+hostkey-init: vault-init ## Refresh every managed host's SSH host key in known_hosts
 	@set -e; \
 	nh="$(KNOWN_HOSTS)"; mkdir -p "$$(dirname "$$nh")"; tmp=$$(mktemp); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/host_keys.yml -e host_keys_out="$$tmp" >/dev/null; \
@@ -526,6 +527,6 @@ vault-view: vault-init ## View a per-host vault (read-only; VAULT_FILE=<path>)
 			|| { printf '%s\n' "$(VAULT_PASSWORD_HINT)" >&2; exit 1; }; \
 	else cat $(VAULT_FILE); fi
 
-deploy: host-bootstrap apply ## End-to-end: PVE host bootstrap -> Terraform apply; HOST_KEY=1 refreshes host keys first
-	@if [ -n "$(HOST_KEY)" ]; then $(MAKE) --no-print-directory hostkey-init; fi
+deploy: host-bootstrap apply ## End-to-end: PVE host bootstrap -> Terraform apply; REFRESH=1 refreshes host keys first
+	@if [ -n "$(REFRESH)" ]; then $(MAKE) --no-print-directory hostkey-init; fi
 	@echo "deploy done: PVE host + VM fleet provisioned"
