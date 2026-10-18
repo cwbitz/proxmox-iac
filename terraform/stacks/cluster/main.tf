@@ -18,7 +18,6 @@ module "node" {
   image_storage_id     = var.image_storage_id
   vm_image_mirror_root = var.vm_image_mirror_root
   snippet_storage_id   = var.snippet_storage_id
-  ssh_user             = var.ssh_user
   admin_user           = var.admin_user
   admin_password       = var.admin_password
   admin_uid            = var.admin_uid

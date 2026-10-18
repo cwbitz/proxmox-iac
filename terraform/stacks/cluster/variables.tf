@@ -10,12 +10,6 @@ variable "tls_insecure" {
   default     = true
 }
 
-variable "ssh_user" {
-  description = "[OPTIONAL] SSH user for node access (the dedicated 'terraform' user; never root)"
-  type        = string
-  default     = "terraform"
-}
-
 variable "snippet_storage_id" {
   description = "[OPTIONAL] PVE storage that stores cloud-init snippets (must enable 'Snippets' content)"
   type        = string

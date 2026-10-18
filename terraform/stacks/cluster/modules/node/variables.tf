@@ -282,11 +282,6 @@ variable "snippet_storage_id" {
   type        = string
 }
 
-variable "ssh_user" {
-  description = "SSH user for on-host image preparation (the dedicated 'terraform' user)."
-  type        = string
-}
-
 variable "timezone" {
   description = "Timezone set inside each VM at first boot."
   type        = string

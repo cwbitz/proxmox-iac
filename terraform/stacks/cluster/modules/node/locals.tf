@@ -1,4 +1,8 @@
 locals {
+  # Fixed (not operator-configurable) SSH user for on-host image preparation:
+  # the dedicated 'terraform' account, key-only with NOPASSWD sudo; never root.
+  ssh_user = "terraform"
+
   # Effective per-VM credentials: per-VM override > shared default. `null`
   # means "unset"; an explicit "" / [] is honored as an override (note:
   # coalesce() would skip "" and would error when every argument is empty, so

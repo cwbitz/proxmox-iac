@@ -26,7 +26,6 @@
 # node). NOTE: we avoid a generic `proxmox_*` prefix because the Proxmox
 # product line also includes PBS and PMG.
 tls_insecure       = true          # [OPTIONAL] skip TLS verification (self-signed PVE cert)
-ssh_user           = "terraform"   # [OPTIONAL] dedicated provider SSH user (never root)
 snippet_storage_id = "local"       # [OPTIONAL] PVE storage with 'Snippets' content
 image_storage_id   = "local"       # [OPTIONAL] PVE storage with 'Import' + 'Iso' content
 

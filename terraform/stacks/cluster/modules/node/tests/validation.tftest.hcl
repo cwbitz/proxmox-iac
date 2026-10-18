@@ -9,7 +9,6 @@ variables {
   node               = { host = "192.0.2.10", storage_id = "local-lvm" }
   image_storage_id   = "local"
   snippet_storage_id = "local"
-  ssh_user           = "terraform"
   timezone           = "UTC"
   ntp_servers        = []
   mirror_sites       = {}

@@ -89,10 +89,11 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   provider resolves node SSH addresses from the API by default; an optional
   `ssh { node { name, address } }` block is only needed behind NAT / non-standard
   ports. Prefix note:
-  the Terraform connection settings are `tls_insecure` / `api_token` /
-  `ssh_user`; we avoid a generic `proxmox_*` prefix because the Proxmox product
-  line also includes PBS/PMG; `*_storage_id` = the PVE storage holding VM disks,
-  while the PBS backup repository keeps the term `datastore`.
+  the Terraform connection settings are `tls_insecure` / `api_token`; we avoid a
+  generic `proxmox_*` prefix because the Proxmox product line also includes
+  PBS/PMG; `*_storage_id` = the PVE storage holding VM disks, while the PBS
+  backup repository keeps the term `datastore`. The node SSH user is the fixed
+  `terraform` account (not configurable).
 
 ## Cloud-init user-data (snippet-based)
 

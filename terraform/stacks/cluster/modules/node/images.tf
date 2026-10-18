@@ -20,14 +20,14 @@ resource "terraform_data" "image_precheck" {
     command     = <<-EOT
       set -euo pipefail
       ssh_opts="-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new"
-      storage_json=$(ssh $ssh_opts ${var.ssh_user}@${var.node.host} \
+      storage_json=$(ssh $ssh_opts ${local.ssh_user}@${var.node.host} \
         "sudo -n pvesh get /storage/${var.image_storage_id} --output-format json")
       %{if local.needs_import}
       printf '%s' "$storage_json" | grep -q 'import' \
         || { echo "ERROR: storage '${var.image_storage_id}' has no 'import' content — enable it (Datacenter > Storage)." >&2; exit 1; }
       %{endif}
       %{if local.needs_prepare}
-      ssh $ssh_opts ${var.ssh_user}@${var.node.host} "command -v qemu-img >/dev/null" \
+      ssh $ssh_opts ${local.ssh_user}@${var.node.host} "command -v qemu-img >/dev/null" \
         || { echo "ERROR: qemu-img missing on ${var.node.host} (needed to prepare images)." >&2; exit 1; }
       printf '%s' "$storage_json" | grep -q '"path"' \
         || { echo "ERROR: storage '${var.image_storage_id}' is not a directory storage (iso preparation needs a path)." >&2; exit 1; }
@@ -37,7 +37,7 @@ resource "terraform_data" "image_precheck" {
         || { echo "ERROR: storage '${var.image_storage_id}' is not a directory storage (prebuilt images need a path)." >&2; exit 1; }
       iso_root=$(printf '%s' "$storage_json" | python3 -c 'import sys,json;print(json.load(sys.stdin)["path"])')
       %{for k, img in local.prebuilt_images}
-      ssh $ssh_opts ${var.ssh_user}@${var.node.host} "test -f \"$iso_root/template/iso/${img.file_name}\"" \
+      ssh $ssh_opts ${local.ssh_user}@${var.node.host} "test -f \"$iso_root/template/iso/${img.file_name}\"" \
         || { echo "ERROR: prebuilt image for '${k}' not found: <${var.image_storage_id}>:iso/${img.file_name} (expected at $iso_root/template/iso/${img.file_name} on ${var.node_hostname})." >&2; \
              echo "       Place the installed disk there as '<name>.img' (content may be qcow2/raw/vhdx/vmdk; auto-detected). Only ARCHIVES need a prepare mode + url: \"xz\" (.qcow2.xz) or \"tar-qcow2\" (.tar.xz)." >&2; \
              echo "       For a per-VM NixOS image (key 'nixos-<vm>'), build it with 'make nixos-images' (generated bridge), or use image = \"nixos-generic\" for the shared fallback." >&2; exit 1; }
@@ -95,11 +95,11 @@ resource "terraform_data" "image_prepare" {
     command     = <<-EOT
       set -euo pipefail
       ssh_opts="-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new"
-      iso_root=$(ssh $ssh_opts ${var.ssh_user}@${var.node.host} \
+      iso_root=$(ssh $ssh_opts ${local.ssh_user}@${var.node.host} \
         "sudo -n pvesh get /storage/${var.image_storage_id} --output-format json" \
         | python3 -c 'import sys,json;print(json.load(sys.stdin)["path"])')
       iso_dir="$iso_root/template/iso"
-      ssh $ssh_opts ${var.ssh_user}@${var.node.host} \
+      ssh $ssh_opts ${local.ssh_user}@${var.node.host} \
         "sudo -n bash -c 'set -e; cd \"$iso_dir\"; \
          rm -f \"${each.value.file_name}\" \"${each.value.archive_name}\" disk.raw disk.qcow2; \
          curl -fL --retry 3 --retry-delay 5 --connect-timeout 15 -o \"${each.value.archive_name}\" \"${local.image_url[each.key]}\"; \
@@ -138,11 +138,11 @@ resource "terraform_data" "image_verify" {
     command     = <<-EOT
       set -euo pipefail
       ssh_opts="-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new"
-      dir=$(ssh $ssh_opts ${var.ssh_user}@${var.node.host} \
+      dir=$(ssh $ssh_opts ${local.ssh_user}@${var.node.host} \
         "sudo -n pvesh get /storage/${var.image_storage_id} --output-format json" \
         | python3 -c 'import sys,json;print(json.load(sys.stdin)["path"])')
       printf '%s  %s\n' '${each.value.checksum}' "$dir/import/${each.value.file_name}" \
-        | ssh $ssh_opts ${var.ssh_user}@${var.node.host} "sudo -n ${each.value.checksum_algorithm == "sha512" ? "sha512sum" : "sha256sum"} -c -"
+        | ssh $ssh_opts ${local.ssh_user}@${var.node.host} "sudo -n ${each.value.checksum_algorithm == "sha512" ? "sha512sum" : "sha256sum"} -c -"
       echo "verified ${each.value.file_name} (${each.value.checksum_algorithm}) on ${var.node_hostname}"
     EOT
   }
