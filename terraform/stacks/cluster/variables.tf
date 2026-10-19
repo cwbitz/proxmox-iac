@@ -475,9 +475,14 @@ variable "vms" {
     # Static networking needs BOTH ip_cidr and gateway; DHCP needs neither.
     # Defining only one is ambiguous (an empty gateway would be passed to PVE /
     # the guest network-config).
+    #
+    # `ip_cidr`/`gateway` are `optional(string, "")`, so test the attributes
+    # directly: `coalesce(x, "")` ERRORS on the empty string a DHCP VM carries
+    # ("no non-null, non-empty-string arguments"), which is exactly the case this
+    # validation is meant to allow.
     condition = alltrue([
       for name, vm in var.vms :
-      (trimspace(coalesce(vm.ip_cidr, "")) == "") == (trimspace(coalesce(vm.gateway, "")) == "")
+      (trimspace(vm.ip_cidr) == "") == (trimspace(vm.gateway) == "")
     ])
     error_message = "vms.<name>: set BOTH ip_cidr and gateway (static IP) or NEITHER (DHCP) — defining only one is not allowed."
   }
