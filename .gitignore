@@ -54,9 +54,11 @@ ansible/.ansible/
 *.log
 
 # Everything under host_vars/ (host dirs and their contents) is local-only,
-# EXCEPT the example/ folder which is committed.
+# EXCEPT the example/ folder which is committed. The negated entry has no
+# trailing slash on purpose: with one, editor gitignore matchers (VS Code) still
+# dim the folder although git tracks its contents.
 ansible/inventory/host_vars/*
-!ansible/inventory/host_vars/example/
+!ansible/inventory/host_vars/example
 
 # ===== Secrets / keys =====
 *.pem
