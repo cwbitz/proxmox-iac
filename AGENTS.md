@@ -45,8 +45,10 @@ version is `VERSION` (bootstrapped at `0.1.0`).
 ## Workflow
 
 1. Make changes.
-2. Run available validation (e.g. `terraform fmt` / `terraform validate`, Ansible
-   `--syntax-check` / `ansible-lint`).
+2. Run available validation: `make lint` (Ansible `--syntax-check` +
+   `ansible-lint`, plus `scripts/audit_tfvars.py` which keeps
+   `terraform/envs/*/terraform.tfvars.example` covering every declared operator
+   variable) and `terraform fmt` / `terraform validate`.
 3. Stop and report the diff for review — do not commit.
 
 ## Language Convention

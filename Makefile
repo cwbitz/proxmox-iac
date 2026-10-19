@@ -418,6 +418,9 @@ lint: vault-init install
 	else \
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
+	# The Terraform unit's tfvars.example must document every declared variable
+	# (stdlib-only script).
+	python3 scripts/audit_tfvars.py
 
 # Refresh every managed host's SSH host key in the control node's known_hosts
 # (removing any stale entry first). Also run automatically when REFRESH=1 is set
