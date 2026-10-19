@@ -68,9 +68,22 @@ runcmd:
   # `sysutils/prometheus-node-exporter`, which no longer exists) and it installs
   # the service as `node_exporter`.
   - env ASSUME_ALWAYS_YES=yes pkg update -f
-  - env ASSUME_ALWAYS_YES=yes pkg install -y sysutils/node_exporter || { echo "[bootstrap] node-exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - env ASSUME_ALWAYS_YES=yes pkg install -y sysutils/node_exporter || { echo "[bootstrap] node_exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - sysrc node_exporter_enable="YES"
-  - service node_exporter start || { echo "[bootstrap] node-exporter start failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - service node_exporter start || { echo "[bootstrap] node_exporter start failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+%{ if ip != "" }
+  # Pin node_exporter's SINGLE listen address to this VM's static address. The
+  # FreeBSD rc script passes `node_exporter_args` to the daemon (the same knob the
+  # upgrade-policy script uses for the textfile collector's arg — each writer keeps
+  # the other's flag). A DHCP VM (ip == "") has nothing to pin.
+  - |
+    cur=$(sysrc -n node_exporter_args 2>/dev/null || true)
+    args="--web.listen-address=${ip}:9100"
+    case "$cur" in *--web.listen-address*) args="$cur";; *--collector.textfile.directory*) args="$args $cur";; esac
+    sysrc node_exporter_args="$args" >/dev/null
+    service node_exporter restart >/dev/null 2>&1 || { echo "[bootstrap] node_exporter restart failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+    netstat -an -p tcp 2>/dev/null | grep -q '${ip}\.9100 ' || { echo "[bootstrap] node_exporter is not bound to ${ip}:9100" >&2; touch /run/proxmox-iac-runcmd.failed; }
+%{ endif }
 %{ endif }
 %{ if length(docker_registry_mirrors) > 0 }
   # Docker Hub registry mirrors (nuageinit has no write_files-with-parents).

@@ -208,6 +208,14 @@ locals {
     for name, vm in var.vms : name => coalesce(vm.node_exporter, var.vm_defaults.node_exporter, true)
   }
 
+  # The VM's static address without the prefix mask ("" for DHCP): the cloud-init
+  # snippets pin node_exporter's single listen address to it. `ip_cidr` is
+  # `optional(string, "")`, so test the attribute directly — `coalesce(x, "")`
+  # ERRORS on an empty string (it requires a non-empty result).
+  vm_ip = {
+    for name, vm in var.vms : name => (vm.ip_cidr == "" ? "" : split("/", vm.ip_cidr)[0])
+  }
+
   # Effective DNS per VM: per-VM override > vm_defaults.dns > built-in default.
   vm_dns = {
     for name, vm in var.vms : name => {
@@ -407,9 +415,12 @@ locals {
           permit_root_login       = local.vm_permit_root_login[name]
           hardening               = local.vm_has_key[name] && local.vm_harden[name]
           node_exporter           = local.vm_node_exporter[name]
-          extra_runcmd_yaml       = local.vm_extra_runcmd_yaml[name]
-          swap_runcmd_yaml        = local.vm_swap_runcmd_yaml[name]
-          upgrade_runcmd_yaml     = local.vm_upgrade_runcmd_yaml[name]
+          # The pinned node_exporter listen address ("" on a DHCP VM: nothing to
+          # pin, the distro default 0.0.0.0 stays).
+          ip                  = local.vm_ip[name]
+          extra_runcmd_yaml   = local.vm_extra_runcmd_yaml[name]
+          swap_runcmd_yaml    = local.vm_swap_runcmd_yaml[name]
+          upgrade_runcmd_yaml = local.vm_upgrade_runcmd_yaml[name]
         }
       )
     )

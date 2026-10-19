@@ -11,10 +11,13 @@ D=/var/lib/prometheus/node-exporter
 BLACKLIST='${blacklist_regex}'
 install -d -m 0755 "$D"
 
-# --- node-exporter textfile collector -----------------------------------------
+# --- node_exporter textfile collector -----------------------------------------
 # The Arch unit runs `prometheus-node-exporter $NODE_EXPORTER_ARGS` with
-# EnvironmentFile=/etc/conf.d/prometheus-node-exporter; write the args there.
-printf 'NODE_EXPORTER_ARGS="--collector.textfile.directory=%s"\n' "$D" > /etc/conf.d/prometheus-node-exporter
+# EnvironmentFile=/etc/conf.d/prometheus-node-exporter; write the args there. The
+# listen address pinned at VM creation (cloud-init) must survive this rewrite:
+# carry an existing --web.listen-address through.
+L=$(sed -n 's/.*\(--web\.listen-address=[^ "]*\).*/\1/p' /etc/conf.d/prometheus-node-exporter 2>/dev/null | tail -1)
+printf 'NODE_EXPORTER_ARGS="--collector.textfile.directory=%s %s"\n' "$D" "$L" > /etc/conf.d/prometheus-node-exporter
 systemctl daemon-reload
 systemctl restart prometheus-node-exporter >/dev/null 2>&1 || true
 

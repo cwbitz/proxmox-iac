@@ -61,8 +61,28 @@ runcmd:
 %{ if node_exporter }
   # prometheus-node-exporter (default ON; opt out with
   # vms.<name>.node_exporter = false or vm_defaults.node_exporter = false).
-  - zypper --non-interactive install -y golang-github-prometheus-node_exporter || { echo "[bootstrap] node-exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
-  - systemctl enable --now prometheus-node_exporter || { echo "[bootstrap] node-exporter enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - zypper --non-interactive install -y golang-github-prometheus-node_exporter || { echo "[bootstrap] node_exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - systemctl enable --now prometheus-node_exporter || { echo "[bootstrap] node_exporter enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+%{ if ip != "" }
+  # Pin node_exporter's SINGLE listen address to this VM's static address. The
+  # openSUSE unit runs `node_exporter $ARGS` with
+  # EnvironmentFile=/etc/sysconfig/prometheus-node_exporter, so the args file is
+  # the switch (an EnvironmentFile OVERRIDES a systemd drop-in Environment=). A
+  # DHCP VM (ip == "") has nothing to pin and keeps the distro default.
+  - |
+    f=/etc/sysconfig/prometheus-node_exporter
+    touch "$f"
+    if grep -q -- '--web.listen-address=' "$f"; then
+      sed -i 's|--web.listen-address=[^ "]*|--web.listen-address=${ip}:9100|' "$f"
+    elif grep -q '^ARGS=' "$f"; then
+      sed -i 's|^ARGS="\(.*\)"$|ARGS="\1 --web.listen-address=${ip}:9100"|' "$f"
+    else
+      printf 'ARGS="--web.listen-address=%s:9100"\n' '${ip}' >> "$f"
+    fi
+    systemctl daemon-reload
+    systemctl restart prometheus-node_exporter || { echo "[bootstrap] node_exporter restart failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+    ss -lnt 2>/dev/null | grep -q '${ip}:9100' || { echo "[bootstrap] node_exporter is not bound to ${ip}:9100" >&2; touch /run/proxmox-iac-runcmd.failed; }
+%{ endif }
 %{ endif }
   - hostnamectl set-hostname ${hostname}
   # Unique machine-id, ONCE. NEVER truncate it on every boot: an empty/changing

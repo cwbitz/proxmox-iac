@@ -7,11 +7,14 @@ D=/var/lib/prometheus/node-exporter
 BLACKLIST='${blacklist_regex}'
 install -d -m 0755 "$D"
 
-# --- node-exporter textfile collector -----------------------------------------
+# --- node_exporter textfile collector -----------------------------------------
 # The openSUSE unit runs `node_exporter $ARGS` with
 # EnvironmentFile=/etc/sysconfig/prometheus-node_exporter; an EnvironmentFile
-# OVERRIDES a systemd drop-in Environment=, so write ARGS into that file.
-printf 'ARGS="--collector.textfile.directory=%s"\n' "$D" > /etc/sysconfig/prometheus-node_exporter
+# OVERRIDES a systemd drop-in Environment=, so write ARGS into that file. The
+# listen address pinned at VM creation (cloud-init) must survive this rewrite:
+# carry an existing --web.listen-address through.
+L=$(sed -n 's/.*\(--web\.listen-address=[^ "]*\).*/\1/p' /etc/sysconfig/prometheus-node_exporter 2>/dev/null | tail -1)
+printf 'ARGS="--collector.textfile.directory=%s %s"\n' "$D" "$L" > /etc/sysconfig/prometheus-node_exporter
 systemctl daemon-reload
 systemctl restart prometheus-node_exporter >/dev/null 2>&1 || systemctl restart prometheus-node-exporter >/dev/null 2>&1 || true
 

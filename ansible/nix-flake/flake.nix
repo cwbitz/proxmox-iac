@@ -93,6 +93,11 @@
         # upgrade-metrics script is scraped.
         services.prometheus.exporters.node = {
           enable = vm.node_exporter or true;
+          # Bind ONE explicit address: the VM's static address from the Terraform
+          # bridge (`ip`, derived from `ip_cidr`), so the exporter never answers on
+          # 0.0.0.0. A VM with no static address (DHCP) has nothing to pin to and
+          # keeps nixpkgs' 0.0.0.0 default — the bridge's `dhcp` key says which.
+          listenAddress = if (vm.ip or "") != "" then vm.ip else "0.0.0.0";
           extraFlags = [ "--collector.textfile.directory=/var/lib/prometheus/node-exporter" ];
         };
         # Guest upgrade policy, fed from Terraform (vms.<name>.upgrade_policy /
@@ -145,8 +150,14 @@
         virtualisation.docker.enable = true;
         # The shared fallback image always ships node_exporter (no per-VM toggle:
         # the image is shared). Use the first-class `nixos` block for per-VM
-        # control.
-        services.prometheus.exporters.node.enable = true;
+        # control. Its address is unknown at build time (one image serves every
+        # VM), so it stays on the nixpkgs default — a VM that must pin a single
+        # listen address declares a `nixos` block, whose per-VM image gets the
+        # address from the Terraform bridge (see `vmModule`).
+        services.prometheus.exporters.node = {
+          enable = true;
+          listenAddress = "0.0.0.0";
+        };
         environment.systemPackages = basePackages pkgs;
       };
 

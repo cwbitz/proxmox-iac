@@ -116,6 +116,27 @@ runcmd:
   # opt out with vms.<name>.node_exporter = false.
   - dnf -y install golang-github-prometheus-node-exporter || dnf -y install node-exporter || { echo "[bootstrap] node-exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - systemctl enable --now prometheus-node-exporter 2>/dev/null || systemctl enable --now node_exporter || { echo "[bootstrap] node-exporter enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+%{ if ip != "" }
+  # Pin node_exporter's SINGLE listen address to this VM's static address. On EL
+  # the packaged units take their args from the ENVIRONMENT (`ARGS` on the EL8/9
+  # unit, also `OPTIONS` on some builds) and the unit name differs by release, so
+  # both variables and both unit names are covered by one args drop-in — the same
+  # mechanism (and file) the upgrade-policy script uses for the textfile arg, so
+  # each writer preserves the other's flag. A DHCP VM (ip == "") keeps the default.
+  - |
+    for u in prometheus-node-exporter node_exporter; do
+      [ -e "/usr/lib/systemd/system/$u.service" ] || [ -e "/etc/systemd/system/$u.service" ] || continue
+      install -d -m 0755 "/etc/systemd/system/$u.service.d"
+      f="/etc/systemd/system/$u.service.d/10-args.conf"
+      tf=$(sed -n 's/.*--collector\.textfile\.directory=\([^ "]*\).*/\1/p' "$f" 2>/dev/null | tail -1)
+      args="--web.listen-address=${ip}:9100"
+      [ -n "$tf" ] && args="$args --collector.textfile.directory=$tf"
+      printf '%s\n' '[Service]' "Environment=ARGS=$args" "Environment=OPTIONS=$args" > "$f"
+    done
+    systemctl daemon-reload
+    systemctl restart prometheus-node-exporter 2>/dev/null || systemctl restart node_exporter 2>/dev/null || { echo "[bootstrap] node_exporter restart failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+    ss -lnt 2>/dev/null | grep -q '${ip}:9100' || { echo "[bootstrap] node_exporter is not bound to ${ip}:9100" >&2; touch /run/proxmox-iac-runcmd.failed; }
+%{ endif }
 %{ endif }
   - hostnamectl set-hostname ${hostname}
   # Unique machine-id, ONCE. NEVER truncate it on every boot: an empty/changing

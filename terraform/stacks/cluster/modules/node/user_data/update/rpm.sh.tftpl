@@ -7,11 +7,15 @@ D=/var/lib/prometheus/node-exporter
 BLACKLIST='${blacklist_regex}'
 install -d -m 0755 "$D"
 
-# --- node-exporter textfile collector (systemd drop-in; covers both unit names)
+# --- node_exporter textfile collector (systemd drop-in; covers both unit names)
+# ONE args file for both writers: the listen address pinned at VM creation
+# (cloud-init, `10-args.conf`) is carried through here, and vice versa.
 for u in prometheus-node-exporter node_exporter; do
   if [ -e "/usr/lib/systemd/system/$u.service" ] || [ -e "/etc/systemd/system/$u.service" ]; then
     install -d -m 0755 "/etc/systemd/system/$u.service.d"
-    printf '%s\n' '[Service]' "Environment=ARGS=--collector.textfile.directory=$D" "Environment=OPTIONS=--collector.textfile.directory=$D" > "/etc/systemd/system/$u.service.d/10-textfile.conf"
+    f="/etc/systemd/system/$u.service.d/10-args.conf"
+    L=$(sed -n 's/.*\(--web\.listen-address=[^ "]*\).*/\1/p' "$f" 2>/dev/null | tail -1)
+    printf '%s\n' '[Service]' "Environment=ARGS=--collector.textfile.directory=$D $L" "Environment=OPTIONS=--collector.textfile.directory=$D $L" > "$f"
   fi
 done
 systemctl daemon-reload

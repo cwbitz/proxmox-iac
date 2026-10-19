@@ -15,11 +15,14 @@ D=/var/lib/prometheus/node-exporter
 BLACKLIST='${blacklist_regex}'
 install -d -m 0755 "$D" /etc/needrestart/conf.d
 
-# --- node-exporter textfile collector (Debian package default ARGS="") --------
+# --- node_exporter textfile collector (Debian package default ARGS="") --------
+# The listen address pinned at VM creation (cloud-init) must survive this rewrite:
+# carry an existing --web.listen-address through.
+L=$(sed -n 's/.*\(--web\.listen-address=[^ "]*\).*/\1/p' /etc/default/prometheus-node-exporter 2>/dev/null | tail -1)
 if grep -q '^ARGS=' /etc/default/prometheus-node-exporter 2>/dev/null; then
-  sed -i 's|^ARGS=.*|ARGS="--collector.textfile.directory='"$D"'"|' /etc/default/prometheus-node-exporter
+  sed -i 's|^ARGS=.*|ARGS="--collector.textfile.directory='"$D"' '"$L"'"|' /etc/default/prometheus-node-exporter
 else
-  printf 'ARGS="--collector.textfile.directory=%s"\n' "$D" >> /etc/default/prometheus-node-exporter
+  printf 'ARGS="--collector.textfile.directory=%s %s"\n' "$D" "$L" >> /etc/default/prometheus-node-exporter
 fi
 
 # --- needrestart: list-only, never auto-restart services (protects dockerd) ---

@@ -260,7 +260,7 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
 
 ## Guest metrics, upgrade policy, swap, console
 
-- **VM node-exporter (prometheus-node-exporter)**: installed + enabled by
+- **VM node_exporter (prometheus-node-exporter)**: installed + enabled by
   default in every cloud-init VM (debian / kali / rhel / suse / arch / freebsd)
   from the per-OS cloud-init user-data; NixOS bakes it declaratively into the
   image (`services.prometheus.exporters.node.enable`, fed through the same
@@ -270,10 +270,17 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   (TrueNAS/OpenWrt) and `windows` are skipped (no cloud-init). FreeBSD installs
   the port origin **`sysutils/node_exporter`** (renamed from the now-gone
   `sysutils/prometheus-node-exporter`); the service is `node_exporter`. The PVE
-  host's own node-exporter stays Ansible-owned (`install_node_exporter`). GPU
-  metrics are NOT node-exporter's job and are out of scope here — the external
+  host's own node_exporter stays Ansible-owned (`install_node_exporter`). The
+  NixOS image **pins node_exporter's single listen address** to the VM's static
+  address (the `ip_cidr` source of truth, carried through the generated
+  Terraform→Nix bridge as `ip`): no `0.0.0.0` listener. A DHCP VM has nothing to
+  pin and keeps nixpkgs' `0.0.0.0` default, as does the shared fallback image
+  (one image serves every VM, so its address is unknown at build time) — declare a
+  first-class `nixos` block for a per-VM image. The cloud-init families install
+  the distro package and keep its default listen address (all interfaces). GPU
+  metrics are NOT node_exporter's job and are out of scope here — the external
   container-stack project owns any GPU exporter container.
-- **Guest OS upgrade policy (`unattended-upgrades`-class + node-exporter metrics)**:
+- **Guest OS upgrade policy (`unattended-upgrades`-class + node_exporter metrics)**:
   `vm_defaults.upgrade_policy` (per-VM `vms.<name>.upgrade_policy`) selects
   `off` (default; nothing installed), `notify` (install the checker + write
   metrics, never apply/reboot), `upgrade` (also auto-apply SECURITY updates

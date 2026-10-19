@@ -6,8 +6,11 @@ D=/var/db/prometheus/node-exporter
 BLACKLIST='${blacklist_regex}'
 mkdir -p "$D"
 
-# --- node-exporter textfile collector -----------------------------------------
-sysrc node_exporter_args="--collector.textfile.directory=$D" >/dev/null 2>&1 || true
+# --- node_exporter textfile collector -----------------------------------------
+# The listen address pinned at VM creation (cloud-init) must survive this rewrite:
+# carry an existing --web.listen-address through.
+L=$(sysrc -n node_exporter_args 2>/dev/null | sed -n 's/.*\(--web\.listen-address=[^ ]*\).*/\1/p')
+sysrc node_exporter_args="--collector.textfile.directory=$D $L" >/dev/null 2>&1 || true
 service node_exporter restart >/dev/null 2>&1 || true
 
 # --- metric refresh + (optional) unattended upgrade via cron ------------------
