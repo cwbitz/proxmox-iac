@@ -1,5 +1,5 @@
 #!/bin/sh
-# Managed by proxmox-iac: guest OS update policy + node-exporter update metrics.
+# Managed by proxmox-iac: guest OS update policy + node_exporter update metrics.
 # policy=${policy}
 #
 # NOTE on the metric set: with Debian 13's `mirror+file://` sources,
@@ -54,7 +54,7 @@ EOF
 systemctl disable --now apt-daily-upgrade.timer >/dev/null 2>&1 || true
 %{ endif }
 
-# --- update metrics written for the node-exporter textfile collector ----------
+# --- update metrics written for the node_exporter textfile collector ----------
 cat > /usr/local/sbin/proxmox-iac-upgrade-check <<'EOF'
 #!/bin/sh
 set -u
@@ -70,7 +70,7 @@ else
   excluded=0
 fi
 [ "$excluded" -gt "$pending" ] && excluded=$pending
-# Security-update count: the built-in node-exporter `apt` collector still knows
+# Security-update count: the built-in node_exporter `apt` collector still knows
 # the suite/origin even with Debian 13's `mirror+file://` sources (where
 # `apt list --upgradable` shows "unknown"), so sum its security-origin series.
 sec=0
@@ -96,7 +96,7 @@ chmod 0755 /usr/local/sbin/proxmox-iac-upgrade-check
 
 cat > /etc/systemd/system/proxmox-iac-upgrade-check.service <<'EOF'
 [Unit]
-Description=Refresh guest OS update metrics for node-exporter
+Description=Refresh guest OS update metrics for node_exporter
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/proxmox-iac-upgrade-check

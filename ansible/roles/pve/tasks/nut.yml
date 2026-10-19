@@ -7,8 +7,8 @@
     tasks_from: generate_shared_secrets
   vars:
     secrets_component: nut
-    secrets_vault_dir: "{{ host_vault_file | dirname }}"
-    secrets_vault_file: "{{ host_vault_file | basename }}"
+    secrets_vault_dir: "{{ vault_file | dirname }}"
+    secrets_vault_file: "{{ vault_file | basename }}"
     secrets_list:
       - { var: vault_nut_slave_password, type: hex, length: 24 }
       - { var: vault_nut_admin_password, type: hex, length: 24 }

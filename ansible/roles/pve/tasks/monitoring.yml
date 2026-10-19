@@ -5,7 +5,7 @@
     state: present
   when: install_node_exporter | default(true)
 
-- name: Create node-exporter textfile directory
+- name: Create node_exporter textfile directory
   ansible.builtin.file:
     path: /var/lib/prometheus/node-exporter
     state: directory

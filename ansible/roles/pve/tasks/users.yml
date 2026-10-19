@@ -15,9 +15,9 @@
   ansible.builtin.set_fact:
     pve_user_secrets: >-
       {{ ([{'var': 'vault_host_admin_password', 'type': 'hex', 'length': 24}]
-          if (host_admin_enabled | default(false) | bool) else [])
+          if (create_admin_account | default(false) | bool) else [])
          + ([{'var': 'vault_host_ansible_password', 'type': 'hex', 'length': 24}]
-            if (host_ssh_identities.ansible.pubkey | default('', true) | string | length == 0) else []) }}
+            if (ssh_identities.ansible.pubkey | default('', true) | string | length == 0) else []) }}
 
 - name: Ensure per-host user secrets exist in the encrypted vault
   ansible.builtin.include_role:
@@ -32,42 +32,42 @@
 - name: Assert the ansible public key is configured when sshd hardening is enabled
   ansible.builtin.assert:
     that:
-      - host_ssh_identities.ansible.pubkey | default('', true) | string | length > 0
+      - ssh_identities.ansible.pubkey | default('', true) | string | length > 0
     fail_msg: >-
-      host_ssh_identities.ansible.pubkey is unset, but sshd hardening is enabled and
+      ssh_identities.ansible.pubkey is unset, but sshd hardening is enabled and
       sets 'PasswordAuthentication no' — the 'ansible' user would become
-      unreachable over SSH. Set host_ssh_identities.ansible.pubkey to the path of the
+      unreachable over SSH. Set ssh_identities.ansible.pubkey to the path of the
       'ansible' public key, or (not recommended) disable
-      host_sshd_hardening_enabled to keep password login.
-  when: host_sshd_hardening_enabled | default(true) | bool
+      sshd_hardening_enabled to keep password login.
+  when: sshd_hardening_enabled | default(true) | bool
 
 - name: Warn when the ansible public key is optional and unset (password-only)
   ansible.builtin.debug:
     msg: >-
-      host_ssh_identities.ansible.pubkey is unset and sshd hardening is disabled, so
+      ssh_identities.ansible.pubkey is unset and sshd hardening is disabled, so
       password authentication stays enabled: the 'ansible' user logs in with its
       generated password only (vault_host_ansible_password). Setting a key is
       recommended.
   when:
-    - not (host_sshd_hardening_enabled | default(true) | bool)
-    - host_ssh_identities.ansible.pubkey | default('', true) | string | length == 0
+    - not (sshd_hardening_enabled | default(true) | bool)
+    - ssh_identities.ansible.pubkey | default('', true) | string | length == 0
 
 - name: Create the ansible automation group
   ansible.builtin.group:
     name: ansible
-    gid: "{{ host_ansible_gid }}"
+    gid: "{{ ansible_service_gid }}"
 
 - name: Create the ansible automation user
   ansible.builtin.user:
     name: ansible
-    uid: "{{ host_ansible_uid }}"
+    uid: "{{ ansible_service_uid }}"
     group: ansible
     shell: /bin/bash
     create_home: true
     home: /home/ansible
     password: >-
       {{ (vault_host_ansible_password | password_hash('sha512'))
-         if (host_ssh_identities.ansible.pubkey | default('', true) | string | length == 0) else omit }}
+         if (ssh_identities.ansible.pubkey | default('', true) | string | length == 0) else omit }}
     update_password: on_create
   no_log: true
 
@@ -80,10 +80,10 @@
 - name: Install the ansible user's public key (when configured)
   ansible.posix.authorized_key:
     user: ansible
-    key: "{{ lookup('file', host_ssh_identities.ansible.pubkey) }}"
+    key: "{{ lookup('file', ssh_identities.ansible.pubkey) }}"
     key_options: "restrict"
     state: present
-  when: host_ssh_identities.ansible.pubkey | default('', true) | string | length > 0
+  when: ssh_identities.ansible.pubkey | default('', true) | string | length > 0
 
 - name: Grant the ansible user passwordless sudo
   ansible.builtin.copy:
@@ -105,9 +105,9 @@
     - name: Assert the root public key file is configured
       ansible.builtin.assert:
         that:
-          - host_ssh_identities.root.pubkey | default('', true) | string | length > 0
+          - ssh_identities.root.pubkey | default('', true) | string | length > 0
         fail_msg: >-
-          Set host_ssh_identities.root.pubkey to the path of the root user's public key
+          Set ssh_identities.root.pubkey to the path of the root user's public key
           on the control node (vault_host_root_ssh_pubkey_file in the per-host
           vault), or set permit_root_login: no (host_vars/<host>/main.yml)
           to disable root SSH entirely.
@@ -115,36 +115,36 @@
     - name: Install the root user's public key
       ansible.posix.authorized_key:
         user: root
-        key: "{{ lookup('file', host_ssh_identities.root.pubkey) }}"
+        key: "{{ lookup('file', ssh_identities.root.pubkey) }}"
         state: present
 
 - name: Warn that a configured root key is ignored (root SSH disabled)
   ansible.builtin.debug:
     msg: >-
       permit_root_login=no: root SSH login is DISABLED, so the configured root
-      public key '{{ host_ssh_identities.root.pubkey }}' is IGNORED (not installed).
+      public key '{{ ssh_identities.root.pubkey }}' is IGNORED (not installed).
       Set permit_root_login: prohibit-password (host_vars/<host>/main.yml)
-      to enable key-only root, or remove host_ssh_identities.root.pubkey.
+      to enable key-only root, or remove ssh_identities.root.pubkey.
   when:
     - (permit_root_login | default('prohibit-password')) == 'no'
-    - host_ssh_identities.root.pubkey | default('', true) | string | length > 0
+    - ssh_identities.root.pubkey | default('', true) | string | length > 0
 
 # --- terraform SSH user (provider node access, key-only + NOPASSWD sudo) ----
 # The bpg provider connects as this user (file uploads / disk imports).
-# Created only when host_terraform_ssh_pubkey_file is set.
+# Created only when terraform_ssh_pubkey_file is set.
 
 - name: Provision the terraform SSH user
-  when: host_terraform_ssh_pubkey_file | default('', true) | string | length > 0
+  when: terraform_ssh_pubkey_file | default('', true) | string | length > 0
   block:
     - name: Create the terraform group
       ansible.builtin.group:
         name: terraform
-        gid: "{{ host_terraform_gid }}"
+        gid: "{{ terraform_gid }}"
 
     - name: Create the terraform user
       ansible.builtin.user:
         name: terraform
-        uid: "{{ host_terraform_uid }}"
+        uid: "{{ terraform_uid }}"
         group: terraform
         shell: /bin/bash
         create_home: true
@@ -154,7 +154,7 @@
     - name: Install the terraform user's public key
       ansible.posix.authorized_key:
         user: terraform
-        key: "{{ lookup('file', host_terraform_ssh_pubkey_file) }}"
+        key: "{{ lookup('file', terraform_ssh_pubkey_file) }}"
         key_options: "restrict"
         state: present
 
@@ -165,37 +165,37 @@
         mode: "0440"
         validate: /usr/sbin/visudo -cf %s
 
-# --- Optional admin user (created only when host_admin_enabled is set) --------
+# --- Optional admin user (created only when create_admin_account is set) --------
 # The admin is a HUMAN operator account (password sudo): it always gets a
 # password (generated when empty) for console login and sudo; a configured
 # public key is installed additionally (optional).
 - name: Provision the admin user
-  when: host_admin_enabled | default(false) | bool
+  when: create_admin_account | default(false) | bool
   block:
     - name: Assert the admin user name is set and valid
       ansible.builtin.assert:
         that:
-          - host_ssh_identities.admin.user | default('', true) | string | trim | length > 0
-          - host_ssh_identities.admin.user is match('^[a-z_][a-z0-9_-]*[$]?$')
+          - ssh_identities.admin.user | default('', true) | string | trim | length > 0
+          - ssh_identities.admin.user is match('^[a-z_][a-z0-9_-]*[$]?$')
         fail_msg: >-
-          host_admin_enabled is true, so host_ssh_identities.admin.user must be a valid Linux
+          create_admin_account is true, so ssh_identities.admin.user must be a valid Linux
           username (lowercase letters, digits, '-', '_', optional trailing '$');
-          got '{{ host_ssh_identities.admin.user | default("") }}'.
+          got '{{ ssh_identities.admin.user | default("") }}'.
 
     - name: Create the admin user's primary group
       ansible.builtin.group:
-        name: "{{ host_ssh_identities.admin.user }}"
-        gid: "{{ host_admin_gid }}"
+        name: "{{ ssh_identities.admin.user }}"
+        gid: "{{ admin_gid }}"
 
     - name: Create the admin user
       ansible.builtin.user:
-        name: "{{ host_ssh_identities.admin.user }}"
-        uid: "{{ host_admin_uid }}"
-        group: "{{ host_ssh_identities.admin.user }}"
+        name: "{{ ssh_identities.admin.user }}"
+        uid: "{{ admin_uid }}"
+        group: "{{ ssh_identities.admin.user }}"
         shell: /bin/bash
         create_home: true
-        home: "/home/{{ host_ssh_identities.admin.user }}"
-        groups: "{{ host_admin_groups | default('sudo') }}"
+        home: "/home/{{ ssh_identities.admin.user }}"
+        groups: "{{ admin_groups | default('sudo') }}"
         append: true
         password: "{{ vault_host_admin_password | password_hash('sha512') }}"
         update_password: on_create
@@ -203,14 +203,14 @@
 
     - name: Install the admin user's public key (when configured)
       ansible.posix.authorized_key:
-        user: "{{ host_ssh_identities.admin.user }}"
-        key: "{{ lookup('file', host_ssh_identities.admin.pubkey) }}"
+        user: "{{ ssh_identities.admin.user }}"
+        key: "{{ lookup('file', ssh_identities.admin.pubkey) }}"
         state: present
-      when: host_ssh_identities.admin.pubkey | default('', true) | string | length > 0
+      when: ssh_identities.admin.pubkey | default('', true) | string | length > 0
 
     - name: Grant the admin user password sudo
       ansible.builtin.copy:
-        dest: "/etc/sudoers.d/{{ host_ssh_identities.admin.user }}"
-        content: "{{ host_ssh_identities.admin.user }} ALL=(ALL) ALL\n"
+        dest: "/etc/sudoers.d/{{ ssh_identities.admin.user }}"
+        content: "{{ ssh_identities.admin.user }} ALL=(ALL) ALL\n"
         mode: "0440"
         validate: /usr/sbin/visudo -cf %s

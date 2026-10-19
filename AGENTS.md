@@ -109,9 +109,9 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   (`package_mirror_presets`, `package_mirror_os_path`, `package_repo_profiles`,
   `vm_image_iso_dir`, `pbs_supported_fs`, `pbs_mkfs_tool_packages`,
   `pbs_services`), generated-bridge paths (`terraform_*_file`), the vault path
-  (`host_vault_file`), the PVE RBAC definitions (`terraform_api_*`), and path
+  (`vault_file`), the PVE RBAC definitions (`terraform_api_*`), and path
   bases derived from `playbook_dir`. **Operator knobs** are
-  split by scope: **per-host knobs** (repo toggles, node-exporter, NixOS builder +
+  split by scope: **per-host knobs** (repo toggles, node_exporter, NixOS builder +
   templates, PBS GC/verify schedules, timezone, mirror, UPS, PBS datastore disk,
   PCIe/GPU passthrough devices + blacklist, per-host user/sshd settings) live in
   `host_vars/<host>/main.yml` (template under `host_vars/example/`); the
@@ -122,7 +122,7 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   `group_vars/all_clusters/main.yml` holds only the identity wiring. The role
   MUST NOT restate their default values in `defaults/`. Every task that reads such
   a knob supplies its own safe fallback inline (`pcie_passthrough_enabled |
-  default(false)`, `vfio_blacklist_drivers | default([])`, `host_sshd_hardening_enabled |
+  default(false)`, `vfio_blacklist_drivers | default([])`, `sshd_hardening_enabled |
   default(true)`) or resolves it once via a task-level `set_fact` with a default
   (e.g. `pbs_datastore_fs`), so the role still runs when the knob is absent.
   Required inputs instead fail loudly via `assert`. Concretely, `timezone`

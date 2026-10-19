@@ -68,7 +68,7 @@ package_repo_profiles:
     download: download.proxmox.com
     path: debian/pve
 
-# node-exporter binds to the node IP (scrapeable on the LAN only).
+# node_exporter binds to the node IP (scrapeable on the LAN only).
 node_exporter_listen_ip: "{{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
 node_exporter_args: >-
   --web.listen-address={{ node_exporter_listen_ip }}:9100
@@ -111,7 +111,7 @@ terraform_envs_dir: "{{ project_root }}/terraform/envs"
 # This host's encrypted vault on the controller, read and written by the reusable
 # secrets helpers (generate_shared_secrets / dispatch_secrets) for the host's NUT
 # and PBS secrets.
-host_vault_file: "{{ project_ansible_dir }}/inventory/host_vars/{{ inventory_hostname }}/vault.yml"
+vault_file: "{{ project_ansible_dir }}/inventory/host_vars/{{ inventory_hostname }}/vault.yml"
 
 # --- PBS local ----------------------------------------------------------------
 # Datastore selection (pbs_datastore_device_id / _path / _fs) is a host-specific

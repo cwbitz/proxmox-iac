@@ -360,7 +360,7 @@ variable "vms" {
     root_ssh_pubkey_file   = optional(string)
     permit_root_login      = optional(string)
     sshd_hardening_enabled = optional(bool)
-    # Per-VM node-exporter toggle (unset => vm_defaults.node_exporter => true).
+    # Per-VM node_exporter toggle (unset => vm_defaults.node_exporter => true).
     # false omits the cloud-init install/enable block entirely; ignored by the
     # nixos family (baked into the image via the generated bridge) and by
     # os = "none" / windows (no cloud-init).

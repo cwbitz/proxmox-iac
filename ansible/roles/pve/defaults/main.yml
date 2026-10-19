@@ -31,24 +31,24 @@ remove_old_kernels: true
 
 # --- Standard users ----------------------------------------------------------
 # 'ansible' is always created (key-first, NOPASSWD sudo; a password only when no
-# ansible public key is set). 'admin' is created only when host_admin_enabled is
+# ansible public key is set). 'admin' is created only when create_admin_account is
 # set (then the `admin` identity needs a user) and ALWAYS gets a password plus any
-# configured key. 'terraform' is created only when host_terraform_ssh_pubkey_file
+# configured key. 'terraform' is created only when terraform_ssh_pubkey_file
 # is set (bpg provider SSH). Those knobs live in host_vars/<host>/main.yml, so no
 # defaults are declared here.
 # Fixed UID:GID scheme (project convention):
-#   - 5000:5000   shared data identity (host_ssh_identities.admin.user) -- the SAME
+#   - 5000:5000   shared data identity (ssh_identities.admin.user) -- the SAME
 #                 numeric identity on the PVE host and on every VM, so shared
 #                 data (e.g. NFS exports) keeps consistent ownership.
 #   - 6000..6499  host-only service/automation accounts: ansible=6000,
 #                 terraform=6001.
 # GID defaults to the matching UID (each user gets a same-named primary group).
-host_admin_uid: 5000
-host_admin_gid: 5000
-host_ansible_uid: 6000
-host_ansible_gid: 6000
-host_terraform_uid: 6001
-host_terraform_gid: 6001
+admin_uid: 5000
+admin_gid: 5000
+ansible_service_uid: 6000
+ansible_service_gid: 6000
+terraform_uid: 6001
+terraform_gid: 6001
 
 # --- NUT master ---------------------------------------------------------------
 # The UPS identity (nut_ups_user / nut_driver / nut_battery_charge_low) is a

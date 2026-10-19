@@ -10,7 +10,7 @@
 # are referenced from here as `{{ vault_* }}`.
 
 # --- SSH connection identities ------------------------------------------------
-# The `host_ssh_identities` wiring (project-owned, committed) lives in
+# The `ssh_identities` wiring (project-owned, committed) lives in
 # `group_vars/all_clusters/main.yml`; its values come per host from `vault.yml`.
 # `make host-bootstrap` probes each host as `root` then `ansible` (password first,
 # then SSH-agent key) and injects the working one per run. Only `admin` is
@@ -21,7 +21,7 @@
 remove_enterprise_repo: true # [OPTIONAL] drop the Proxmox enterprise apt sources
 no_subscription_repo_enabled: true # [OPTIONAL] add the PVE no-subscription repo
 remove_subscription_nag: true # [OPTIONAL] remove the WebUI subscription nag
-install_node_exporter: true # [OPTIONAL] PVE-host node-exporter; unset => true (inline role default)
+install_node_exporter: true # [OPTIONAL] PVE-host node_exporter; unset => true (inline role default)
 
 # --- NixOS images (opt-in; the only images still built by Ansible) -------------
 # `make nixos-images` compiles them with nixos-generators inside a disposable
@@ -63,28 +63,28 @@ nixos_flake_ref: ""
 # --- Standard users -----------------------------------------------------------
 # `ansible` (automation) is always created: key-first, NOPASSWD sudo, and a
 # password only when no public key is set. `admin` exists only when
-# host_admin_enabled is true (then it needs a user); it always gets a password
+# create_admin_account is true (then it needs a user); it always gets a password
 # plus any configured key. `terraform` exists only when
-# host_terraform_ssh_pubkey_file is set.
-host_admin_enabled: false
-host_admin_groups: "sudo"  # [OPTIONAL] supplementary groups for the admin user
+# terraform_ssh_pubkey_file is set.
+create_admin_account: false
+admin_groups: "sudo"  # [OPTIONAL] supplementary groups for the admin user
 # Fixed UID:GID scheme, kept explicit per host so ownership survives rebuilds.
 # 5000:5000 is the SHARED DATA IDENTITY -- the same numeric identity on the PVE
 # host and inside every VM (Terraform `admin_uid`/`admin_gid`), so shared data
 # (e.g. NFS exports) keeps consistent owners. 6000..6499 is reserved for
 # host-only service accounts.
-host_admin_uid: 5000
-host_admin_gid: 5000
-host_ansible_uid: 6000
-host_ansible_gid: 6000
-host_terraform_uid: 6001
-host_terraform_gid: 6001
-host_terraform_ssh_pubkey_file: "{{ vault_host_terraform_ssh_pubkey_file | default('', true) }}"
+admin_uid: 5000
+admin_gid: 5000
+ansible_service_uid: 6000
+ansible_service_gid: 6000
+terraform_uid: 6001
+terraform_gid: 6001
+terraform_ssh_pubkey_file: "{{ vault_terraform_ssh_pubkey_file | default('', true) }}"
 
 # --- sshd hardening -----------------------------------------------------------
 # true = key-only SSH (password login off) plus the root policy below; false =
 # skip hardening entirely. Only written when the effective value differs.
-host_sshd_hardening_enabled: true
+sshd_hardening_enabled: true
 
 # Root SSH policy (`prohibit-password` default | `no`): with `no`, root's key is
 # not installed and root stays reachable only via the console/sudo.

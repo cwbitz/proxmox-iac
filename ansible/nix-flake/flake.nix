@@ -112,10 +112,10 @@
           device = "/swapfile";
           size = (vm.swap_size_gb or 0) * 1024; # MiB (NixOS swapDevices.size unit)
         };
-        # Reboot-required metric for node-exporter (NixOS has no "pending
+        # Reboot-required metric for node_exporter (NixOS has no "pending
         # updates" list; system.autoUpgrade owns applying them).
         systemd.services.proxmox-iac-upgrade-check = {
-          description = "Refresh guest OS update metrics for node-exporter";
+          description = "Refresh guest OS update metrics for node_exporter";
           serviceConfig.Type = "oneshot";
           script = ''
             D=/var/lib/prometheus/node-exporter

@@ -5,7 +5,7 @@
 # (`vault_host_*`).
 # Per-CLUSTER policy lives in `group_vars/pve_cluster_<N>/main.yml`; per-HOST knobs
 # live in `host_vars/<host>/main.yml`.
-host_ssh_identities:
+ssh_identities:
   root:
     password: "{{ vault_host_root_password | default('', true) }}"
     pubkey: "{{ vault_host_root_ssh_pubkey_file | default('', true) }}"

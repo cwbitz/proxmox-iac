@@ -74,7 +74,7 @@ chmod 0755 /usr/local/sbin/proxmox-iac-upgrade-check
 
 cat > /etc/systemd/system/proxmox-iac-upgrade-check.service <<'EOF'
 [Unit]
-Description=Refresh guest OS update metrics for node-exporter
+Description=Refresh guest OS update metrics for node_exporter
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/proxmox-iac-upgrade-check

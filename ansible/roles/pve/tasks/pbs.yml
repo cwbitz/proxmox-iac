@@ -169,8 +169,8 @@
         tasks_from: generate_shared_secrets
       vars:
         secrets_component: pbs
-        secrets_vault_dir: "{{ host_vault_file | dirname }}"
-        secrets_vault_file: "{{ host_vault_file | basename }}"
+        secrets_vault_dir: "{{ vault_file | dirname }}"
+        secrets_vault_file: "{{ vault_file | basename }}"
         secrets_list:
           - { var: vault_pbs_backup_password, type: hex, length: 24 }
 

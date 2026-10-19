@@ -28,7 +28,7 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   top-level `admin_user` / `admin_password` / `root_password` (all `sensitive`; empty =
   no admin user / no root password), the fixed `admin_uid` / `admin_gid`
   (default 5000:5000 — the shared data identity, matching the host
-  `host_admin_uid`/`host_admin_gid`) and the `vm_defaults` object (`admin_groups`
+  `admin_uid`/`admin_gid`) and the `vm_defaults` object (`admin_groups`
   / `shell` / `admin_ssh_pubkey_file` / `root_ssh_pubkey_file` /
   `permit_root_login` / `sshd_hardening_enabled` / `dns` / `console`). Each
   identity uses ONLY its own explicitly configured key (`admin_ssh_pubkey_file`
@@ -113,7 +113,7 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   written (root password, if any, stays console-only). `admin_user`/`admin_password`/
   `root_password` and
   the root/admin keys are Terraform-only and fully decoupled from the PVE host's
-  `host_ssh_identities`. sshd hardening is applied only
+  `ssh_identities`. sshd hardening is applied only
   when the VM has at least one authorized key (admin or root) AND the VM's
   effective `sshd_hardening_enabled` is true. This is the ONLY
   place VM users/hardening are configured — never in an image build.
@@ -289,12 +289,12 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   (declarative `system.autoUpgrade`, rendered into the image via the generated
   bridge). `os = "none"` / `windows` must stay `off` (validated loudly). Each
   guest writes `node_os_upgrades_pending`, `node_os_upgrades_excluded`,
-  `node_os_security_upgrades`, `node_os_reboot_required` to the node-exporter
+  `node_os_security_upgrades`, `node_os_reboot_required` to the node_exporter
   textfile dir; `notify` never applies. The alarm rules / scrape targets live in
   the external container-stack project (file_sd). NOTE (apt): Debian 13's
   `mirror+file://` sources make `apt list --upgradable` show "unknown" (suite
   lost), so the apt script derives the security count from the built-in
-  node-exporter `apt` collector (`apt_upgrades_pending{origin=~".*security.*"}`),
+  node_exporter `apt` collector (`apt_upgrades_pending{origin=~".*security.*"}`),
   which still knows the origin (see docs/runbooks.md). The apt `needrestart` is
   pinned to list-only
   (`$nrconf{restart} = 'l'`) so an interactive apt run never restarts the

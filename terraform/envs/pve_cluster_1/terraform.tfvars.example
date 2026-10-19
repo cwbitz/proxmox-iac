@@ -62,7 +62,7 @@ vm_mirrors = {
 
 # --- Shared VM admin identity (all VMs; per-VM overrides in the vms map) ------
 # Credentials of the user cloud-init creates INSIDE each VM. This is a
-# Terraform-only concern, independent of the PVE host's `host_ssh_identities.admin.user`.
+# Terraform-only concern, independent of the PVE host's `ssh_identities.admin.user`.
 # Passwords are hashed at plan time (SHA-512 crypt) before reaching the
 # cloud-init snippet (which stores only the hash); the plaintext stays in this
 # gitignored file and in the state.
@@ -71,7 +71,7 @@ admin_password = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] empty => no admin pa
 root_password  = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] in-VM root password (console/sudo); empty => none
 
 # Fixed UID:GID for the in-VM admin user. Default 5000:5000 = the "shared data
-# identity": the SAME numeric identity on the PVE host (host_admin_uid/gid) and
+# identity": the SAME numeric identity on the PVE host (admin_uid/gid) and
 # inside every VM, so shared data (e.g. NFS exports) keeps consistent ownership.
 # cloud-init sets the user's uid; useradd gives the same-named group the same gid.
 # Per-VM override: vms.<name>.admin_uid / admin_gid.

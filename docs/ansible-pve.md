@@ -78,7 +78,7 @@ contract for the Ansible side live here; procedures are in `runbooks.md`.
   shared, project-agnostic `scripts/run-with-ssh-agent.sh`, which retries once on
   a refused-key failure as a safety net; the bpg provider uses `agent = true`,
   and the precheck `ssh` also uses the agent. The key is the one matching
-  `vault_host_terraform_ssh_pubkey_file`. Key loading stays in the Ansible
+  `vault_terraform_ssh_pubkey_file`. Key loading stays in the Ansible
   playbook (NOT in Keychain) because Keychain cannot bypass OpenSSH's permission
   check for the `0700/0755` keys on the WSL `/mnt/c` mount; the playbook falls
   back to `ssh-add - < key`. `make ssh-agent-load` / `make agent-setup` remain as
@@ -123,15 +123,15 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 - **Standard users (Ansible side, PVE host)**: the `ansible` automation user
   (always, key-first, NOPASSWD sudo; a password is generated only when no ansible
   public key is set. Its public key is REQUIRED while
-  `host_sshd_hardening_enabled` is true — hardening sets
+  `sshd_hardening_enabled` is true — hardening sets
   `PasswordAuthentication no`, so without a key the user would be unreachable;
   with hardening off the key is optional and password login is the fallback),
   the `terraform` SSH user (key-only,
   NOPASSWD sudo, for the bpg provider node access — NEVER root), an
-  `admin` user (password sudo) when `host_admin_enabled` is set (the admin
+  `admin` user (password sudo) when `create_admin_account` is set (the admin
   identity's `user` required) — it ALWAYS gets a password (generated when empty)
   plus any configured key — and a **root SSH key**
-  (`host_ssh_identities.root.pubkey`, key-only root). Root key login is
+  (`ssh_identities.root.pubkey`, key-only root). Root key login is
   governed by `permit_root_login` in `host_vars/<host>/main.yml`
   (`prohibit-password` default |
   `no`): with `no`, root
@@ -148,8 +148,8 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   The
   ansible/terraform/admin users use the **UID:GID allocation scheme** (fixed
   numeric identities, kept explicit in `host_vars/<host>/main.yml`, defaults
-  `host_admin_uid`/`host_admin_gid`=5000, `host_ansible_uid`/`host_ansible_gid`=6000,
-  `host_terraform_uid`/`host_terraform_gid`=6001): 5000:5000 is the **shared data
+  `admin_uid`/`admin_gid`=5000, `ansible_service_uid`/`ansible_service_gid`=6000,
+  `terraform_uid`/`terraform_gid`=6001): 5000:5000 is the **shared data
   identity** (the human admin user) — the SAME uid:gid on the PVE host and inside
   every VM (Terraform `admin_uid`/`admin_gid`, default 5000) so shared data (e.g.
   NFS exports) keeps consistent ownership — and 6000..6499 is reserved for
@@ -157,15 +157,15 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   group with the matching GID, so ownership stays stable across rebuilds/hosts and
   the human user never collides with the automation users (root is always UID 0).
   User-facing
-  per-host values (`host_admin_enabled`, `host_terraform_ssh_pubkey_file`,
-  `host_sshd_hardening_enabled`)
+  per-host values (`create_admin_account`, `terraform_ssh_pubkey_file`,
+  `sshd_hardening_enabled`)
   are consolidated in `inventory/host_vars/<host>/main.yml` (operator-maintained;
-  see the example); the shared SSH connection wiring (`host_ssh_identities`)
+  see the example); the shared SSH connection wiring (`ssh_identities`)
   lives in `inventory/group_vars/all_clusters/main.yml`. The SENSITIVE identity values
   (each identity's `user`/`password` and the key paths) are held in the encrypted
   per-host `vault.yml` as `vault_host_*` keys and referenced from the group wiring
-  via `{{ vault_host_* }}`; non-sensitive settings (`host_admin_groups`, UIDs,
-  `host_sshd_hardening_enabled`) stay inline.
+  via `{{ vault_host_* }}`; non-sensitive settings (`admin_groups`, UIDs,
+  `sshd_hardening_enabled`) stay inline.
   Role defaults must NOT hardcode user paths/values. VMs are configured
   identically via Terraform `admin_user` / `admin_password` shared defaults + the
   `vm_defaults` object + per-VM overrides in the `vms` map — no
@@ -182,10 +182,10 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   vault key is prefixed `vault_`, including the per-host
   auto-generated OS-user passwords. Vault keys are therefore `vault_host_admin_password` /
   `vault_host_ansible_password` (per-host, auto-generated only when the account is
-  provisioned AND uses password auth: admin when `host_admin_enabled` is set,
+  provisioned AND uses password auth: admin when `create_admin_account` is set,
   ansible when no public key is set), `vault_host_admin_user` /
   `vault_host_ansible_ssh_pubkey_file` / `vault_host_admin_ssh_pubkey_file` /
-  `vault_host_root_ssh_pubkey_file` / `vault_host_terraform_ssh_pubkey_file`
+  `vault_host_root_ssh_pubkey_file` / `vault_terraform_ssh_pubkey_file`
   (installed to the host as authorized_keys) / `vault_host_{ansible,admin,root,terraform}_ssh_privkey_file`
   (loaded into the control-node agent by `make ssh-agent-load`) (per-host,
   operator-set),
@@ -209,7 +209,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   provider manages no RBAC, so no `Permissions.Modify` is needed),
   whose secret is persisted to the gitignored
   `terraform/envs/<unit>/ansible.auto.tfvars`; and (b) the operator
-  **`<host_ssh_identities.admin.user>@pam`** PVE identity -> Administrator (ACL at `/`). The OS
+  **`<ssh_identities.admin.user>@pam`** PVE identity -> Administrator (ACL at `/`). The OS
   users are created by the `users` slice; the `ansible` OS user deliberately
   gets NO PVE identity. Terraform only consumes `api_token` and never creates
   users/ACLs/tokens (no import / self-reference problem); pvesh/pveum never

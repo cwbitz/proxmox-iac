@@ -99,12 +99,12 @@ The shared identity wiring lives in the committed
 The PVE host keeps its user-facing variables in TWO files:
 
 - `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
-  operator maintains: non-sensitive settings inline (`host_admin_enabled`,
-  `host_admin_groups`, the UID:GID scheme (admin 5000:5000, ansible 6000:6000,
-  terraform 6001:6001), `host_sshd_hardening_enabled`) plus `{{ vault_host_* }}`
+  operator maintains: non-sensitive settings inline (`create_admin_account`,
+  `admin_groups`, the UID:GID scheme (admin 5000:5000, ansible 6000:6000,
+  terraform 6001:6001), `sshd_hardening_enabled`) plus `{{ vault_host_* }}`
   references for the sensitive ones (the identity `user`/`password` and key paths,
-  and `host_terraform_ssh_pubkey_file`). The shared SSH connection wiring
-  (`host_ssh_identities`) lives in the committed `group_vars/all_clusters/main.yml`. Root
+  and `terraform_ssh_pubkey_file`). The shared SSH connection wiring
+  (`ssh_identities`) lives in the committed `group_vars/all_clusters/main.yml`. Root
   SSH policy is `permit_root_login` in `host_vars/<host>/main.yml`
   (`prohibit-password` default = key-only root |
   `no` = root SSH disabled, root key not installed); a configured root key under
@@ -965,7 +965,7 @@ Behavior:
 - Guard variable `require_fresh_install` (default `true`) toggles
   the fresh-install check; `make upgrade` sets it to `false`
 
-## Guest OS upgrade policy (unattended-upgrades-class + node-exporter metrics)
+## Guest OS upgrade policy (unattended-upgrades-class + node_exporter metrics)
 
 Per-VM guest patching is controlled by `vm_defaults.upgrade_policy` /
 `vms.<name>.upgrade_policy` and the window `vm_defaults.upgrade_time`
@@ -989,7 +989,7 @@ into the image via the generated bridge). `os = "none"` / `windows` must stay
 counted separately — the default excludes the container runtime, kernel and
 NVIDIA driver, which must only be updated in a maintenance window.
 
-Every supported guest wires the node-exporter **textfile** collector directory
+Every supported guest wires the node_exporter **textfile** collector directory
 and a daily timer at `upgrade_time` that writes `node_os_upgrades_pending`,
 `node_os_upgrades_excluded`, `node_os_security_upgrades`, `node_os_reboot_required`.
 Alerts/rules and scrape targets live in the EXTERNAL container-stack project
@@ -1007,10 +1007,10 @@ container runtime.
 Security count (apt): Debian 13's `mirror+file://` sources make
 `apt list --upgradable` show `unknown` (the suite is lost), so the apt script
 does NOT derive security updates from it. Instead it sums the built-in
-node-exporter `apt` collector's security-origin series
+node_exporter `apt` collector's security-origin series
 (`apt_upgrades_pending{origin=~".*security.*"}`), which still knows the origin
 (`node_os_security_upgrades`). `node_os_upgrades_pending` = total upgradable;
-`node_os_upgrades_excluded` = how many match `upgrade_blacklist`. If node-exporter
+`node_os_upgrades_excluded` = how many match `upgrade_blacklist`. If node_exporter
 is not yet reachable when the timer runs, the security count falls back to 0.
 
 Maintenance window for the blacklisted items (docker/nvidia/kernel): update only
@@ -1027,8 +1027,8 @@ The pve role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:
   the provider manages no RBAC, so no `Permissions.Modify`), persisting the
   secret to the gitignored `terraform/envs/<unit>/ansible.auto.tfvars` (auto-loaded by
   Terraform) and printing it once. Terraform only consumes it.
-- the operator **`<host_ssh_identities.admin.user>@pam`** identity -> Administrator
-  (ACL at `/`), created only when `host_admin_enabled` is set (the admin
+- the operator **`<ssh_identities.admin.user>@pam`** identity -> Administrator
+  (ACL at `/`), created only when `create_admin_account` is set (the admin
   identity's user required; its
   OS user is created by the `users` slice first). The `ansible` OS user
   deliberately gets NO PVE identity.

@@ -26,7 +26,7 @@ their own projects.
 make deploy
   ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: all_clusters, inventory/hosts.yml)
   │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs
-  │           └── PVE RBAC: terraform@pve token + <host_ssh_identities.admin.user>@pam (Administrator)
+  │           └── PVE RBAC: terraform@pve token + <ssh_identities.admin.user>@pam (Administrator)
   └── vm-fleet    terragrunt -> terraform/envs/<unit>   (bpg/proxmox)
         ├── VM resource + user-data snippet   (for_each over the vms map)
         └── proxmox_backup_job  per-VM backup jobs
@@ -144,7 +144,7 @@ make vm-fleet
 > auth (root and ansible) uses the Keychain ssh-agent. It
 > creates the standard users — `ansible` (key-first, NOPASSWD sudo), `terraform`
 > (key-only, NOPASSWD sudo, for the provider), and an optional `admin` user
-> (`host_admin_enabled` + the admin identity's `user`, password sudo) — and hardens sshd
+> (`create_admin_account` + the admin identity's `user`, password sudo) — and hardens sshd
 > only when the effective value differs.
 > All three use the fixed UID:GID allocation scheme (defaults
 > admin=5000:5000, ansible=6000:6000, terraform=6001:6001): 5000:5000 is the
