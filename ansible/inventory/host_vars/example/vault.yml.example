@@ -1,8 +1,6 @@
 # Example per-host vault. Copy to `host_vars/<host>/vault.yml`, fill in real
-# values, then encrypt it (or use `make host-init`, which writes a comment-free
-# copy and encrypts it). The real vault.yml is gitignored (secrets stay
-# local-only); only this *.example template is committed. Its keys are
-# referenced from main.yml as `{{ vault_* }}`.
+# values, then encrypt it (or let `make host-init` do it); never commit the real
+# file. Its keys are referenced from main.yml as `{{ vault_* }}`.
 
 # --- Operator-set values -----------------------------------------------------
 # `*_pubkey_file` paths are installed on the host as authorized_keys;

@@ -1,14 +1,9 @@
 ---
 # Policy for ONE cluster unit -- the hosts of the `pve_cluster_1` group in
-# ansible/inventory/hosts.yml (a child group of `all_clusters`). A second,
-# independent cluster is a sibling: group `pve_cluster_2` + a
-# `group_vars/pve_cluster_2/` directory.
-# Copy this file to `main.yml` in this same directory and edit it (`make host-init`
-# does that for you): `main.yml` is gitignored (local-only) and holds your real
-# values, while only this *.example template is committed.
-# Everything here is read ONCE per unit, so it must NOT be set per host.
-# `terraform_env` must equal this directory's group name, i.e. `pve_cluster_1`:
-# the cluster, its Terraform unit and `terraform/envs/<unit>/` are ONE name.
+# ansible/inventory/hosts.yml (a child of `all_clusters`). A second cluster is a
+# sibling (`pve_cluster_2` + `group_vars/pve_cluster_2/`). Copy to `main.yml`
+# here (`make host-init` does it); read once per unit, so never set per host.
+# `terraform_env` must equal the group name.
 terraform_env: pve_cluster_1
 # API endpoint the Terraform provider talks to.
 api_endpoint_scheme: "" # [OPTIONAL] API URL scheme; empty => "https"

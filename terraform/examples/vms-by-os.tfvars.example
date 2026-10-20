@@ -12,7 +12,7 @@
 #
 # Rules of thumb
 #   * disk_size_gb MUST be >= the image's virtual disk (PVE cannot shrink).
-#     Suggested minimums below are from the 2026-09 smoke test.
+#     Suggested minimums below.
 #   * node_name MUST be a key of the pve-role-generated `nodes` map.
 #   * omit ip_cidr + gateway for DHCP; set both for a static address.
 #   * passwords (admin_password / root_password) are hashed by Terraform; the snippet
@@ -21,7 +21,7 @@
 #     The family default is the 8 base tools (wget/curl/sudo/vim/htop/rsync/
 #     qemu-guest-agent/ca-certificates) PLUS a container engine: `docker.io`
 #     (Debian/Ubuntu/Kali), `docker` (SUSE/Arch/FreeBSD), or `podman-docker`
-#     (RHEL family). Examples below list it explicitly for copy-paste clarity.
+#     (RHEL family). The examples below list it explicitly.
 #   * prometheus-node-exporter is installed+enabled by default for every
 #     cloud-init VM (independent of `packages`), controlled by `node_exporter`
 #     (vm_defaults / per-VM). Set `node_exporter = false` to skip it. NixOS
