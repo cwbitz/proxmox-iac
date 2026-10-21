@@ -1,6 +1,7 @@
 ---
-- name: Validate operator knobs
-  hosts: all
+- name: Validate the operator knob schema
+  hosts: localhost
+  connection: local
   gather_facts: false
   tasks:
     - name: Load the operator knob schema
@@ -13,6 +14,14 @@
           - operator_knob_schema.keys() | sort == (lookup('file', playbook_dir ~ '/../inventory/host_vars/example/main.yml') | from_yaml).keys() | sort
         fail_msg: "inventory/knob_schema.yml is out of sync with inventory/host_vars/example/main.yml"
         quiet: true
+
+- name: Validate operator knobs
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Load the operator knob schema
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../inventory/knob_schema.yml"
 
     - name: Validate every operator knob
       ansible.builtin.assert:
@@ -34,6 +43,6 @@
           - item.pci_address is string and (item.pci_address | length) > 0
         fail_msg: "{{ inventory_hostname }}: invalid pcie_passthrough_devices entry {{ item.name | default('<unnamed>') }}"
         quiet: true
-      loop: "{{ pcie_passthrough_devices }}"
+      loop: "{{ pcie_passthrough_devices | default([], true) }}"
       loop_control:
         label: "{{ item.name | default('<unnamed>') }}"

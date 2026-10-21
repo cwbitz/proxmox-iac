@@ -277,7 +277,7 @@
           name="{{ item.0 }}"; attr="{{ item.1 }}"
           rm -rf "/root/out-$name"
           nixos-generate -f {{ nb_format }} \
-            --flake "path:{{ nb_build_dir }}/nix-flake#nixosConfigurations.$attr" -o "/root/out-$name"
+            --flake "path:{{ nb_build_dir }}/nix-flake#$attr" -o "/root/out-$name"
           qcow=$(find -L "/root/out-$name" -name "*.qcow2" | head -1)
           [ -n "$qcow" ] || { echo "ERROR: no qcow2 produced for $name" >&2; exit 1; }
           # Place as .img: PVE directory `iso` storage rejects .qcow2 in a

@@ -19,9 +19,8 @@ Adding a cluster = add its inventory cluster group + `group_vars/<group>/main.ym
 mise install           # or: asdf install; `mise current` shows the active tools
 
 # 1) Prepare keys and credentials on the control node
-#    - ~/.ssh/id_ed25519_iac.pub  (iac automation user)
-#    - ~/.ssh/id_ed25519.pub     (operator admin user, host + VMs)
 #    - ~/.ssh/id_ed25519_iac.pub  (iac automation account)
+#    - ~/.ssh/id_ed25519.pub      (operator admin user, host + VMs)
 #    Create the local inventory and the per-host scaffold (hosts.yml, host_vars
 #    and the host vault are gitignored — only the *.example templates are committed):
 make host-init HOST=pve-node-1 HOST_IP=<pve-management-ip>
@@ -705,7 +704,8 @@ Two modes (each VM sets EXACTLY ONE of `vms.<name>.image` / `vms.<name>.nixos`):
   (`name` + optional `attr`, default `template`). `attr` is the flake OUTPUT of
   the shipped flake `ansible/nix-flake/flake.nix`; the playbook copies that flake
   (nixpkgs pinned to `nixos-unstable`) into the container and builds
-  `path:/root/nix-flake/nix-flake#nixosConfigurations.<attr>`. The flake path is
+  `path:/root/nix-flake/nix-flake#<attr>`. `attr` is the bare output name
+  under `nixosConfigurations` (e.g. `template`), not a full attribute path. The flake path is
   fixed (never an operator knob), and the shared `template` output is static —
   it is NOT fed by Terraform; only the per-VM outputs come from the generated
   `vms.json` bridge.
@@ -1020,6 +1020,37 @@ Maintenance window for the blacklisted items (docker/nvidia/kernel): update only
 after (1) a current PBS restore point, (2) reading upstream release notes, and
 (3) notifying consumers / confirming no critical jobs, then upgrade + reboot and
 verify (`systemctl status docker`, `docker ps`, healthchecks, `nvidia-smi`).
+
+## Upgrading from the legacy ansible/terraform accounts
+
+Hosts provisioned before the single-`iac` migration still have the `ansible`
+account at UID/GID 6000 and the `terraform` account at 6001. The users slice
+fails with an actionable message when UID/GID 6000 is still owned by `ansible`;
+migrate once **before** `make host-bootstrap` / `make deploy`:
+
+1. Rename the host-vars knobs (the real `host_vars/<host>/main.yml` is
+   gitignored): `host_ansible_ssh_*` -> `host_iac_ssh_*`; rename the vault key
+   `vault_host_ansible_password` -> `vault_host_iac_password` with
+   `make vault-edit`.
+2. Rename the OS account (keeps its home and authorized keys):
+
+   ```bash
+   groupmod -n iac ansible
+   usermod -l iac -d /home/iac -m ansible
+   rm -f /etc/sudoers.d/ansible /etc/sudoers.d/terraform
+   ```
+
+   Or remove the legacy account and let the role create `iac` fresh.
+3. After verifying `make host-bootstrap`, remove the legacy `terraform` OS
+   account (`userdel -r terraform`) and the PVE API identity:
+
+   ```bash
+   pveum user token remove terraform@pve terraform
+   pveum user delete terraform@pve
+   ```
+
+The role warns while either legacy OS account still exists; it never deletes
+accounts by itself.
 
 ## PVE Web/API RBAC (Ansible-owned)
 

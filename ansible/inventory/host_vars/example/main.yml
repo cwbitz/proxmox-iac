@@ -175,10 +175,10 @@ ignore_pcie_msrs: false
 # cloud-init). Images for every other OS are downloaded and imported by Terraform.
 nixos_templates: []
 # One entry per SHARED fallback image (one image serves every NixOS VM that uses
-# it). `name` is the image/file name Terraform imports; `attr` is the output of
-# the fixed flake `ansible/nix-flake/flake.nix` (default: `template`; the role
-# prepends `nixosConfigurations.`). The flake path itself is NOT a knob — the
-# playbook always copies `ansible/nix-flake` into the builder.
+# it). `name` is the image/file name Terraform imports; `attr` is the bare
+# `nixosConfigurations.<attr>` name in the fixed flake
+# `ansible/nix-flake/flake.nix` (default: `template`). The flake path itself is
+# NOT a knob — the playbook always copies `ansible/nix-flake` into the builder.
 # Example:
 # nixos_templates:
 #   - name: nixos-generic

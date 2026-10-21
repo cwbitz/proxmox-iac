@@ -9,17 +9,27 @@ operator_knob_schema:
   host_root_ssh_privkey_file: "host_root_ssh_privkey_file is not defined or host_root_ssh_privkey_file is string"
   create_admin_account: "create_admin_account is not defined or create_admin_account is boolean"
   admin_groups: "admin_groups is not defined or admin_groups is string"
-  admin_uid: "(admin_uid | default('', true) | string | trim) == '' or (((admin_uid | string) is match('^[0-9]+$')) and ((admin_uid | int) >= 0) and ((admin_uid | int) <= 65535))"
-  admin_gid: "(admin_gid | default('', true) | string | trim) == '' or (((admin_gid | string) is match('^[0-9]+$')) and ((admin_gid | int) >= 0) and ((admin_gid | int) <= 65535))"
-  iac_uid: "(iac_uid | default('', true) | string | trim) == '' or (((iac_uid | string) is match('^[0-9]+$')) and ((iac_uid | int) >= 0) and ((iac_uid | int) <= 65535))"
-  iac_gid: "(iac_gid | default('', true) | string | trim) == '' or (((iac_gid | string) is match('^[0-9]+$')) and ((iac_gid | int) >= 0) and ((iac_gid | int) <= 65535))"
+  admin_uid: >-
+    (admin_uid | default('', true) | string | trim) == '' or (((admin_uid | string) is match('^[0-9]+$')) and ((admin_uid | int) >= 0) and
+    ((admin_uid | int) <= 65535))
+  admin_gid: >-
+    (admin_gid | default('', true) | string | trim) == '' or (((admin_gid | string) is match('^[0-9]+$')) and ((admin_gid | int) >= 0) and
+    ((admin_gid | int) <= 65535))
+  iac_uid: >-
+    (iac_uid | default('', true) | string | trim) == '' or (((iac_uid | string) is match('^[0-9]+$')) and ((iac_uid | int) >= 0) and ((iac_uid |
+    int) <= 65535))
+  iac_gid: >-
+    (iac_gid | default('', true) | string | trim) == '' or (((iac_gid | string) is match('^[0-9]+$')) and ((iac_gid | int) >= 0) and ((iac_gid |
+    int) <= 65535))
   sshd_hardening_enabled: "sshd_hardening_enabled is not defined or sshd_hardening_enabled is boolean"
-  permit_root_login: "permit_root_login is not defined or (permit_root_login | string) in [\"yes\", \"no\", \"prohibit-password\", \"without-password\"]"
+  permit_root_login: >-
+    permit_root_login is not defined or (permit_root_login | string) in ["yes", "no", "prohibit-password", "without-password"]
   remove_enterprise_repo: "remove_enterprise_repo is not defined or remove_enterprise_repo is boolean"
   no_subscription_repo_enabled: "no_subscription_repo_enabled is not defined or no_subscription_repo_enabled is boolean"
   remove_subscription_nag: "remove_subscription_nag is not defined or remove_subscription_nag is boolean"
   install_node_exporter: "install_node_exporter is not defined or install_node_exporter is boolean"
-  extra_packages: "extra_packages is not defined or ((extra_packages is sequence) and not (extra_packages is string) and not (extra_packages is mapping))"
+  extra_packages: >-
+    extra_packages is not defined or ((extra_packages is sequence) and not (extra_packages is string) and not (extra_packages is mapping))
   run_dist_upgrade: "run_dist_upgrade is not defined or run_dist_upgrade is boolean"
   upgrade_autoremove: "upgrade_autoremove is not defined or upgrade_autoremove is boolean"
   reboot_on_kernel_upgrade: "reboot_on_kernel_upgrade is not defined or reboot_on_kernel_upgrade is boolean"
@@ -29,22 +39,30 @@ operator_knob_schema:
   remove_old_kernels: "remove_old_kernels is not defined or remove_old_kernels is boolean"
   timezone: "timezone is not defined or timezone is string"
   package_mirror_provider: "package_mirror_provider is not defined or (package_mirror_provider | string) in [\"\", \"tuna\", \"ustc\"]"
-  package_mirror_base_url: "(package_mirror_base_url | default('', true) | string | trim) == '' or (package_mirror_base_url | string) is match('^https?://[^\\s]+$')"
+  package_mirror_base_url: >-
+    (package_mirror_base_url | default('', true) | string | trim) == '' or (package_mirror_base_url | string) is match('^https?://[^\s]+$')
   nut_ups_user: "nut_ups_user is not defined or nut_ups_user is string"
   install_nut: "install_nut is not defined or install_nut is boolean"
-  nut_ups_port: "(nut_ups_port | default('', true) | string | trim) == '' or ((nut_ups_port | string) == 'auto') or (((nut_ups_port | string) is match('^[0-9]+$')) and ((nut_ups_port | int) >= 1) and ((nut_ups_port | int) <= 65535))"
+  nut_ups_port: >-
+    (nut_ups_port | default('', true) | string | trim) == '' or ((nut_ups_port | string) == 'auto') or (((nut_ups_port | string) is
+    match('^[0-9]+$')) and ((nut_ups_port | int) >= 1) and ((nut_ups_port | int) <= 65535))
   nut_desc: "nut_desc is not defined or nut_desc is string"
   nut_driver: "nut_driver is not defined or nut_driver is string or nut_driver is number"
   nut_battery_charge_low: "nut_battery_charge_low is not defined or ((nut_battery_charge_low is number) and not (nut_battery_charge_low is boolean))"
-  vm_storage_id: "(vm_storage_id is not defined or vm_storage_id is string) and (vm_storage_id is defined) and ((vm_storage_id | default('', true) | string | trim | length) > 0)"
+  vm_storage_id: >-
+    (vm_storage_id is not defined or vm_storage_id is string) and (vm_storage_id is defined) and ((vm_storage_id | default('', true) | string |
+    trim | length) > 0)
   pbs_datastore_device_id: "pbs_datastore_device_id is not defined or pbs_datastore_device_id is string"
   pbs_datastore_path: "pbs_datastore_path is not defined or pbs_datastore_path is string"
   pbs_datastore_fs: "pbs_datastore_fs is not defined or (pbs_datastore_fs | string) in [\"ext4\", \"xfs\", \"zfs\"]"
   pbs_datastore_format: "pbs_datastore_format is not defined or pbs_datastore_format is boolean"
   pbs_datastore_format_force: "pbs_datastore_format_force is not defined or pbs_datastore_format_force is boolean"
   pcie_passthrough_enabled: "pcie_passthrough_enabled is not defined or pcie_passthrough_enabled is boolean"
-  pcie_passthrough_devices: "pcie_passthrough_devices is not defined or ((pcie_passthrough_devices is sequence) and not (pcie_passthrough_devices is string) and not (pcie_passthrough_devices is mapping))"
+  pcie_passthrough_devices: >-
+    pcie_passthrough_devices is not defined or ((pcie_passthrough_devices is sequence) and not (pcie_passthrough_devices is string) and not
+    (pcie_passthrough_devices is mapping))
   iommu_passthrough_enabled: "iommu_passthrough_enabled is not defined or iommu_passthrough_enabled is boolean"
   iommu_unsafe_interrupts_enabled: "iommu_unsafe_interrupts_enabled is not defined or iommu_unsafe_interrupts_enabled is boolean"
   ignore_pcie_msrs: "ignore_pcie_msrs is not defined or ignore_pcie_msrs is boolean"
-  nixos_templates: "nixos_templates is not defined or ((nixos_templates is sequence) and not (nixos_templates is string) and not (nixos_templates is mapping))"
+  nixos_templates: >-
+    nixos_templates is not defined or ((nixos_templates is sequence) and not (nixos_templates is string) and not (nixos_templates is mapping))

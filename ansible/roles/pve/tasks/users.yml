@@ -45,6 +45,50 @@
     - not (sshd_hardening_enabled | default(true) | bool)
     - ssh_identities.iac.pubkey | default('', true) | string | length == 0
 
+- name: Read the current owner of the configured iac UID and GID
+  ansible.builtin.command:
+    argv: ["getent", "{{ item }}", "{{ iac_uid if item == 'passwd' else iac_gid }}"]
+  loop: [passwd, group]
+  register: iac_id_owner
+  changed_when: false
+  failed_when: false
+
+- name: Fail when the iac UID or GID still belongs to a legacy account
+  ansible.builtin.assert:
+    that:
+      - item.rc != 0 or (item.stdout.split(':')[0] == 'iac')
+    fail_msg: >-
+      {{ ('UID' if item.item == 'passwd' else 'GID') }} {{ iac_uid if item.item == 'passwd' else iac_gid }}
+      is still owned by legacy account '{{ (item.stdout.split(':')[0]) if item.rc == 0 else '' }}'.
+      Migrate it once before deploying (see docs/runbooks.md -> Upgrading from the
+      legacy ansible/terraform accounts):
+        groupmod -n iac ansible
+        usermod -l iac -d /home/iac -m ansible
+        rm -f /etc/sudoers.d/ansible /etc/sudoers.d/terraform
+    quiet: true
+  loop: "{{ iac_id_owner.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Look up remaining legacy automation accounts
+  ansible.builtin.command:
+    argv: ["getent", "passwd", "{{ item }}"]
+  loop: [ansible, terraform]
+  register: legacy_accounts
+  changed_when: false
+  failed_when: false
+
+- name: Warn about legacy automation accounts that still exist
+  ansible.builtin.debug:
+    msg: >-
+      Legacy account '{{ item.item }}' still exists. Remove it once the iac
+      migration is verified (see docs/runbooks.md -> Upgrading from the legacy
+      ansible/terraform accounts).
+  loop: "{{ legacy_accounts.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.rc == 0
+
 - name: Create the iac automation group
   ansible.builtin.group:
     name: iac

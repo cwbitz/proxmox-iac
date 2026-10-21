@@ -147,7 +147,7 @@ apply: agent-ensure init ## Apply the unit (creates VMs + backup jobs)
 destroy: agent-ensure init ## Destroy all resources of the unit
 	@$(SSH_AGENT_RUN) $(TG) --working-dir $(UNIT_DIR) run -- destroy
 
-host-bootstrap: vault-init install agent-fallback ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local); ANS_EXTRA=<extra -e vars>; REFRESH=1 refreshes host keys first
+host-bootstrap: vault-init validate-knobs install agent-fallback ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local); ANS_EXTRA=<extra -e vars>; REFRESH=1 refreshes host keys first
 	@echo ""
 	@echo "!! Connection user is SELECTED PER HOST (localhost probe), trying:"
 	@echo "!!   root password -> root agent key -> iac password -> iac agent key"
@@ -323,6 +323,11 @@ lint: vault-init validate-knobs install
 	else \
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
+	@if command -v yamllint >/dev/null 2>&1; then \
+		yamllint -c .yamllint $(ANS_DIR) terraform .github renovate.json; \
+	else \
+		echo "WARN: yamllint not installed, skipped"; \
+	fi
 	python3 scripts/audit_tfvars.py
 	python3 scripts/audit_example_knobs.py
 
@@ -377,7 +382,7 @@ host-init: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster p
 	fi; \
 	d="$(ANS_DIR)/inventory/host_vars/$$host"; mkdir -p "$$d"; \
 	if [ ! -s "$$d/main.yml" ]; then \
-		python3 $(CURDIR)/scripts/render_clean_template.py --strip-blank-lines $(ANS_DIR)/inventory/host_vars/example/main.yml "$$d/main.yml"; \
+		python3 $(CURDIR)/scripts/render_clean_template.py $(ANS_DIR)/inventory/host_vars/example/main.yml "$$d/main.yml"; \
 		echo "host config created: $$d/main.yml"; \
 	else \
 		echo "host config exists: $$d/main.yml"; \

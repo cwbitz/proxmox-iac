@@ -253,8 +253,9 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   local `path:` ref (the generated bridge is gitignored, so a git-based ref
   cannot see it); the playbook copies the shipped flake (`ansible/nix-flake`,
   nixpkgs pinned to `nixos-unstable`) into the container and builds
-  `path:/root/nix-flake/nix-flake#nixosConfigurations.<attr>`
-  (`nixos_templates[].attr`, default `template`). No sshd hardening / users / password
+  `path:/root/nix-flake/nix-flake#<attr>`
+  (`nixos_templates[].attr`, default `template`; the bare name under
+  `nixosConfigurations`). No sshd hardening / users / password
   in any image — those belong to the Terraform cloud-init user-data at VM
   creation.
 

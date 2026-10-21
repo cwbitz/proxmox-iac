@@ -2,7 +2,7 @@
 #
 # This flake is the default source for the `nixos_templates` entry
 # `nixos-generic` (see `nixos_templates` in host_vars/<host>/main.yml). The
-# nixos_templates playbook compiles a `nixosConfigurations.<attr>` with
+# nixos_templates playbook builds the `nixosConfigurations.<attr>` output with
 # `nixos-generators -f openstack` on a Nix-enabled build machine and imports the
 # resulting qcow2 as a VM disk (no PVE template / clone).
 #

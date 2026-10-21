@@ -58,6 +58,7 @@ CKEY_RE = re.compile(r"^\s*#\s*([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$")
 EXAMPLE = "ansible/inventory/host_vars/example/main.yml"
 SCAN_GLOBS = [
     "ansible/roles/*/defaults/main.yml",
+    "ansible/inventory/group_vars/all/main.yml",
     "ansible/inventory/group_vars/all_clusters/main.yml",
 ]
 
