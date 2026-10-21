@@ -1021,37 +1021,6 @@ after (1) a current PBS restore point, (2) reading upstream release notes, and
 (3) notifying consumers / confirming no critical jobs, then upgrade + reboot and
 verify (`systemctl status docker`, `docker ps`, healthchecks, `nvidia-smi`).
 
-## Upgrading from the legacy ansible/terraform accounts
-
-Hosts provisioned before the single-`iac` migration still have the `ansible`
-account at UID/GID 6000 and the `terraform` account at 6001. The users slice
-fails with an actionable message when UID/GID 6000 is still owned by `ansible`;
-migrate once **before** `make host-bootstrap` / `make deploy`:
-
-1. Rename the host-vars knobs (the real `host_vars/<host>/main.yml` is
-   gitignored): `host_ansible_ssh_*` -> `host_iac_ssh_*`; rename the vault key
-   `vault_host_ansible_password` -> `vault_host_iac_password` with
-   `make vault-edit`.
-2. Rename the OS account (keeps its home and authorized keys):
-
-   ```bash
-   groupmod -n iac ansible
-   usermod -l iac -d /home/iac -m ansible
-   rm -f /etc/sudoers.d/ansible /etc/sudoers.d/terraform
-   ```
-
-   Or remove the legacy account and let the role create `iac` fresh.
-3. After verifying `make host-bootstrap`, remove the legacy `terraform` OS
-   account (`userdel -r terraform`) and the PVE API identity:
-
-   ```bash
-   pveum user token remove terraform@pve terraform
-   pveum user delete terraform@pve
-   ```
-
-The role warns while either legacy OS account still exists; it never deletes
-accounts by itself.
-
 ## PVE Web/API RBAC (Ansible-owned)
 
 The pve role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:
