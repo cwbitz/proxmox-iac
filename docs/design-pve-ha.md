@@ -50,8 +50,8 @@ These are independent axes and are deliberately phased (below).
   group; adding `pve-node-2` is an append. The Ansible role already runs
   per-host; per-host values are already factored into
   `host_vars/<host>/main.yml` + the per-host encrypted `vault.yml`
-  (`ansible`/`terraform`/`admin` users, the fixed 5000:5000 / 6000:6000 /
-  6001:6001 UID:GID scheme, sshd hardening toggle).
+  (`iac`/`admin` users, the fixed 5000:5000 / 6000:6000 UID:GID scheme,
+  sshd hardening toggle).
 - **Terraform per-node placement**: the pve role generates `nodes` (per-node
   `host` / `storage_id`) + the unit `endpoint` into
   `terraform/envs/<unit>/inventory.auto.tfvars`; each VM picks
@@ -81,7 +81,7 @@ These are independent axes and are deliberately phased (below).
   NUT master are node-local today; a multi-node fleet needs a stated policy for
   "which node owns them" (out of scope to solve now — see §8).
 - **Cluster-wide side effects**: PVE users/tokens/ACLs and storage configs are
-  cluster-wide once joined; the `terraform@pve` bootstrap token created on the
+  cluster-wide once joined; the `iac@pve` bootstrap token created on the
   leader (day-0, `rbac` slice) is usable cluster-wide after join.
 
 ## 4. Phased plan

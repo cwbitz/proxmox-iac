@@ -1,21 +1,4 @@
 ---
-# Load the control-node private keys for the PVE host OS users into the RUNNING
-# SSH agent. The SSH agent is key-based, not path-based: it simply holds private
-# keys, and the target's authorized_keys decides which one is accepted. The
-# private-key paths are recorded EXPLICITLY in the per-host vault, next to the
-# matching public-key paths
-# (vault_host_{ansible,terraform,admin,root}_ssh_privkey_file), so the agent's
-# key set is precise without deriving the private path from the public one.
-#
-# Prerequisites: the Keychain-managed agent must be reachable in THIS shell.
-# Run via `make ssh-agent-load`, which starts/reuses it with
-# `keychain agent start --eval`; `make agent-setup` persists that in ~/.bashrc.
-#
-# Keys that ssh-add rejects due to file permissions (e.g. private keys on the
-# WSL /mnt/c mount, mode 755) are loaded via stdin (`ssh-add - < key`), which
-# skips the file-permission check. Keychain itself does not do this, which is
-# why key loading stays in this playbook rather than in Keychain.
-
 - name: "Load the PVE OS-user private keys into the running SSH agent"
   hosts: localhost
   gather_facts: false
@@ -36,10 +19,9 @@
       ansible.builtin.set_fact:
         agent_privkeys: >-
           {{ (agent_privkeys | default([])) +
-             [ hostvars[item].vault_host_ansible_ssh_privkey_file | default('', true),
-               hostvars[item].vault_host_terraform_ssh_privkey_file | default('', true),
-               hostvars[item].vault_host_admin_ssh_privkey_file | default('', true),
-               hostvars[item].vault_host_root_ssh_privkey_file | default('', true) ] }}
+             [ hostvars[item].host_iac_ssh_privkey_file | default('', true),
+               hostvars[item].host_admin_ssh_privkey_file | default('', true),
+               hostvars[item].host_root_ssh_privkey_file | default('', true) ] }}
       loop: "{{ pve_hosts }}"
       loop_control:
         label: "{{ item }}"
@@ -51,8 +33,8 @@
     - name: "Warn when no private-key paths are configured"
       ansible.builtin.debug:
         msg: >-
-          No vault_host_*_ssh_privkey_file values found (no hosts, or empty
-          vaults). Nothing to load.
+          No host_*_ssh_privkey_file values found (no hosts, or empty
+          paths). Nothing to load.
       when: agent_privkeys | length == 0
 
     - name: "Load each private key into the SSH agent"

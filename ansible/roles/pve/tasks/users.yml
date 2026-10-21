@@ -1,23 +1,16 @@
 ---
-# Fresh Proxmox VE installs ship WITHOUT sudo (root-only). The users slice
-# writes /etc/sudoers.d/* (validated with visudo) and grants passwordless sudo,
-# so ensure the package exists before any sudoers task runs.
 - name: Ensure sudo is installed (needed for sudoers validation and password sudo)
   ansible.builtin.apt:
     name: sudo
     state: present
 
-# Generate a password ONLY for accounts that are provisioned AND use password
-# auth (no public key). The admin is a HUMAN operator account that always gets a
-# password when enabled; the ansible account is key-first (a password is
-# generated only when no ansible public key is configured).
 - name: Resolve which per-host user passwords to generate
   ansible.builtin.set_fact:
     pve_user_secrets: >-
       {{ ([{'var': 'vault_host_admin_password', 'type': 'hex', 'length': 24}]
           if (create_admin_account | default(false) | bool) else [])
-         + ([{'var': 'vault_host_ansible_password', 'type': 'hex', 'length': 24}]
-            if (ssh_identities.ansible.pubkey | default('', true) | string | length == 0) else []) }}
+         + ([{'var': 'vault_host_iac_password', 'type': 'hex', 'length': 24}]
+            if (ssh_identities.iac.pubkey | default('', true) | string | length == 0) else []) }}
 
 - name: Ensure per-host user secrets exist in the encrypted vault
   ansible.builtin.include_role:
@@ -29,75 +22,62 @@
     secrets_list: "{{ pve_user_secrets }}"
   when: pve_user_secrets | length > 0
 
-- name: Assert the ansible public key is configured when sshd hardening is enabled
+- name: Assert the iac public key is configured when sshd hardening is enabled
   ansible.builtin.assert:
     that:
-      - ssh_identities.ansible.pubkey | default('', true) | string | length > 0
+      - ssh_identities.iac.pubkey | default('', true) | string | length > 0
     fail_msg: >-
-      ssh_identities.ansible.pubkey is unset, but sshd hardening is enabled and
-      sets 'PasswordAuthentication no' — the 'ansible' user would become
-      unreachable over SSH. Set ssh_identities.ansible.pubkey to the path of the
-      'ansible' public key, or (not recommended) disable
+      ssh_identities.iac.pubkey is unset, but sshd hardening is enabled and
+      sets 'PasswordAuthentication no' — the 'iac' user would become
+      unreachable over SSH. Set ssh_identities.iac.pubkey to the path of the
+      'iac' public key, or (not recommended) disable
       sshd_hardening_enabled to keep password login.
   when: sshd_hardening_enabled | default(true) | bool
 
-- name: Warn when the ansible public key is optional and unset (password-only)
+- name: Warn when the iac public key is optional and unset (password-only)
   ansible.builtin.debug:
     msg: >-
-      ssh_identities.ansible.pubkey is unset and sshd hardening is disabled, so
-      password authentication stays enabled: the 'ansible' user logs in with its
-      generated password only (vault_host_ansible_password). Setting a key is
+      ssh_identities.iac.pubkey is unset and sshd hardening is disabled, so
+      password authentication stays enabled: the 'iac' user logs in with its
+      generated password only (vault_host_iac_password). Setting a key is
       recommended.
   when:
     - not (sshd_hardening_enabled | default(true) | bool)
-    - ssh_identities.ansible.pubkey | default('', true) | string | length == 0
+    - ssh_identities.iac.pubkey | default('', true) | string | length == 0
 
-- name: Create the ansible automation group
+- name: Create the iac automation group
   ansible.builtin.group:
-    name: ansible
-    gid: "{{ ansible_service_gid }}"
+    name: iac
+    gid: "{{ iac_gid }}"
 
-- name: Create the ansible automation user
+- name: Create the iac automation user
   ansible.builtin.user:
-    name: ansible
-    uid: "{{ ansible_service_uid }}"
-    group: ansible
+    name: iac
+    uid: "{{ iac_uid }}"
+    group: iac
     shell: /bin/bash
     create_home: true
-    home: /home/ansible
+    home: /home/iac
     password: >-
-      {{ (vault_host_ansible_password | password_hash('sha512'))
-         if (ssh_identities.ansible.pubkey | default('', true) | string | length == 0) else omit }}
+      {{ (vault_host_iac_password | password_hash('sha512'))
+         if (ssh_identities.iac.pubkey | default('', true) | string | length == 0) else omit }}
     update_password: on_create
   no_log: true
 
-# `restrict` (authorized_keys) disables PTY + agent/TCP/X11 forwarding +
-# ~/.ssh/rc for THIS KEY only. It is equivalent to the per-user sshd Match block
-# in sshd_harden.yml, kept here as the key-level layer (the Match block covers
-# other/future keys). The automation users never need an interactive TTY or
-# forwarding; Ansible (pipelining, no PTY) and the bpg provider (exec/sftp) are
-# unaffected.
-- name: Install the ansible user's public key (when configured)
+- name: Install the iac user's public key (when configured)
   ansible.posix.authorized_key:
-    user: ansible
-    key: "{{ lookup('file', ssh_identities.ansible.pubkey) }}"
+    user: iac
+    key: "{{ lookup('file', ssh_identities.iac.pubkey) }}"
     key_options: "restrict"
     state: present
-  when: ssh_identities.ansible.pubkey | default('', true) | string | length > 0
+  when: ssh_identities.iac.pubkey | default('', true) | string | length > 0
 
-- name: Grant the ansible user passwordless sudo
+- name: Grant the iac user passwordless sudo
   ansible.builtin.copy:
-    dest: /etc/sudoers.d/ansible
-    content: "ansible ALL=(ALL) NOPASSWD: ALL\n"
+    dest: /etc/sudoers.d/iac
+    content: "iac ALL=(ALL) NOPASSWD: ALL\n"
     mode: "0440"
     validate: /usr/sbin/visudo -cf %s
-
-# --- root SSH key (key-only root) ---------------------------------------------
-# permit_root_login ('prohibit-password' default | 'no') is a GROUP var that each
-# host may override in host_vars/<host>/main.yml. The root public key is
-# installed ONLY when root SSH login is allowed (prohibit-password). When the
-# policy is `no`, a configured root key is deliberately IGNORED (no dormant
-# credential for a disabled login path); root stays reachable via console/sudo.
 
 - name: Install the root SSH key (key-only root)
   when: (permit_root_login | default('prohibit-password')) != 'no'
@@ -108,8 +88,8 @@
           - ssh_identities.root.pubkey | default('', true) | string | length > 0
         fail_msg: >-
           Set ssh_identities.root.pubkey to the path of the root user's public key
-          on the control node (vault_host_root_ssh_pubkey_file in the per-host
-          vault), or set permit_root_login: no (host_vars/<host>/main.yml)
+          on the control node (host_root_ssh_pubkey_file in the per-host
+          main.yml), or set permit_root_login: no (host_vars/<host>/main.yml)
           to disable root SSH entirely.
 
     - name: Install the root user's public key
@@ -129,46 +109,6 @@
     - (permit_root_login | default('prohibit-password')) == 'no'
     - ssh_identities.root.pubkey | default('', true) | string | length > 0
 
-# --- terraform SSH user (provider node access, key-only + NOPASSWD sudo) ----
-# The bpg provider connects as this user (file uploads / disk imports).
-# Created only when terraform_ssh_pubkey_file is set.
-
-- name: Provision the terraform SSH user
-  when: terraform_ssh_pubkey_file | default('', true) | string | length > 0
-  block:
-    - name: Create the terraform group
-      ansible.builtin.group:
-        name: terraform
-        gid: "{{ terraform_gid }}"
-
-    - name: Create the terraform user
-      ansible.builtin.user:
-        name: terraform
-        uid: "{{ terraform_uid }}"
-        group: terraform
-        shell: /bin/bash
-        create_home: true
-        home: /home/terraform
-      no_log: true
-
-    - name: Install the terraform user's public key
-      ansible.posix.authorized_key:
-        user: terraform
-        key: "{{ lookup('file', terraform_ssh_pubkey_file) }}"
-        key_options: "restrict"
-        state: present
-
-    - name: Grant the terraform user passwordless sudo
-      ansible.builtin.copy:
-        dest: /etc/sudoers.d/terraform
-        content: "terraform ALL=(ALL) NOPASSWD: ALL\n"
-        mode: "0440"
-        validate: /usr/sbin/visudo -cf %s
-
-# --- Optional admin user (created only when create_admin_account is set) --------
-# The admin is a HUMAN operator account (password sudo): it always gets a
-# password (generated when empty) for console login and sudo; a configured
-# public key is installed additionally (optional).
 - name: Provision the admin user
   when: create_admin_account | default(false) | bool
   block:

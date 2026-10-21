@@ -1,17 +1,4 @@
 ---
-# Provision the PVE host (users, base, upgrade, NUT, PBS, NixOS images).
-# Run it via `make host-bootstrap` / `make pve`; VMs are managed by Terraform.
-#
-# No connection flag is needed: the probe play runs on the control node, tries
-# `root` then `ansible` on every PVE host (password first, then SSH-agent key)
-# and injects the working credential with add_host, so hosts.yml carries no
-# connection user. A host with no working credential fails loudly, and all role
-# tasks are idempotent, so a run converges from any reachable state.
-#
-# The preflight play runs before any connection: an unfilled address (written as
-# CHANGE_ME_HOST_IP when `make host-init` is run without HOST_IP) fails here with
-# the command that fixes it instead of an opaque SSH-resolution error. Tagged
-# `always`, so focused runs check it too.
 - name: "Preflight: verify the managed hosts are configured"
   hosts: localhost
   connection: local
@@ -40,10 +27,24 @@
   hosts: localhost
   gather_facts: false
   become: false
+  tags: [always]
   vars:
     probe_ssh_opts: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5"
   tasks:
-    - name: "Probe every PVE host (root, then ansible; password then agent key)"
+    - name: "[Preflight] Assert a supported ansible-core engine on the control node"
+      ansible.builtin.assert:
+        that:
+          - ansible_version.full is version(ansible_core_min_version | default('2.19.0'), '>=')
+          - (ansible_version.full is version(ansible_core_max_version | default('2.20.0'), '<')) or (ansible_core_allow_untested | default(false) | bool)
+        fail_msg: >-
+          ansible-core {{ ansible_version.full }} is outside the supported range
+          [{{ ansible_core_min_version | default('2.19.0') }},
+          {{ ansible_core_max_version | default('2.20.0') }}). Install the pinned
+          toolchain (mise install / make install) or, if you knowingly accept an
+          untested newer engine, set ansible_core_allow_untested=true.
+        quiet: true
+
+    - name: "Probe every PVE host (root, then iac; password then agent key)"
       ansible.builtin.shell: |
         set -u
         addr="{{ hostvars[probe_host].ansible_host | default(probe_host) }}"
@@ -57,14 +58,14 @@
         elif ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
              "root@$addr" true 2>/dev/null; then
           result="root:key"
-        elif [ -n "${ANS_PASSWORD:-}" ] && \
-             SSHPASS="$ANS_PASSWORD" sshpass -e ssh $opts \
+        elif [ -n "${IAC_PASSWORD:-}" ] && \
+             SSHPASS="$IAC_PASSWORD" sshpass -e ssh $opts \
                -o PreferredAuthentications=password -o PubkeyAuthentication=no \
-               "ansible@$addr" true 2>/dev/null; then
-          result="ansible:password"
+               "iac@$addr" true 2>/dev/null; then
+          result="iac:password"
         elif ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
-             "ansible@$addr" true 2>/dev/null; then
-          result="ansible:key"
+             "iac@$addr" true 2>/dev/null; then
+          result="iac:key"
         fi
         printf '%s\n' "$result"
       loop: "{{ groups['all_clusters'] }}"
@@ -73,7 +74,7 @@
         label: "{{ probe_host }}"
       environment:
         ROOT_PASSWORD: "{{ hostvars[probe_host].ssh_identities.root.password | default('', true) }}"
-        ANS_PASSWORD: "{{ hostvars[probe_host].ssh_identities.ansible.password | default('', true) }}"
+        IAC_PASSWORD: "{{ hostvars[probe_host].ssh_identities.iac.password | default('', true) }}"
       changed_when: false
       failed_when: false
       no_log: true
@@ -86,7 +87,7 @@
           - (probe_result.stdout | default('none') | trim) != 'none'
         fail_msg: >-
           Host '{{ probe_result.probe_host }}': no working SSH credential. Tried
-          'root' (password, then SSH-agent key) and the 'ansible' user (password,
+          'root' (password, then SSH-agent key) and the 'iac' user (password,
           then SSH-agent key). Load the keys into the SSH agent (`ssh-add`) or set
           vault_host_root_password in host_vars/<host>/vault.yml
           (`make vault-edit`), then re-run.
@@ -99,12 +100,13 @@
     - name: "Select the connection profile per host"
       ansible.builtin.add_host:
         name: "{{ probe_result.probe_host }}"
-        ansible_user: "{{ 'root' if (probe_result.stdout | trim).startswith('root:') else 'ansible' }}"
+        ansible_user: >-
+          {{ 'root' if (probe_result.stdout | trim).startswith('root:') else 'iac' }}
         ansible_password: >-
           {{ (hostvars[probe_result.probe_host].ssh_identities.root.password | default('', true))
              if (probe_result.stdout | trim) == 'root:password'
-             else (hostvars[probe_result.probe_host].ssh_identities.ansible.password | default('', true))
-                  if (probe_result.stdout | trim) == 'ansible:password'
+             else (hostvars[probe_result.probe_host].ssh_identities.iac.password | default('', true))
+                  if (probe_result.stdout | trim) == 'iac:password'
                   else omit }}
         ansible_ssh_common_args: >-
           {{ '-o PreferredAuthentications=password,publickey'

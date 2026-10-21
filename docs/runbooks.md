@@ -19,9 +19,9 @@ Adding a cluster = add its inventory cluster group + `group_vars/<group>/main.ym
 mise install           # or: asdf install; `mise current` shows the active tools
 
 # 1) Prepare keys and credentials on the control node
-#    - ~/.ssh/id_ed25519_ci.pub  (ansible automation user)
+#    - ~/.ssh/id_ed25519_iac.pub  (iac automation user)
 #    - ~/.ssh/id_ed25519.pub     (operator admin user, host + VMs)
-#    - ~/.ssh/id_ed25519_tf.pub  (terraform provider SSH user)
+#    - ~/.ssh/id_ed25519_iac.pub  (iac automation account)
 #    Create the local inventory and the per-host scaffold (hosts.yml, host_vars
 #    and the host vault are gitignored — only the *.example templates are committed):
 make host-init HOST=pve-node-1 HOST_IP=<pve-management-ip>
@@ -60,14 +60,14 @@ make vault-init
 
 # 3) First bootstrap on a fresh PVE host: fill root credentials ONCE, then run.
 #    The playbook probes every host and picks root (password then agent key) if
-#    reachable, otherwise the 'ansible' user (password then agent key). After
+#    reachable, otherwise the 'iac' user (password then agent key). After
 #    hardening, root PASSWORD login stops working — subsequent runs use the
-#    'ansible' user (or a root key loaded in the Keychain ssh-agent).
+#    'iac' user (or a root key loaded in the Keychain ssh-agent).
 make vault-edit      # add vault_host_root_password to host_vars/<host>/vault.yml
 #    Keychain provides the agent; `make ssh-agent-load` loads the PVE keys.
 make host-bootstrap
 
-# 4) The run creates the terraform@pve API token and persists it to
+# 4) The run creates the iac@pve API token and persists it to
 #    terraform/envs/<unit>/ansible.auto.tfvars (gitignored, auto-loaded by Terraform).
 #    Optionally export PROXMOX_VE_API_TOKEN to override it.
 #    Terraform only CONSUMES the token (no import / RBAC management).
@@ -99,22 +99,23 @@ The shared identity wiring lives in the committed
 The PVE host keeps its user-facing variables in TWO files:
 
 - `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
-  operator maintains: non-sensitive settings inline (`create_admin_account`,
-  `admin_groups`, the UID:GID scheme (admin 5000:5000, ansible 6000:6000,
-  terraform 6001:6001), `sshd_hardening_enabled`) plus `{{ vault_host_* }}`
-  references for the sensitive ones (the identity `user`/`password` and key paths,
-  and `terraform_ssh_pubkey_file`). The shared SSH connection wiring
-  (`ssh_identities`) lives in the committed `group_vars/all_clusters/main.yml`. Root
+  operator maintains: every non-sensitive setting inline — `create_admin_account`,
+  `admin_groups`, the UID:GID scheme (admin 5000:5000, iac 6000:6000),
+  `sshd_hardening_enabled`, and the SSH identity account
+  names/key paths (`host_admin_username`,
+  `host_{iac,admin,root}_ssh_{pub,priv}key_file`, which also feed
+  the shared `ssh_identities` wiring in the committed
+  `group_vars/all_clusters/main.yml`). Root
   SSH policy is `permit_root_login` in `host_vars/<host>/main.yml`
   (`prohibit-password` default = key-only root |
   `no` = root SSH disabled, root key not installed); a configured root key under
   `no` is ignored with a warning.
-  `vault_host_root_ssh_pubkey_file` is set to the same key as admin by
+  `host_root_ssh_pubkey_file` is set to the same key as admin by
   convention.
 - `ansible/inventory/host_vars/<host>/vault.yml` — encrypted per-host
   vault (gitignored, NOT committed) holding the `vault_*` values
   (operator-set) and auto-generated `vault_host_admin_password` /
-  `vault_host_ansible_password`.
+  `vault_host_iac_password`.
   Copy `host_vars/example/vault.yml.example` to create it.
 
 **Only the PVE host needs a `host_vars/<host>/main.yml`.** Terraform-managed
@@ -411,12 +412,12 @@ make host-bootstrap    # pve: base/users, guarded upgrade, NUT, PBS-local
 ```
 - Connection user is selected PER HOST by a localhost probe, trying root first
   (`vault_host_root_password`, then the root key via the Keychain ssh-agent) and
-  then the `ansible` user (password then agent key). A host with no working
+  then the `iac` user (password then agent key). A host with no working
   credential fails loudly. `vault_host_root_password` lives in
-  `host_vars/<host>/vault.yml`; KEY auth (root and ansible) uses the Keychain
+  `host_vars/<host>/vault.yml`; KEY auth (root and iac) uses the Keychain
   ssh-agent (keys loaded by `make ssh-agent-load`).
   `-e ansible_user=root ...` remains an override.
-- Prints the `terraform@pve` API token secret once and persists it to
+- Prints the `iac@pve` API token secret once and persists it to
   `terraform/envs/<unit>/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
 
 **Path B — VM lifecycle** (Terraform)
@@ -498,7 +499,7 @@ PVE host or VMs.
   (start the agent only when a configured key's permissions would be refused).
   The wrapper retries once on a refused-key failure as a safety net.
 - **Load the PVE keys:** `make ssh-agent-load` loads the per-host private keys
-  recorded explicitly in the vault (`vault_host_*_ssh_privkey_file`) into the
+  recorded explicitly in `main.yml` (`host_*_ssh_privkey_file`) into the
   Keychain agent. The private path is not derived from the public one. Keys are
   kept only in agent memory; they are never written in the clear.
 - **Reboot / wipe:** the agent's keys are memory-only. After a reboot (or
@@ -701,11 +702,13 @@ Two modes (each VM sets EXACTLY ONE of `vms.<name>.image` / `vms.<name>.nixos`):
   docs/design-terraform-env-terragrunt.md -> "Generated bridge".
 
 - Configure `nixos_templates` in `host_vars/<host>/main.yml`
-  (`name` / `flake_ref`); the entry's attribute is the shared flake output
-  (e.g. `nixosConfigurations.template`). The playbook copies the shipped flake
-  (`ansible/nix-flake`, nixpkgs pinned to `nixos-unstable`) into the container
-  and builds `path:/root/nix-flake/nix-flake#<attr>` — hence a local `path:`
-  ref; the value lives in `host_vars/<host>/main.yml` as `nixos_flake_ref`.
+  (`name` + optional `attr`, default `template`). `attr` is the flake OUTPUT of
+  the shipped flake `ansible/nix-flake/flake.nix`; the playbook copies that flake
+  (nixpkgs pinned to `nixos-unstable`) into the container and builds
+  `path:/root/nix-flake/nix-flake#nixosConfigurations.<attr>`. The flake path is
+  fixed (never an operator knob), and the shared `template` output is static —
+  it is NOT fed by Terraform; only the per-VM outputs come from the generated
+  `vms.json` bridge.
 - `format` defaults to `openstack` — the image ships **cloud-init**, so the
   Terraform cloud-init user-data injection (admin user / keys / sshd hardening)
   works unchanged.
@@ -733,7 +736,7 @@ the PVE inventory (`ansible_host`, `vm_storage_id`, host/group var
 - Disk storage resolves as `vms.<name>.disk_storage_id` >
   `nodes.<node_name>.storage_id`; both empty is an error.
 - On apply, `terraform_data.image_precheck` SSHes to the node (host from
-  `nodes.<node>.host`; via the `terraform` user) and asserts the image storage
+  `nodes.<node>.host`; via the `iac` user) and asserts the image storage
   exposes `Import` (for `import` images) and that `qemu-img` + a directory path
   exist (for prepared images). `terraform_data.image_prepare` then prepares
   archives on the host before the VM imports them.
@@ -1022,7 +1025,7 @@ verify (`systemctl status docker`, `docker ps`, healthchecks, `nvidia-smi`).
 
 The pve role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:
 
-- the **`terraform@pve` bootstrap API token**, granted a least-privilege
+- the **`iac@pve` bootstrap API token**, granted a least-privilege
   **custom role** (`TerraformProvisioner`: all VM.* + Datastore.* + `Sys.Audit`;
   the provider manages no RBAC, so no `Permissions.Modify`), persisting the
   secret to the gitignored `terraform/envs/<unit>/ansible.auto.tfvars` (auto-loaded by
@@ -1030,7 +1033,7 @@ The pve role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:
 - the operator **`<ssh_identities.admin.user>@pam`** identity -> Administrator
   (ACL at `/`), created only when `create_admin_account` is set (the admin
   identity's user required; its
-  OS user is created by the `users` slice first). The `ansible` OS user
+  OS user is created by the `users` slice first). The `iac` OS user
   deliberately gets NO PVE identity.
 
 ## PCIe / USB passthrough

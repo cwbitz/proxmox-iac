@@ -19,7 +19,7 @@ resource "proxmox_backup_job" "this" {
   }
 }
 
-# PVE RBAC is owned entirely by Ansible (day-0 `rbac` slice): the terraform@pve
+# PVE RBAC is owned entirely by Ansible (day-0 `rbac` slice): the iac@pve
 # bootstrap token AND the operator <host_ssh_identities.admin.user>@pam identity. Terraform only
 # consumes the token (api_token) to manage VMs/snippets/backups — it does NOT
 # create users/ACLs/tokens, so there is no import/self-reference problem.

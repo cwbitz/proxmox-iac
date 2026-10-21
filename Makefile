@@ -4,50 +4,24 @@ SHELL := /bin/bash
 TF       ?= tofu
 TG       ?= terragrunt
 TF_DIR   := terraform
-# Terraform units (env-per-unit): each unit = one independent PVE cluster/node
-# with its own state. Default unit is ENV=pve_cluster_1. Terragrunt runs the unit's
-# shared stack and generates the per-unit backend/encryption files.
 ENVS_DIR := $(TF_DIR)/envs
 ENV      ?= pve_cluster_1
 UNIT_DIR := $(ENVS_DIR)/$(ENV)
-# Terragrunt runs the selected Terraform/OpenTofu binary (TF=tofu|terraform).
 export TG_TF_PATH := $(TF)
 
-# Extra Ansible vars appended to every playbook invocation, e.g.
-#   make host-bootstrap ANS_EXTRA='-e pbs_datastore_format_force=true'
 ANS_EXTRA ?=
 
-# Refresh SSH host keys before connecting (REFRESH=1). Useful after a PVE host
-# is rebuilt: its new host key would otherwise fail the "host key changed"
-# check. hostkey-init scans every inventory host and (re)writes its key into
-# the control node's known_hosts. deploy/host-bootstrap call it when set.
 REFRESH ?=
-# known_hosts file to write (control node). Defaults to OpenSSH's user file.
 KNOWN_HOSTS ?= $(HOME)/.ssh/known_hosts
 
-# State backend selection: `local` (default) or `s3` (AWS S3 / MinIO / any
-# S3-compatible). Consumed by terraform/root.hcl, which generates the per-unit
-# backend.tf. Export so every `terragrunt` invocation sees it.
 TF_BACKEND ?= local
 export TF_BACKEND
 
-# OpenTofu state-encryption passphrase (outside the repo; `make state-key`).
 STATE_KEY_FILE ?= $(HOME)/.config/projects/proxmox-iac/state_encryption_passphrase
 
-# OpenTofu client-side state/plan encryption key provider. `pbkdf2` (local
-# passphrase) is the DEFAULT; `openbao` (remote self-hosted KMS via the Transit
-# engine) is an opt-in alternative (NOT wired by default). Transition templates
-# swap between them and plaintext (for Terraform):
-#   pbkdf2-migrate / pbkdf2-rollback        plaintext <-> pbkdf2
-#   openbao-migrate / openbao-rollback      plaintext <-> openbao
-#   pbkdf2-to-openbao / openbao-to-pbkdf2   pbkdf2 <-> openbao (key rollover)
-# Consumed by terraform/root.hcl, which generates each unit's encryption.auto.tofu
-# from the committed terraform/templates/encryption.<name>.tofu.tpl.
 ENCRYPTION ?= pbkdf2
 export ENCRYPTION
 
-# Per-tool provider lock (Terraform vs OpenTofu). The saved copy is canonical;
-# `lock-restore` copies it into the unit dir (ENV=<unit>).
 TF_TOOL       := $(notdir $(TF))
 TF_LOCK       := $(UNIT_DIR)/.terraform.lock.hcl
 TF_LOCK_SAVED := $(TF_DIR)/.terraform.lock.hcl.$(if $(filter tofu,$(TF_TOOL)),opentofu,terraform)
@@ -61,31 +35,16 @@ ANS_DIR  := ansible
 ANS_PLAY := ansible-playbook
 INV      := $(ANS_DIR)/inventory/hosts.yml
 
-# Ansible Vault password file (outside the repo), exported under Ansible's own
-# env-var name so every ansible-* invocation picks it up.
 export ANSIBLE_VAULT_PASSWORD_FILE := $(HOME)/.config/projects/proxmox-iac/ansible_vault_password
-# Vault used by vault-edit / vault-view when VAULT_FILE is not given: the per-host
-# vault is auto-detected; pass VAULT_FILE=<path> explicitly when several hosts exist.
 VAULT_FILE ?= $(shell ls -1d $(ANS_DIR)/inventory/host_vars/*/vault.yml 2>/dev/null | grep -v /example/ | head -1)
 
-# Operator knobs for `host-init` (command-line inputs; a value inherited from the
-# environment is called out, because make lets an environment variable win over
-# the file default silently).
 HOST    ?=
 UNIT    ?=
 HOST_IP ?=
 $(foreach v,HOST UNIT HOST_IP,$(if $(filter environment,$(origin $(v))),$(warning $(v) is inherited from the environment; pass $(v)=... explicitly if unintended)))
 
-# Unified operator hint, printed only when a vault command cannot decrypt a
-# file (the vault password is missing or does not match).
 VAULT_PASSWORD_HINT := ERROR: Ansible Vault cannot decrypt this file - the password in $(ANSIBLE_VAULT_PASSWORD_FILE) is missing or incorrect. Restore the original password, or re-encrypt the vault file with the current one.
 
-# ------------------------------------------------ SSH agent (Keychain 3) ----
-# The control node's long-running ssh-agent is provided by Keychain 3 (single
-# pinned zipapp); no system ssh-agent management. Version + SHA256 live in
-# keychain.pin and are kept in sync by Renovate (github-release-attachments).
-# The agent runs on the CONTROL NODE only; PVE host keys are loaded into it by
-# the ssh-agent-load playbook (which keeps the /mnt/c ssh-add stdin fallback).
 KEYCHAIN_PIN     := $(CURDIR)/keychain.pin
 KEYCHAIN_VERSION := $(shell awk '!/^#/ && NF {print $$1; exit}' $(KEYCHAIN_PIN))
 KEYCHAIN_SHA256  := $(shell awk '!/^#/ && NF {print $$2; exit}' $(KEYCHAIN_PIN) | sed 's/^sha256://')
@@ -93,37 +52,22 @@ KEYCHAIN_URL     ?= https://github.com/danielrobbins/keychain/releases/download/
 KEYCHAIN_BIN     ?= $(HOME)/.local/bin/keychain
 KEYCHAIN_CACHE   ?= $(HOME)/.cache/proxmox-iac
 KEYCHAIN_ASSET   := $(KEYCHAIN_CACHE)/keychain-$(KEYCHAIN_VERSION).pyz
-# Start (or reuse) the Keychain agent in the CURRENT shell; --eval prints the
-# SSH_AUTH_SOCK / SSH_AGENT_PID exports on stdout (banner goes to stderr).
 KEYCHAIN_AGENT   := eval "$$($(KEYCHAIN_BIN) agent start --eval --quiet 2>/dev/null)"
 
 export ANSIBLE_HOST_KEY_CHECKING = False
 export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 
-# ------------------------------------------------ shared ssh-agent runner ----
-# Identical across the 5 IaC projects: the generic scripts/run-with-ssh-agent.sh
-# is driven by the SSH_AGENT_* environment variables, so only the per-project
-# values below differ (the private-key hostvar names, and the inventory/playbook
-# paths already defined above). The agent is prepared proactively only when a
-# configured key has permissions OpenSSH would refuse (e.g. WSL /mnt/c), and the
-# runner retries once on a refused-key failure as a safety net.
 SSH_AGENT_ENV   ?= $(HOME)/.cache/iac/ssh-agent.env
 SSH_AGENT_RUN   ?= $(CURDIR)/scripts/run-with-ssh-agent.sh
-# Per-project fork: hostvars holding the control-node private-key paths.
-SSH_AGENT_KEY_VARS ?= vault_host_ansible_ssh_privkey_file vault_host_terraform_ssh_privkey_file vault_host_admin_ssh_privkey_file vault_host_root_ssh_privkey_file
+SSH_AGENT_KEY_VARS ?= host_iac_ssh_privkey_file host_admin_ssh_privkey_file host_root_ssh_privkey_file
 export SSH_AGENT_ENV
 export SSH_AGENT_KEYCHAIN_BIN  := $(KEYCHAIN_BIN)
 export SSH_AGENT_ANS_PLAY      := $(ANS_PLAY)
 export SSH_AGENT_INVENTORY     := $(INV)
 export SSH_AGENT_LOAD_PLAYBOOK := $(ANS_DIR)/playbooks/ssh_agent_load.yml
 
-# (shared) Probe: exit 0 when a configured private key has unsafe permissions
-# (group/other bits set, e.g. 0777), i.e. OpenSSH would refuse it.
 SSH_AGENT_PROBE := ansible-inventory -i $(INV) --list 2>/dev/null | SSH_AGENT_KEY_VARS="$(SSH_AGENT_KEY_VARS)" python3 -c "import json,os,sys; names=os.environ['SSH_AGENT_KEY_VARS'].split(); vs=json.load(sys.stdin).get('_meta',{}).get('hostvars',{}); ks={os.path.expanduser(h.get(v)) for h in vs.values() for v in names if h.get(v)}; sys.exit(0 if any(os.path.isfile(k) and (os.stat(k).st_mode & 0o077) for k in ks) else 1)"
 
-# (shared) Canned recipe: prepare the Keychain ssh-agent. Reuse a loaded agent;
-# otherwise start Keychain and load the configured keys. SSH_AGENT_FORCE=1 skips
-# the permission probe. Writes SSH_AGENT_ENV for the runner to source.
 define SSH_AGENT_PREPARE
 	@set -e; \
 	mkdir -p "$$(dirname "$(SSH_AGENT_ENV)")"; \
@@ -141,7 +85,6 @@ define SSH_AGENT_PREPARE
 	$(ANS_PLAY) -i $(INV) $(SSH_AGENT_LOAD_PLAYBOOK)
 endef
 
-# Public targets, listed by `make help` in this exact order.
 HELP_TARGETS := install host-init host-bootstrap hostkey-init vault-init vault-edit vault-view \
                 deploy init fmt plan apply destroy \
                 lock-restore lock-save state-key tf-lint tf-docs \
@@ -152,7 +95,6 @@ HELP_TARGETS := install host-init host-bootstrap hostkey-init vault-init vault-e
         agent-setup install host-init host-bootstrap hostkey-init vm-fleet pve upgrade deploy \
         nixos-images nixos-sync ssh-agent-load vault-init vault-edit vault-view
 
-# Internal helpers (not listed in `make help`; not part of the public interface).
 .PHONY: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections \
         ensure-keychain keychain-fetch verify-keychain-pin lint \
         agent-needed agent-fallback agent-ensure
@@ -199,25 +141,16 @@ tf-docs: ## Regenerate the node module README (terraform-docs)
 plan: init ## Plan the unit (does not touch anything)
 	$(TG) --working-dir $(UNIT_DIR) run -- plan
 
-# Terraform needs a loaded agent (bpg provider uses `agent = true`): force the
-# proactive prepare, then run through the shared retry-on-refused-key wrapper.
-# The prepare is invoked from the recipe (not as a prerequisite) so it cannot be
-# deduplicated away when `deploy` also runs an Ansible target in the same call.
 apply: agent-ensure init ## Apply the unit (creates VMs + backup jobs)
 	@$(SSH_AGENT_RUN) $(TG) --working-dir $(UNIT_DIR) run -- apply -auto-approve
 
 destroy: agent-ensure init ## Destroy all resources of the unit
 	@$(SSH_AGENT_RUN) $(TG) --working-dir $(UNIT_DIR) run -- destroy
 
-# End-to-end flows (details in docs/runbooks.md -> Automation Paths):
-#   A. host-bootstrap  provision the PVE host (auto-connects root/ansible)
-#   B. vm-fleet        alias of apply; create VMs + backup jobs (Terraform)
-#   C. Operational upgrade / pve / nixos-images
-
 host-bootstrap: vault-init install agent-fallback ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local); ANS_EXTRA=<extra -e vars>; REFRESH=1 refreshes host keys first
 	@echo ""
 	@echo "!! Connection user is SELECTED PER HOST (localhost probe), trying:"
-	@echo "!!   root password -> root agent key -> ansible password -> ansible agent key"
+	@echo "!!   root password -> root agent key -> iac password -> iac agent key"
 	@echo "!! Root PASSWORD (fresh host, filled once): vault_host_root_password in"
 	@echo "!!   host_vars/<host>/vault.yml (make vault-edit)."
 	@echo "!! KEY auth uses the Keychain ssh-agent, started automatically when needed"
@@ -229,8 +162,6 @@ host-bootstrap: vault-init install agent-fallback ## Path A: PVE host bootstrap 
 vm-fleet: apply ## Path B: create VMs (equivalent to `apply`; Terraform cloud-init injects users/groups/keys/hardening)
 	@echo "vm-fleet done: VMs created; backup jobs + RBAC managed by Terraform"
 
-# Keychain internal helpers. `keychain-fetch` / `verify-keychain-pin` are NOT
-# part of the public API; `install` -> `ensure-keychain` is the entry point.
 keychain-fetch:
 	@set -e; \
 	mkdir -p "$(KEYCHAIN_CACHE)"; \
@@ -286,41 +217,24 @@ ssh-agent-load: ensure-keychain ## Load the PVE OS-user private keys into the Ke
 	@$(KEYCHAIN_AGENT); \
 	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/ssh_agent_load.yml
 
-# (internal) Diagnostic probe: exit 0 when a configured private key would be
-# refused by OpenSSH. Shared across the 5 projects.
 agent-needed: vault-init
 	@$(SSH_AGENT_PROBE)
 
-# (internal) Prepare the Keychain ssh-agent, probe-gated (Ansible targets).
 agent-fallback: ensure-keychain
 	$(SSH_AGENT_PREPARE)
 
-# (internal) Prepare the Keychain ssh-agent unconditionally (Terraform targets:
-# the bpg provider always needs `agent = true`). Distinct target name so it is
-# never deduplicated away when `deploy` also runs an Ansible target.
 agent-ensure: ensure-keychain
 	$(SSH_AGENT_PREPARE)
 agent-ensure: SSH_AGENT_FORCE := 1
 
-# sshpass and passlib are control-node prerequisites. When passwordless sudo is
-# unavailable (fully automated runs), fall back to a rootless install:
-# sshpass into ~/.local/bin (on PATH) and passlib into the target interpreter's
-# site-packages (pip, or apt-get download + dpkg-deb -x), no sudo required.
 SSHPASS_BIN  ?= $(HOME)/.local/bin/sshpass
 
-# Interpreter that actually runs `ansible-playbook` (a mise tool venv, a pipx
-# venv, or a plain system/user Python). passlib MUST be importable by THIS
-# interpreter, not merely by `python3` — mise/pipx give Ansible its own isolated
-# venv. Resolve the mise tool path first (mise shims are symlinks to the mise
-# binary, so resolving the shim alone is wrong), then read the shebang. Empty
-# when Ansible is not installed (the recipe then falls back to `python3`).
 ANSIBLE_PYTHON ?= $(shell \
 	p=$$(command -v ansible-playbook 2>/dev/null); \
 	if command -v mise >/dev/null 2>&1; then m=$$(mise which ansible-playbook 2>/dev/null); [ -n "$$m" ] && p=$$m; fi; \
 	if [ -n "$$p" ]; then f=$$(readlink -f "$$p" 2>/dev/null); \
 	  if [ -f "$$f" ] && head -c 2 "$$f" | grep -q '#!'; then head -1 "$$f" | sed -n 's|^#! *||; s| .*||p'; fi; fi)
 
-# Internal dependency targets (not part of the public API; `install` calls them).
 ensure-python:
 	@command -v python3 >/dev/null 2>&1 || { \
 		echo "ERROR: python3 not found on the control node."; \
@@ -384,17 +298,9 @@ install-passlib-local:
 	cp -a root/usr/lib/python3/dist-packages/passlib "$$dest/"; \
 	echo "passlib installed: $$dest/passlib"
 
-# Install/refresh the pinned Ansible collections into the project-local
-# `ansible/collections/` dir (selected by ansible.cfg's `collections_path`, which
-# REPLACES the global ~/.ansible/collections; ANSIBLE_CONFIG is exported above).
-# ansible-galaxy is idempotent and version-aware: it no-ops when the pinned
-# versions are present, and installs/upgrades to the exact requirements.yml pins
-# otherwise. Fully automated paths (host-bootstrap / pve / upgrade / lint) rely
-# on this, so they do not need an explicit `make install`.
 ensure-ansible-collections:
 	@ansible-galaxy collection install -r $(ANS_DIR)/requirements.yml
 
-# Internal: apply/destroy gate on a loaded agent; not part of the public API.
 check-ssh-agent: ensure-keychain
 	@$(KEYCHAIN_AGENT); \
 	if ssh-add -l >/dev/null 2>&1; then \
@@ -408,8 +314,7 @@ check-ssh-agent: ensure-keychain
 
 install: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections ensure-keychain ## Install the pinned toolchain, collections, and control-node dependencies
 
-# (internal) Syntax check + ansible-lint (invoked by CI).
-lint: vault-init install
+lint: vault-init validate-knobs install
 	@for p in $(ANS_DIR)/playbooks/*.yml; do \
 		$(ANS_PLAY) --syntax-check -i $(INV) "$$p" || exit 1; \
 	done
@@ -418,13 +323,9 @@ lint: vault-init install
 	else \
 		echo "WARN: ansible-lint not installed, skipped"; \
 	fi
-	# The Terraform unit's tfvars.example must document every declared variable
-	# (stdlib-only script).
 	python3 scripts/audit_tfvars.py
+	python3 scripts/audit_example_knobs.py
 
-# Refresh every managed host's SSH host key in the control node's known_hosts
-# (removing any stale entry first). Also run automatically when REFRESH=1 is set
-# on deploy / host-bootstrap.
 .PHONY: hostkey-init
 hostkey-init: vault-init ## Refresh every managed host's SSH host key in known_hosts
 	@set -e; \
@@ -442,7 +343,7 @@ hostkey-init: vault-init ## Refresh every managed host's SSH host key in known_h
 	done; \
 	echo "host keys refreshed in $$nh"
 
-pve: vault-init install agent-fallback ## PVE host (users, base, upgrade, NUT, PBS-local + storage); ANS_EXTRA=<extra -e vars>
+pve: vault-init validate-knobs install agent-fallback ## PVE host (users, base, upgrade, NUT, PBS-local + storage); ANS_EXTRA=<extra -e vars>
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml $(ANS_EXTRA)
 
 upgrade: vault-init install agent-fallback ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
@@ -476,7 +377,7 @@ host-init: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster p
 	fi; \
 	d="$(ANS_DIR)/inventory/host_vars/$$host"; mkdir -p "$$d"; \
 	if [ ! -s "$$d/main.yml" ]; then \
-		python3 $(CURDIR)/scripts/render_clean_template.py $(ANS_DIR)/inventory/host_vars/example/main.yml "$$d/main.yml"; \
+		python3 $(CURDIR)/scripts/render_clean_template.py --strip-blank-lines $(ANS_DIR)/inventory/host_vars/example/main.yml "$$d/main.yml"; \
 		echo "host config created: $$d/main.yml"; \
 	else \
 		echo "host config exists: $$d/main.yml"; \
@@ -549,3 +450,8 @@ vault-view: vault-init ## View a per-host vault (read-only; VAULT_FILE=<path>)
 deploy: host-bootstrap apply ## End-to-end: PVE host bootstrap -> Terraform apply; REFRESH=1 refreshes host keys first
 	@if [ -n "$(REFRESH)" ]; then $(MAKE) --no-print-directory hostkey-init; fi
 	@echo "deploy done: PVE host + VM fleet provisioned"
+
+.PHONY: validate-knobs
+validate-knobs: vault-init
+	@test -f $(INV) || { echo "validate-knobs: $(INV) missing, skipped"; exit 0; }
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/validate_knobs.yml

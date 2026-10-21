@@ -1,16 +1,4 @@
 ---
-# Dispatcher for the PVE host slices. Run subsets with `--tags`:
-#   --tags base            : time, users, sshd, repo, nag, monitoring, rbac,
-#                            network, terraform_bridge
-#   --tags <slice>         : one of time|users|sshd|repo|nag|monitoring|rbac|
-#                            network|terraform_bridge|upgrade|nut|pbs|passthrough
-# Without --tags the whole role runs. Reserved (not implemented): cluster /
-# ceph / ha / watchdog.
-#
-# VM base images are NOT built here anymore: Terraform imports cloud images
-# directly (terraform/stacks/cluster/images.tf). NixOS is the only exception (control-node Nix
-# builder -> `make nixos-images`).
-
 - name: Include fresh-run preflight (root credential check)
   ansible.builtin.import_tasks: preflight.yml
   tags: [preflight]
@@ -19,7 +7,7 @@
   ansible.builtin.import_tasks: time.yml
   tags: [base, time]
 
-- name: Provision standard users (ansible / terraform / admin)
+- name: Provision standard users (iac / admin)
   ansible.builtin.import_tasks: users.yml
   tags: [base, users]
 
@@ -39,7 +27,7 @@
   ansible.builtin.import_tasks: monitoring.yml
   tags: [base, monitoring]
 
-- name: Create the terraform@pve bootstrap API token (day-0, printed once)
+- name: Create the iac@pve bootstrap API token (day-0, printed once)
   ansible.builtin.import_tasks: rbac.yml
   tags: [base, rbac]
 
@@ -66,10 +54,3 @@
 - name: Configure PCIe/GPU passthrough (BIOS-prerequisite gated)
   ansible.builtin.import_tasks: passthrough.yml
   tags: [passthrough]
-
-# --- Reserved slices (deferred, see docs/ansible-pve.md) ----------------------
-# cluster / ceph / ha / watchdog are intentionally NOT implemented yet. To add
-# one later: create pve/tasks/<name>.yml and add a single import here, e.g.:
-#   - name: Include PVE <name> tasks
-#     ansible.builtin.import_tasks: <name>.yml
-#     tags: [<name>]

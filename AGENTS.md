@@ -46,7 +46,9 @@ version is `VERSION` (bootstrapped at `0.1.0`).
 
 1. Make changes.
 2. Run available validation: `make lint` (Ansible `--syntax-check` +
-   `ansible-lint`, plus `scripts/audit_tfvars.py` which keeps
+   `ansible-lint`, `scripts/audit_example_knobs.py` which keeps
+   `ansible/inventory/host_vars/example/main.yml` carrying every declared
+   per-host knob, plus `scripts/audit_tfvars.py` which keeps
    `terraform/envs/*/terraform.tfvars.example` covering every declared operator
    variable) and `terraform fmt` / `terraform validate`.
 3. Stop and report the diff for review — do not commit.
@@ -64,7 +66,7 @@ This project manages EXACTLY TWO layers:
    `all_clusters`) —
    the only Ansible-managed device. Playbook `pve.yml`, role `pve`.
 2. **VMs on that host** (created by Terraform) — fully owned by Terraform;
-   VMs are NEVER Ansible-managed (no `ansible` user on VMs, no `ans-vm`
+   VMs are NEVER Ansible-managed (no automation account on VMs, no `ans-vm`
    base). cloud-init injects the operator user at creation.
 
 All other physical devices (bare-metal PBS, OpenWrt, TrueNAS, HAOS, RPi, ...)
@@ -109,7 +111,7 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   (`package_mirror_presets`, `package_mirror_os_path`, `package_repo_profiles`,
   `vm_image_iso_dir`, `pbs_supported_fs`, `pbs_mkfs_tool_packages`,
   `pbs_services`), generated-bridge paths (`terraform_*_file`), the vault path
-  (`vault_file`), the PVE RBAC definitions (`terraform_api_*`), and path
+  (`vault_file`), the PVE RBAC definitions (`pve_api_*`), and path
   bases derived from `playbook_dir`. **Operator knobs** are
   split by scope: **per-host knobs** (repo toggles, node_exporter, NixOS builder +
   templates, PBS GC/verify schedules, timezone, mirror, UPS, PBS datastore disk,
@@ -182,10 +184,12 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   unified summary at the end of the run. `vault_pbs_backup_password` stays
   Ansible-generated (vault) — Terraform's backup jobs reference storage IDs only
   (see the PBS provider migration TODO in the roadmap).
-- **Operator config**: `host_vars/<host>/main.yml` holds every per-host knob and
-  is **gitignored (NOT committed)** like `hosts.yml`; its committed template is
-  `host_vars/example/main.yml`. Copy it per host for new setups; secrets still
-  belong in the vaults, never in main.yml. `group_vars/pve_cluster_<N>/main.yml`
+- **Operator config**: `host_vars/<host>/main.yml` holds every per-host knob —
+  **including every non-secret value** (SSH account names and key paths,
+  hostnames, URLs, paths, toggles) — and is **gitignored (NOT committed)** like
+  `hosts.yml`; its committed template is `host_vars/example/main.yml`. Copy it
+  per host for new setups. Only credentials belong in the vaults; a non-secret
+  value is never mirrored through the vault. `group_vars/pve_cluster_<N>/main.yml`
   (per cluster: `terraform_env` + API endpoint + cluster mode) is likewise
   local-only with a committed `*.example`, while the shared
   `group_vars/all_clusters/main.yml` (identity wiring) IS committed.

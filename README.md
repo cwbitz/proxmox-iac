@@ -26,7 +26,7 @@ their own projects.
 make deploy
   ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: all_clusters, inventory/hosts.yml)
   │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs
-  │           └── PVE RBAC: terraform@pve token + <ssh_identities.admin.user>@pam (Administrator)
+  │           └── PVE RBAC: iac@pve token + <ssh_identities.admin.user>@pam (Administrator)
   └── vm-fleet    terragrunt -> terraform/envs/<unit>   (bpg/proxmox)
         ├── VM resource + user-data snippet   (for_each over the vms map)
         └── proxmox_backup_job  per-VM backup jobs
@@ -34,7 +34,7 @@ make deploy
 
 Core design decisions:
 - **Two layers only**: the PVE host is the only Ansible-managed device; VMs are
-  fully owned by Terraform and never Ansible-managed (no `ansible` user on VMs).
+  fully owned by Terraform and never Ansible-managed (no automation account on VMs).
 - **Terraform is env-per-unit (Terragrunt)**: each independent PVE unit (a
   cluster, or a single node) is one unit under `terraform/envs/<unit>/` with its
   own state; shared code lives once in `terraform/stacks/cluster/`. Adding a
@@ -59,7 +59,7 @@ Core design decisions:
 - **One playbook + one role for PVE**: `pve.yml` (hosts `all_clusters`) + `roles/pve`;
   slices are selected with tags (`--tags base`, `--tags nut`, ...).
 - **Secret isolation**: `terraform/envs/<unit>/terraform.tfvars` is gitignored; the vault password and
-  the `terraform@pve` API token stay outside the repo (env vars /
+  the `iac@pve` API token stay outside the repo (env vars /
   `~/.config/projects/proxmox-iac/`).
 
 ## Directory Layout
@@ -70,7 +70,7 @@ proxmox-iac/
 │   ├── root.hcl                # Terragrunt root: generate per-unit backend + encryption
 │   ├── stacks/cluster/         # shared stack (run as each unit's root config)
 │   │   ├── versions.tf         # required_version + required_providers
-│   │   ├── providers.tf        # bpg/proxmox (ssh user = terraform)
+│   │   ├── providers.tf        # bpg/proxmox (ssh user = iac)
 │   │   ├── variables.tf        # operator variables
 │   │   ├── variables.bootstrap.tf  # generated plumbing inputs (DO NOT SET)
 │   │   ├── images.tf           # vm_images catalog
@@ -111,8 +111,9 @@ mise install           # or: asdf install
 #    set the real address (edit ansible/inventory/hosts.yml or re-run with HOST_IP=).
 make host-init HOST=pve-node-1 HOST_IP=192.0.2.11
 
-# 2) Fill in your real values, e.g. the SSH key paths and the fresh-run root
-#    password (make vault-edit auto-detects the host vault; pass VAULT_FILE=
+# 2) Fill in your real values: the SSH identity account names/key paths in
+#    host_vars/<host>/main.yml and the fresh-run root password in the vault
+#    (make vault-edit auto-detects the host vault; pass VAULT_FILE=
 #    explicitly when several hosts exist):
 make vault-edit VAULT_FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
 
@@ -124,13 +125,13 @@ make install         # install collections + control-node prereqs (sshpass, pass
 make vault-init      # one-time: vault password (back it up)
 make agent-setup     # ssh-agent = Keychain 3 (auto-installed); wire it into ~/.bashrc
 
-# 4) PVE day-0 (auto-connects as root on a fresh host, 'ansible' otherwise):
+# 4) PVE day-0 (auto-connects as root on a fresh host, 'iac' otherwise):
 #    fill root credentials ONCE:
 make vault-edit      # add vault_host_root_password to host_vars/<host>/vault.yml
 #    Keychain provides the ssh-agent; load the PVE keys into it:
 make ssh-agent-load
 make host-bootstrap
-#    creates the terraform@pve API token and persists it to
+#    creates the iac@pve API token and persists it to
 #    terraform/envs/<unit>/ansible.auto.tfvars (gitignored, auto-loaded by Terraform)
 
 # 5) VM lifecycle (Terraform): create VMs + backup jobs
@@ -138,16 +139,16 @@ make vm-fleet
 ```
 
 > A localhost probe picks the connection user **per host**, trying `root` first
-> (password, then the root key via the Keychain ssh-agent) and then the `ansible`
+> (password, then the root key via the Keychain ssh-agent) and then the `iac`
 > automation user (password then agent key); a host with no working credential
 > fails loudly. `vault_host_root_password` lives in `host_vars/<host>/vault.yml`; KEY
-> auth (root and ansible) uses the Keychain ssh-agent. It
-> creates the standard users — `ansible` (key-first, NOPASSWD sudo), `terraform`
-> (key-only, NOPASSWD sudo, for the provider), and an optional `admin` user
+> auth (root and iac) uses the Keychain ssh-agent. It
+> creates the standard users — `iac` (the single automation account: key-first,
+> NOPASSWD sudo, used by Ansible AND the provider) and an optional `admin` user
 > (`create_admin_account` + the admin identity's `user`, password sudo) — and hardens sshd
 > only when the effective value differs.
-> All three use the fixed UID:GID allocation scheme (defaults
-> admin=5000:5000, ansible=6000:6000, terraform=6001:6001): 5000:5000 is the
+> Both use the fixed UID:GID allocation scheme (defaults admin=5000:5000,
+> iac=6000:6000): 5000:5000 is the
 > shared data identity (the admin user — the SAME uid:gid on the PVE host and
 > inside every VM, so shared data keeps consistent ownership), and 6000..6499 is
 > reserved for service/automation accounts (host-only). Per-host user values are

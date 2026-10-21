@@ -1,8 +1,4 @@
 ---
-# Connection credentials are validated by the localhost probe in pve.yml, which
-# actually SSHes into every host (root/ansible, password/agent key) before this
-# role runs — so there is no separate credential assertion here.
-
 - name: "Preflight: the inventory must define the 'all_clusters' PVE group"
   ansible.builtin.assert:
     that:

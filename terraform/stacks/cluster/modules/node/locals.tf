@@ -1,7 +1,7 @@
 locals {
   # Fixed (not operator-configurable) SSH user for on-host image preparation:
-  # the dedicated 'terraform' account, key-only with NOPASSWD sudo; never root.
-  ssh_user = "terraform"
+  # the shared 'iac' automation account, key-only with NOPASSWD sudo; never root.
+  ssh_user = "iac"
 
   # Effective per-VM credentials: per-VM override > shared default. `null`
   # means "unset"; an explicit "" / [] is honored as an override (note:
@@ -380,9 +380,8 @@ locals {
   }
 
   # cloud-init user-data is rendered per OS family. It carries the full
-  # first-boot customization that used to be baked into the PVE template
-  # (timezone, mirror, packages, qemu-guest-agent, machine-id) plus the
-  # users/keys/sshd-hardening that Terraform always injected.
+  # first-boot customization (timezone, mirror, packages, qemu-guest-agent,
+  # machine-id) plus the users/keys/sshd-hardening injected by Terraform.
   # Rendered base cloud-init user-data (one per OS family; "" for os = "none").
   user_data_base = {
     for name, admin in local.vm_admin : name => (

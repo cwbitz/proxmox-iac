@@ -1,15 +1,172 @@
 ---
 # Operator entry point for one PVE host: copy to `host_vars/<pve-host>/main.yml`.
 # Per-host knobs live here; per-cluster policy (unit name, API endpoint, cluster
-# mode) in `group_vars/pve_cluster_<N>/main.yml`. Secrets belong in the encrypted
-# `vault.yml` next to it (copy `vault.yml.example`, then
-# `make vault-edit FILE=<host>/vault.yml`), referenced here as `{{ vault_* }}`.
+# mode) in `group_vars/pve_cluster_<N>/main.yml`. Every NON-SECRET value belongs
+# here with its real value (SSH account names, key paths, hostnames, URLs,
+# paths, toggles); only credentials belong in the encrypted `vault.yml` next to
+# it (copy `vault.yml.example`, then `make vault-edit`).
+
+# --- SSH connection identities (non-secret; passwords live in vault.yml) ------
+# Account names and key paths are configuration, not secrets. `iac` and `root`
+# are fixed account names; the optional human `admin` account may be renamed.
+# `iac` is the ONE automation account, shared by every IaC tool (Ansible and
+# Terraform): one key, one sudoers entry, one UID. `*_pubkey_file` is installed
+# on the host as authorized_keys; `*_privkey_file` is loaded into the control
+# node's ssh-agent by `make ssh-agent-load` (each path is recorded explicitly,
+# never derived from its public counterpart, e.g. "~/.ssh/id_ed25519.pub" /
+# "~/.ssh/id_ed25519"). Empty paths are ignored; keys are never generated.
+host_admin_username: "admin"
+host_iac_ssh_pubkey_file: ""
+host_iac_ssh_privkey_file: ""
+host_admin_ssh_pubkey_file: ""
+host_admin_ssh_privkey_file: ""
+host_root_ssh_pubkey_file: ""
+host_root_ssh_privkey_file: ""
+
+# --- Standard users -----------------------------------------------------------
+# `iac` (automation) is always created: key-first, NOPASSWD sudo, and a password
+# only when no public key is set. `admin` exists only when create_admin_account
+# is true (then it needs a user); it always gets a password plus any configured
+# key.
+create_admin_account: false
+# [OPTIONAL] Supplementary groups for the admin user.
+admin_groups: "sudo"
+# Fixed UID:GID scheme, kept explicit per host so ownership survives rebuilds.
+# 5000:5000 is the SHARED DATA IDENTITY -- the same numeric identity on the PVE
+# host and inside every VM (Terraform `admin_uid`/`admin_gid`), so shared data
+# (e.g. NFS exports) keeps consistent owners. 6000..6499 is reserved for
+# host-only service accounts.
+admin_uid: 5000
+admin_gid: 5000
+iac_uid: 6000
+iac_gid: 6000
+
+# --- sshd hardening -----------------------------------------------------------
+# true = key-only SSH (password login off) plus the root policy below; false =
+# skip hardening entirely. Only written when the effective value differs.
+sshd_hardening_enabled: true
+
+# Root SSH policy (`prohibit-password` default | `no`): with `no`, root's key is
+# not installed and root stays reachable only via the console/sudo.
+permit_root_login: prohibit-password
 
 # --- Base toggles (all on by default; usually leave as-is) --------------------
-remove_enterprise_repo: true # [OPTIONAL] drop the Proxmox enterprise apt sources
-no_subscription_repo_enabled: true # [OPTIONAL] add the PVE no-subscription repo
-remove_subscription_nag: true # [OPTIONAL] remove the WebUI subscription nag
-install_node_exporter: true # [OPTIONAL] PVE-host node_exporter
+# [OPTIONAL] Drop the Proxmox enterprise apt sources.
+remove_enterprise_repo: true
+# [OPTIONAL] Add the PVE no-subscription repo.
+no_subscription_repo_enabled: true
+# [OPTIONAL] Remove the WebUI subscription nag.
+remove_subscription_nag: true
+# [OPTIONAL] Install the PVE-host node_exporter.
+install_node_exporter: true
+
+# --- Packages -----------------------------------------------------------------
+# Extra packages installed on the PVE host, on top of the role's baseline.
+extra_packages:
+  - curl
+  - git
+  - htop
+  - iotop
+  - lsof
+  - rsync
+  - tmux
+  - vim
+
+# --- Upgrade behaviour --------------------------------------------------------
+# Defaults are safe; `make upgrade` forces the dist-upgrade regardless of the
+# fresh-install guard. `require_fresh_install: false` is the escape hatch for an
+# established host (see docs/runbooks.md).
+run_dist_upgrade: true
+upgrade_autoremove: true
+reboot_on_kernel_upgrade: true
+require_fresh_install: true
+reboot_timeout: 600
+show_pveversion: true
+remove_old_kernels: true
+
+# --- Time / mirror / UPS ------------------------------------------------------
+# [OPTIONAL] IANA timezone name, e.g. "Asia/Shanghai".
+timezone: UTC
+# [OPTIONAL] Mirror provider: tuna (Tsinghua) | ustc (USTC).
+package_mirror_provider: tuna
+# [OPTIONAL] Custom mirror ROOT; overrides the provider, e.g.
+# "https://mirrors.tuna.tsinghua.edu.cn".
+package_mirror_base_url: ""
+# [OPTIONAL] UPS identity for the NUT master.
+nut_ups_user: ups
+# [OPTIONAL] Run the NUT master on this host.
+install_nut: true
+# [OPTIONAL] Device port; `auto` lets NUT detect it.
+nut_ups_port: auto
+# [OPTIONAL] Description in ups.conf.
+nut_desc: "HomeLab Central UPS"
+# [OPTIONAL] Driver; empty = auto-detected (e.g. usbhid-ups).
+nut_driver: ""
+# [OPTIONAL] Low-battery threshold in percent.
+nut_battery_charge_low: 30
+
+# --- VM storage ---------------------------------------------------------------
+# [REQUIRED] PVE storage id holding this node's VM disks (e.g. local-lvm,
+# local-zfs). There is no default: empty fails the run. Emitted to Terraform as
+# `nodes.<node>.storage_id`, overridable per VM via `vms.<name>.disk_storage_id`.
+vm_storage_id: local-lvm
+
+# --- PBS backup (optional) ----------------------------------------------------
+# PBS runs on this host only when pbs_datastore_device_id is set. Use the STABLE
+# /dev/disk/by-id name (prefer the wwn-* link), never the filesystem UUID: a UUID
+# changes on every mkfs. See docs/runbooks.md -> PBS.
+pbs_datastore_device_id: "wwn-0xXXXXXXXXXXXXXXXX"
+# [OPTIONAL] Datastore mount point.
+pbs_datastore_path: /mnt/pbs_datastore
+# [OPTIONAL] ext4 | xfs (block device) | zfs (pre-mounted dataset).
+pbs_datastore_fs: ext4
+# [OPTIONAL] DESTRUCTIVE: let the role mkfs the datastore device (it refuses a
+# mounted device). Prefer the one-shot `-e pbs_datastore_format=true` over
+# persisting it. `_force` also wipes a device that already holds the target fs.
+pbs_datastore_format: false
+pbs_datastore_format_force: false
+
+# --- PBS datastore maintenance (GC + verification) ----------------------------
+# GC reclaims the chunks of pruned snapshots; verification checks chunk/snapshot
+# integrity and populates each snapshot's "Verify State" (without it every
+# snapshot shows "None"). BOTH are DATASTORE-GLOBAL (not per-VM). Defaults shown.
+#   pbs_gc_schedule: "daily"           # PBS calendar; a value is required or GC never runs
+#   pbs_verify_job_id: "autoverify"    # verification job name
+#   pbs_verify_schedule: "sat 03:00"   # weekly window (systemd calendar)
+#   pbs_verify_outdated_after: 30      # re-verify snapshots older than N days
+
+# --- PCIe / USB passthrough (opt-in) ------------------------------------------
+# Prepares the host and registers one PVE resource mapping per device; the
+# device-to-VM assignment happens in Terraform. If the BIOS prerequisites
+# (VT-x/AMD-V + IOMMU) are missing the slice warns, changes nothing and skips.
+# Full procedure and hardware menu: docs/runbooks.md -> PCIe/USB passthrough.
+# [OPTIONAL] false = the slice is a no-op.
+pcie_passthrough_enabled: true
+# One entry per PCI FUNCTION (a GPU is `gpu` + `gpu-audio`). Only name /
+# vendor_device / pci_address are required: `subsystem-id` and `iommugroup` are
+# auto-detected from sysfs. Name by role/model, never by BDF -- Terraform refers
+# to the NAME (`vms.<name>.passthrough = [{ name = "gpu" }]`).
+pcie_passthrough_devices:
+  - name: gpu
+    # e.g. "10de:2582" (from `lspci -nn`)
+    vendor_device: "<vendor:device>"
+    # e.g. "0000:01:00.0"
+    pci_address: "<BDF>"
+  - name: gpu-audio
+    # The card's HDMI/DP audio function.
+    vendor_device: "<vendor:device>"
+    pci_address: "<BDF>"
+# Add one `- name:` entry per further device (HBA, NVMe, NIC port, USB card, ...).
+# Do NOT set `vfio_blacklist_drivers` yourself: the role auto-detects the safe set
+# and fails on a driver that also owns a host device (boot disk, console GPU,
+# management NIC, onboard audio), unless you accept the risk with
+# `vfio_blacklist_allow_host_shared_drivers: true`.
+# [OPTIONAL] Adds iommu=pt to the kernel cmdline.
+iommu_passthrough_enabled: true
+# [OPTIONAL] Some boards need allow_unsafe_interrupts=1.
+iommu_unsafe_interrupts_enabled: false
+# [OPTIONAL] Windows guests: kvm ignore_msrs=1.
+ignore_pcie_msrs: false
 
 # --- NixOS images (opt-in; the only images built by Ansible) -------------------
 # `make nixos-images` compiles them with nixos-generators inside a disposable
@@ -17,12 +174,15 @@ install_node_exporter: true # [OPTIONAL] PVE-host node_exporter
 # storage for Terraform to import. `format` defaults to `openstack` (ships
 # cloud-init). Images for every other OS are downloaded and imported by Terraform.
 nixos_templates: []
-# Example (one shared fallback image for every NixOS VM):
+# One entry per SHARED fallback image (one image serves every NixOS VM that uses
+# it). `name` is the image/file name Terraform imports; `attr` is the output of
+# the fixed flake `ansible/nix-flake/flake.nix` (default: `template`; the role
+# prepends `nixosConfigurations.`). The flake path itself is NOT a knob — the
+# playbook always copies `ansible/nix-flake` into the builder.
+# Example:
 # nixos_templates:
 #   - name: nixos-generic
-#     flake_ref: "{{ nixos_flake_ref }}"
-# Flake attribute for the images built above (e.g. "...#nixosConfigurations.template").
-nixos_flake_ref: ""
+#     attr: template
 
 # NixOS builder LXC (opt-in): a dedicated, disposable container that COMPILES the
 # images, keeping the Nix store / toolchain / build users off the hypervisor; it
@@ -38,95 +198,3 @@ nixos_flake_ref: ""
 #   nixos_builder_ip: dhcp            # or a static IP (also set cidr/gateway/nameservers)
 #   nixos_builder_template_pattern: 'debian-13-standard_.*_amd64\.tar\.zst'
 #   nixos_builder_keep: false         # true = keep the builder warm between runs
-
-# --- PBS datastore maintenance (GC + verification) ----------------------------
-# GC reclaims the chunks of pruned snapshots; verification checks chunk/snapshot
-# integrity and populates each snapshot's "Verify State" (without it every
-# snapshot shows "None"). BOTH are DATASTORE-GLOBAL (not per-VM). Defaults shown.
-#   pbs_gc_schedule: "daily"           # PBS calendar; a value is required or GC never runs
-#   pbs_verify_job_id: "autoverify"    # verification job name
-#   pbs_verify_schedule: "sat 03:00"   # weekly window (systemd calendar)
-#   pbs_verify_outdated_after: 30      # re-verify snapshots older than N days
-
-# --- Standard users -----------------------------------------------------------
-# `ansible` (automation) is always created: key-first, NOPASSWD sudo, and a
-# password only when no public key is set. `admin` exists only when
-# create_admin_account is true (then it needs a user); it always gets a password
-# plus any configured key. `terraform` exists only when
-# terraform_ssh_pubkey_file is set.
-create_admin_account: false
-admin_groups: "sudo"  # [OPTIONAL] supplementary groups for the admin user
-# Fixed UID:GID scheme, kept explicit per host so ownership survives rebuilds.
-# 5000:5000 is the SHARED DATA IDENTITY -- the same numeric identity on the PVE
-# host and inside every VM (Terraform `admin_uid`/`admin_gid`), so shared data
-# (e.g. NFS exports) keeps consistent owners. 6000..6499 is reserved for
-# host-only service accounts.
-admin_uid: 5000
-admin_gid: 5000
-ansible_service_uid: 6000
-ansible_service_gid: 6000
-terraform_uid: 6001
-terraform_gid: 6001
-terraform_ssh_pubkey_file: "{{ vault_terraform_ssh_pubkey_file | default('', true) }}"
-
-# --- sshd hardening -----------------------------------------------------------
-# true = key-only SSH (password login off) plus the root policy below; false =
-# skip hardening entirely. Only written when the effective value differs.
-sshd_hardening_enabled: true
-
-# Root SSH policy (`prohibit-password` default | `no`): with `no`, root's key is
-# not installed and root stays reachable only via the console/sudo.
-permit_root_login: prohibit-password
-
-# --- VM storage ---------------------------------------------------------------
-# [REQUIRED] PVE storage id holding this node's VM disks (e.g. local-lvm,
-# local-zfs). There is no default: empty fails the run. Emitted to Terraform as
-# `nodes.<node>.storage_id`, overridable per VM via `vms.<name>.disk_storage_id`.
-vm_storage_id: local-lvm
-
-# --- PBS backup (optional) ----------------------------------------------------
-# PBS runs on this host only when pbs_datastore_device_id is set. Use the STABLE
-# /dev/disk/by-id name (prefer the wwn-* link), never the filesystem UUID: a UUID
-# changes on every mkfs. See docs/runbooks.md -> PBS.
-pbs_datastore_device_id: "wwn-0xXXXXXXXXXXXXXXXX" # [OPTIONAL] empty => PBS skipped
-pbs_datastore_path: /mnt/pbs_datastore # [OPTIONAL]
-pbs_datastore_fs: ext4 # [OPTIONAL] ext4 | xfs (block device) | zfs (pre-mounted dataset)
-# [OPTIONAL] DESTRUCTIVE: let the role mkfs the datastore device (it refuses a
-# mounted device). Prefer the one-shot `-e pbs_datastore_format=true` over
-# persisting it. `_force` also wipes a device that already holds the target fs.
-pbs_datastore_format: false # [OPTIONAL]
-pbs_datastore_format_force: false # [OPTIONAL]
-
-# --- PCIe / USB passthrough (opt-in) ------------------------------------------
-# Prepares the host and registers one PVE resource mapping per device; the
-# device-to-VM assignment happens in Terraform. If the BIOS prerequisites
-# (VT-x/AMD-V + IOMMU) are missing the slice warns, changes nothing and skips.
-# Full procedure and hardware menu: docs/runbooks.md -> PCIe/USB passthrough.
-pcie_passthrough_enabled: true # [OPTIONAL] false => the slice is a no-op
-# One entry per PCI FUNCTION (a GPU is `gpu` + `gpu-audio`). Only name /
-# vendor_device / pci_address are required: `subsystem-id` and `iommugroup` are
-# auto-detected from sysfs. Name by role/model, never by BDF -- Terraform refers
-# to the NAME (`vms.<name>.passthrough = [{ name = "gpu" }]`).
-pcie_passthrough_devices:
-  - name: gpu
-    vendor_device: "<vendor:device>" # e.g. "10de:2582" (from `lspci -nn`)
-    pci_address: "<BDF>"             # e.g. "0000:01:00.0"
-  - name: gpu-audio
-    vendor_device: "<vendor:device>" # the card's HDMI/DP audio function
-    pci_address: "<BDF>"
-# Add one `- name:` entry per further device (HBA, NVMe, NIC port, USB card, ...).
-# Do NOT set `vfio_blacklist_drivers` yourself: the role auto-detects the safe set
-# and fails on a driver that also owns a host device (boot disk, console GPU,
-# management NIC, onboard audio), unless you accept the risk with
-# `vfio_blacklist_allow_host_shared_drivers: true`.
-iommu_passthrough_enabled: true # [OPTIONAL] adds iommu=pt to the kernel cmdline
-iommu_unsafe_interrupts_enabled: false # [OPTIONAL] some boards need allow_unsafe_interrupts=1
-ignore_pcie_msrs: false # [OPTIONAL] Windows guests: kvm ignore_msrs=1
-
-# --- Time / mirror / UPS ------------------------------------------------------
-timezone: UTC # [OPTIONAL] IANA name, e.g. "Asia/Shanghai"
-package_mirror_provider: tuna # [OPTIONAL] tuna (Tsinghua) | ustc (USTC)
-package_mirror_base_url: "" # [OPTIONAL] custom mirror ROOT (overrides the provider)
-nut_ups_user: ups # [OPTIONAL] UPS identity for the NUT master
-nut_driver: "" # [OPTIONAL] empty => auto-detected (e.g. usbhid-ups)
-nut_battery_charge_low: 30 # [OPTIONAL] low-battery threshold in percent

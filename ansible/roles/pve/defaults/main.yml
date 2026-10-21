@@ -1,12 +1,4 @@
 ---
-# PVE role fallback values for operator knobs. Operator-facing settings live in
-# host_vars/<host>/main.yml. Slices are
-# selected with tags: base (users/sshd/repo/nag/monitoring/rbac/network) /
-# upgrade / nut / pbs / templates / passthrough. Role-internal constants live in
-# ansible/roles/pve/vars/main.yml.
-
-# --- Packages ----------------------------------------------------------------
-# [OPTIONAL] Extra packages installed on the PVE host.
 extra_packages:
   - curl
   - git
@@ -17,47 +9,24 @@ extra_packages:
   - tmux
   - vim
 
-# --- upgrade ------------------------------------------------------------------
-# [OPTIONAL] Upgrade behaviour. Defaults are safe; `make upgrade` forces the
-# dist-upgrade regardless of the fresh-install guard.
 run_dist_upgrade: true
 upgrade_autoremove: true
 reboot_on_kernel_upgrade: true
 require_fresh_install: true
 reboot_timeout: 600
 show_pveversion: true
-# [OPTIONAL] Remove Proxmox kernels older than the running one (after reboot).
 remove_old_kernels: true
 
-# --- Standard users ----------------------------------------------------------
-# 'ansible' is always created (key-first, NOPASSWD sudo; a password only when no
-# ansible public key is set). 'admin' is created only when create_admin_account is
-# set (then the `admin` identity needs a user) and ALWAYS gets a password plus any
-# configured key. 'terraform' is created only when terraform_ssh_pubkey_file
-# is set (bpg provider SSH). Those knobs live in host_vars/<host>/main.yml, so no
-# defaults are declared here.
-# Fixed UID:GID scheme (project convention):
-#   - 5000:5000   shared data identity (ssh_identities.admin.user) -- the SAME
-#                 numeric identity on the PVE host and on every VM, so shared
-#                 data (e.g. NFS exports) keeps consistent ownership.
-#   - 6000..6499  host-only service/automation accounts: ansible=6000,
-#                 terraform=6001.
-# GID defaults to the matching UID (each user gets a same-named primary group).
 admin_uid: 5000
 admin_gid: 5000
-ansible_service_uid: 6000
-ansible_service_gid: 6000
-terraform_uid: 6001
-terraform_gid: 6001
+iac_uid: 6000
+iac_gid: 6000
 
-# --- NUT master ---------------------------------------------------------------
-# The UPS identity (nut_ups_user / nut_driver / nut_battery_charge_low) is a
-# per-host setting in host_vars/<host>/main.yml.
 install_nut: true
 nut_ups_port: auto
 nut_desc: "HomeLab Central UPS"
-# Listeners: loopback (local upsmon) plus the node IP (LAN slaves on TCP 3493).
 nut_listen_ips: >-
   {{ ['127.0.0.1', ansible_facts.default_ipv4.address | default('')]
      | select | list }}
+
 nut_config_group: nut

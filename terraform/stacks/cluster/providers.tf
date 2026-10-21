@@ -13,6 +13,6 @@ provider "proxmox" {
 
   ssh {
     agent    = true
-    username = "terraform" # fixed (not configurable): key-only 'terraform' user, NOPASSWD sudo; never root
+    username = "iac" # fixed (not configurable): key-only 'iac' automation account, NOPASSWD sudo; never root
   }
 }
