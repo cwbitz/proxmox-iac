@@ -92,4 +92,12 @@ pbs_services:
 pbs_user: backup@pbs
 pbs_role: DatastorePowerUser
 
+# Nix binary caches for the NixOS builder. TUNA's nix-channels cache is partial
+# (many store paths fall back to cache.nixos.org); USTC and SJTUG are complete and
+# fast from CN. The official cache is the last entry and the fallback.
+nix_substituters:
+  - "https://mirrors.ustc.edu.cn/nix-channels/store"
+  - "https://mirrors.sjtug.sjtu.edu.cn/nix-channels/store"
+  - "https://cache.nixos.org/"
+
 vm_image_iso_dir: /var/lib/vz/template/iso

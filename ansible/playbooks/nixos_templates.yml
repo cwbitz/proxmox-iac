@@ -72,7 +72,7 @@
 
     - name: Resolve the build list (shared fallback + per-VM) as [name, attr] pairs
       ansible.builtin.set_fact:
-        nb_subst_mirror: "{{ (package_mirror_active | default(false) | bool) | ternary(package_mirror_root ~ '/nix-channels/store ', '') }}"
+        nb_substituters: "{{ nix_substituters | default([]) | join(' ') }}"
         nb_builds: >-
           {{ ((nixos_templates | default([], true) | map(attribute='name') | list)
               | zip(nixos_templates | default([], true)
@@ -212,14 +212,14 @@
       when: nb_nix.rc != 0
       changed_when: true
 
-    - name: Configure the Nix substituter (mirror-aware) + system features inside the container
+    - name: Configure the Nix substituters and system features inside the container
       ansible.builtin.shell: |
         pct exec {{ nb_vmid }} -- bash -c '
           set -e
-          CONF=/etc/nix/nix.conf; touch "$CONF"
-          grep -q "^substituters" "$CONF" || cat >> "$CONF" <<CONF
-        substituters = {{ nb_subst_mirror }}https://cache.nixos.org/
-        trusted-substituters = {{ nb_subst_mirror }}https://cache.nixos.org/
+          cat > /etc/nix/nix.conf <<CONF
+        build-users-group = nixbld
+        substituters = {{ nb_substituters }}
+        trusted-substituters = {{ nb_substituters }}
         experimental-features = nix-command flakes
         system-features = kvm
         CONF
