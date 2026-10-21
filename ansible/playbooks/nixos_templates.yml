@@ -1,19 +1,4 @@
 ---
-# Build NixOS cloud-init VM images in a DEDICATED, disposable LXC builder on the
-# PVE host, then leave them in `vm_image_iso_dir` for Terraform to import
-# (disk.file_id). Run via `make nixos-images`, which first runs `nixos-sync` to
-# regenerate the gitignored Terraform -> Nix bridge.
-#
-# Why a builder LXC: NixOS has no prebuilt cloud image and must be COMPILED; the
-# container keeps the Nix store/toolchain/build users off the hypervisor, is
-# destroyed after use, and bind-mounts `vm_image_iso_dir`, so the produced disk
-# (qcow2 content, placed as `.img`) needs no transfer. The LXC template is chosen
-# by PATTERN (newest match), so no point release is pinned in this repo.
-#
-# Two kinds of image are built: the SHARED fallback from `nixos_templates`, and one
-# DEDICATED image per VM declared with the first-class `nixos` block in
-# terraform/envs/<unit>/terraform.tfvars (read from the generated bridge).
-
 - name: "NixOS builder: ensure + build in the builder LXC (PVE host)"
   hosts: all_clusters
   gather_facts: false
@@ -47,9 +32,6 @@
         - "{{ playbook_dir }}/../roles/pve/defaults/main.yml"
         - "{{ playbook_dir }}/../roles/pve/vars/main.yml"
 
-    # The generated bridge lives on the CONTROL node (produced there by
-    # `nixos-sync`), so this check MUST run locally -- otherwise the stat runs on
-    # the PVE host, finds nothing, and the per-VM images are silently skipped.
     - name: Check for the generated per-VM NixOS bridge (control node)
       ansible.builtin.stat:
         path: "{{ playbook_dir }}/../nix-flake/generated/vms.json"
@@ -64,9 +46,6 @@
         name: nixos_bridge
       when: nixos_vms_bridge.stat.exists
 
-    # Operator override wins; otherwise reuse an existing CT named nb_hostname;
-    # otherwise pick an unused id in 80000-89999 (80000 when free, else the
-    # highest in-range id + 1), skipping any already-used id.
     - name: Determine the builder VMID (override, else auto in 80000-89999)
       ansible.builtin.shell: |
         set -euo pipefail
@@ -96,24 +75,12 @@
         nb_subst_mirror: "{{ (package_mirror_active | default(false) | bool) | ternary(package_mirror_root ~ '/nix-channels/store ', '') }}"
         nb_builds: >-
           {{ ((nixos_templates | default([], true) | map(attribute='name') | list)
-              | zip(nixos_templates | default([], true) | map(attribute='flake_ref')
-                    | map('regex_replace', '^.*#', '')
-                    | map('regex_replace', '^nixosConfigurations[.]', '') | list)
+              | zip(nixos_templates | default([], true)
+                    | map(attribute='attr', default='template') | list)
               | list)
              + ((((nixos_bridge | default({})).vms | default([]) | map(attribute='name') | list))
                 | zip(((nixos_bridge | default({})).vms | default([]) | map(attribute='name') | list))
                 | list) }}
-
-    - name: Assert every shared NixOS template has a non-empty flake_ref (from nixos_flake_ref)
-      ansible.builtin.assert:
-        that:
-          - item.flake_ref | default('', true) | length > 0
-        fail_msg: >-
-          nixos_templates '{{ item.name }}' has an empty flake_ref. Set
-          nixos_flake_ref in host_vars/<host>/main.yml.
-      loop: "{{ nixos_templates | default([], true) }}"
-      loop_control:
-        label: "{{ item.name }}"
 
     - name: Assert at least one shared NixOS template is configured (the flake source)
       ansible.builtin.assert:
@@ -251,7 +218,6 @@
           set -e
           CONF=/etc/nix/nix.conf; touch "$CONF"
           grep -q "^substituters" "$CONF" || cat >> "$CONF" <<CONF
-
         substituters = {{ nb_subst_mirror }}https://cache.nixos.org/
         trusted-substituters = {{ nb_subst_mirror }}https://cache.nixos.org/
         experimental-features = nix-command flakes
@@ -311,7 +277,7 @@
           name="{{ item.0 }}"; attr="{{ item.1 }}"
           rm -rf "/root/out-$name"
           nixos-generate -f {{ nb_format }} \
-            --flake "path:{{ nb_build_dir }}/nix-flake#$attr" -o "/root/out-$name"
+            --flake "path:{{ nb_build_dir }}/nix-flake#nixosConfigurations.$attr" -o "/root/out-$name"
           qcow=$(find -L "/root/out-$name" -name "*.qcow2" | head -1)
           [ -n "$qcow" ] || { echo "ERROR: no qcow2 produced for $name" >&2; exit 1; }
           # Place as .img: PVE directory `iso` storage rejects .qcow2 in a

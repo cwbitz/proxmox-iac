@@ -56,7 +56,7 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   the opt-out. Terraform NEVER clones; before creating a VM it runs
   `terraform_data.image_precheck` (asserts the image storage exposes `Import` and
   the host has `qemu-img`) and, for archives, `terraform_data.image_prepare`
-  (untar/convert/xz on the host, via the `terraform` user, host from
+  (untar/convert/xz on the host, via the `iac` user, host from
   `nodes.<node>.host`). The image storage (`image_storage_id`, default `local`)
   must expose both `Import` and `Iso` content.
 - **Env-per-unit with Terragrunt**: Terraform is organised as **units** — each
@@ -253,8 +253,8 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   local `path:` ref (the generated bridge is gitignored, so a git-based ref
   cannot see it); the playbook copies the shipped flake (`ansible/nix-flake`,
   nixpkgs pinned to `nixos-unstable`) into the container and builds
-  `path:/root/nix-flake/nix-flake#<attr>` (`nixos_templates[].flake_ref` provides
-  the attribute; `nixos_flake_ref`). No sshd hardening / users / password
+  `path:/root/nix-flake/nix-flake#nixosConfigurations.<attr>`
+  (`nixos_templates[].attr`, default `template`). No sshd hardening / users / password
   in any image — those belong to the Terraform cloud-init user-data at VM
   creation.
 
@@ -268,8 +268,8 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   **true**) with a per-VM `vms.<name>.node_exporter` override; `false` omits the
   cloud-init block entirely (nothing installed, no service). `os = "none"`
   (TrueNAS/OpenWrt) and `windows` are skipped (no cloud-init). FreeBSD installs
-  the port origin **`sysutils/node_exporter`** (renamed from the now-gone
-  `sysutils/prometheus-node-exporter`); the service is `node_exporter`. The PVE
+  the port origin **`sysutils/node_exporter`**; the service is
+  `node_exporter`. The PVE
   host's own node_exporter stays Ansible-owned (`install_node_exporter`). The
   NixOS image **pins node_exporter's single listen address** to the VM's static
   address (the `ip_cidr` source of truth, carried through the generated

@@ -127,8 +127,9 @@ vm_defaults = {
 # image for all NixOS VMs). For per-VM packages use the first-class `nixos`
 # block instead of `image`; each such VM gets its OWN image (`<name>.qcow2`)
 # built by `make nixos-images` (which first runs `make nixos-sync`,
-# the generated Terraform -> Nix bridge). The flake ref must be a local `path:`
-# (see `nixos_flake_ref` in ansible/inventory/host_vars/<host>/main.yml).
+# the generated Terraform -> Nix bridge). The flake source is fixed in Ansible
+# (`ansible/nix-flake`); its shared output is selected by `nixos_templates[].attr`
+# (default `template`) in ansible/inventory/host_vars/<host>/main.yml.
 #
 # MULTI-HOST PLACEMENT: this file is the ONE `vms` map for the unit
 # `pve_cluster_1`. A unit may span several PVE hosts (a cluster): each VM's
