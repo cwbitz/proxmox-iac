@@ -1,7 +1,3 @@
-# terraform-docs configuration: generate the module README from the module's
-# variables/outputs so docs stay in sync with code (`make tf-docs`).
-# CI runs `terraform-docs --config .terraform-docs.yml --output-check <module>`.
-
 formatter: markdown table
 output:
   file: README.md

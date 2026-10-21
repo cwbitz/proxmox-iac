@@ -23,24 +23,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Terraform expression: emit the per-VM NixOS settings as JSON. `jsonencode`
-# makes the console output trivially parseable (it is then double-encoded as a
-# quoted string by `terraform console`).
 EXPR = (
     "jsonencode([for n, v in var.vms : "
     "{ name = n, packages = v.nixos.packages, docker = v.nixos.docker, "
     "node_exporter = coalesce(v.node_exporter, var.vm_defaults.node_exporter, true), "
-    # The VM's static address (ip_cidr without the prefix), so the NixOS image can
-    # pin node_exporter's single listen address instead of the 0.0.0.0 default.
-    # `ip_cidr` is `optional(string, "")`, so a DHCP VM passes the empty-string
-    # test — `coalesce(v.ip_cidr, "")` would ERROR here (coalesce rejects an empty
-    # string result), which is why both lines below test the attribute directly.
     'ip = (v.ip_cidr == "" ? "" : split("/", v.ip_cidr)[0]), '
     'upgrade_policy = coalesce(v.upgrade_policy, var.vm_defaults.upgrade_policy, "off"), '
     'upgrade_time = coalesce(v.upgrade_time, var.vm_defaults.upgrade_time, "03:00"), '
     "swap_size_gb = coalesce(v.swap_size_gb, var.vm_defaults.swap_size_gb, 0), "
-    # DHCP only when the VM has NO static IP+gateway; a static VM must not let
-    # NixOS' default DHCP add a second address on the cloud-init-configured NIC.
     'dhcp = (v.ip_cidr == "" && v.gateway == "") } '
     "if try(v.nixos, null) != null])"
 )
@@ -60,8 +50,6 @@ def run_console(tg: str, unit_dir: str) -> str:
     out = proc.stdout.strip()
     if not out:
         raise SystemExit("ERROR: empty output from `terraform console`")
-    # `terraform console` prints the value on the last non-empty line; it can
-    # print warnings earlier, so take the last line.
     return out.splitlines()[-1].strip()
 
 
@@ -96,8 +84,6 @@ def normalize(vms: list) -> list:
             raise SystemExit(f"ERROR: {name}.node_exporter must be a boolean")
         ip = str(vm.get("ip", "") or "").strip()
         if ip:
-            # The flake pins node_exporter's listen address to it, so a bad value
-            # must fail here (at bridge generation) instead of at image build.
             try:
                 ipaddress.ip_address(ip)
             except ValueError:

@@ -17,5 +17,11 @@
   "search.exclude": {
     "**/ansible/collections/": true,
     "**/ansible/.ansible/": true
-  }
+  },
+  "yaml.disableSchemaDetection": [
+    "**/host_vars/**/*.yml",
+    "**/host_vars/**/*.yaml",
+    "**/group_vars/**/*.yml",
+    "**/group_vars/**/*.yaml"
+  ]
 }

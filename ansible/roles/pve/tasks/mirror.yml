@@ -1,10 +1,4 @@
 ---
-# Switch the PVE host's Debian base apt sources to a CN mirror.
-# Only the standard Debian archive hosts (deb.debian.org / security.debian.org,
-# one-line and deb822) are redirected. Proxmox repositories are never touched.
-# Enabled when package_mirror_provider (tuna|ustc) or package_mirror_base_url is configured;
-# both empty => official repositories are kept as-is.
-
 - name: Assert a valid mirror provider
   ansible.builtin.assert:
     that:
@@ -39,7 +33,6 @@
         path: /etc/apt/sources.list.d/debian.sources
       register: mirror_deb822_target
 
-    # --- one-line style sources.list ----------------------------------------
     - name: Rewrite the one-line Debian sources.list to the mirror
       ansible.builtin.replace:
         path: /etc/apt/sources.list
@@ -61,7 +54,6 @@
       when:
         - mirror_oneline_target.stat.exists
 
-    # --- deb822 style sources.list.d/debian.sources --------------------------
     - name: Rewrite the deb822 Debian URIs to the mirror
       ansible.builtin.replace:
         path: /etc/apt/sources.list.d/debian.sources

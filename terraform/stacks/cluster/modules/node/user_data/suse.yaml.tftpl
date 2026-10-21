@@ -1,7 +1,6 @@
 #cloud-config
 # openSUSE Leap first-boot bootstrap (zypper + systemd). The Leap Minimal VM
-# root filesystem is expanded by cloud-init growpart (the old templates used
-# virt-resize for this).
+# root filesystem is expanded by cloud-init growpart.
 hostname: ${hostname}
 timezone: ${timezone}
 disable_root: false

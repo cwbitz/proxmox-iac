@@ -258,7 +258,7 @@ the target is enforced. Verified matrix (needs a state backup first):
   `unencrypted` fallback and re-encrypt on the next write.
 - **Key-provider rollover (PBKDF2 ↔ OpenBao)**: both providers are declared and
   named `state` so the `fallback` finds the existing metadata
-  (`key_provider.<type>.state`); the old names must not change.
+  (`key_provider.<type>.state`); those names must not change.
 - **Rolling back encryption**: the `*-rollback` templates make `unencrypted`
   primary with the previous provider as fallback; the next write is plaintext
   (e.g. to run Terraform), or restore from an unencrypted backup.

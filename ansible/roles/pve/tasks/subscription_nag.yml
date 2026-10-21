@@ -1,7 +1,4 @@
 ---
-# Remove the "no subscription" popup by patching the JS check (version-proof:
-# both known patterns are replaced; no-op when absent).
-
 - name: Locate Proxmox subscription-check script(s) by content fingerprint
   ansible.builtin.command: >-
     grep -rls --include="*.js" --

@@ -11,10 +11,6 @@
       pveversion not found -- this playbook must only run on hosts in the
       'all_clusters' inventory group.
 
-# --- Fresh-install guard ---------------------------------------------------
-# With the guard on, the upgrade only runs when no guest is RUNNING (a stopped
-# template does not block). `make upgrade` forces it (guard off).
-
 - name: Count running guests (fresh-install guard)
   ansible.builtin.shell:
     cmd: >-
@@ -40,8 +36,6 @@
       Running guests detected -- dist-upgrade skipped by the fresh-install
       guard. Use 'make upgrade' to force on production nodes.
   when: require_fresh_install and not run_upgrade
-
-# --- Online upgrade --------------------------------------------------------
 
 - name: Perform online upgrade
   when: run_upgrade

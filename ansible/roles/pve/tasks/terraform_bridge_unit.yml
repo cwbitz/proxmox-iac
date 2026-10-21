@@ -1,12 +1,4 @@
 ---
-# Per-unit worker for terraform_bridge.yml. Provided vars from the caller:
-#   unit            -- the Terraform unit (env) name
-#   endpoint_scheme -- https (that unit's api_endpoint_scheme)
-#   endpoint_port   -- 8006 (that unit's api_endpoint_port)
-#   cluster_mode    -- cluster_mode_enabled of that unit
-#   cluster_leader  -- cluster_mode_leader of that unit (PVE node name; may be empty)
-# `node_topology` (all hosts, with .env) is set by the caller.
-
 - name: "Resolve unit node names (unit {{ unit }})"
   ansible.builtin.set_fact:
     unit_node_names: >-

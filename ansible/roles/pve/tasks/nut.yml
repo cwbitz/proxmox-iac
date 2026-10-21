@@ -1,6 +1,4 @@
 ---
-# Secrets (auto-generated into this host's vault via the shared helpers).
-
 - name: Ensure NUT secrets exist in this host's vault
   ansible.builtin.include_role:
     name: helpers
@@ -21,8 +19,6 @@
       Distribute vault_nut_slave_password to every self-managed NUT slave (HAOS,
       TrueNAS, RPi) so they can authenticate to this master's 'slave' account.
 
-# --- Software ----------------------------------------------------------------
-
 - name: Install NUT server and client packages
   ansible.builtin.apt:
     name:
@@ -32,10 +28,6 @@
     update_cache: true
     cache_valid_time: 3600
   when: install_nut
-
-# --- Hardware detection ------------------------------------------------------
-# nut-scanner inspects the USB bus; if no supported UPS is found the UPS
-# configuration is skipped.
 
 - name: Scan for supported UPS hardware (nut-scanner)
   ansible.builtin.shell:
@@ -77,8 +69,6 @@
       The driver is bundled with the nut-server package; install it or override
       nut_driver.
   when: nut_ups_found
-
-# --- UPS configuration (only when a supported UPS is present) ----------------
 
 - name: Configure NUT master
   when: nut_ups_found

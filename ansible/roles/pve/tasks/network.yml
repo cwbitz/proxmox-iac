@@ -1,9 +1,4 @@
 ---
-# Make every vmbr* bridge VLAN-aware (needed for vlan_id on VM NICs).
-# The change is written to /etc/network/interfaces but APPLYING it is left to
-# you: run `ifreload -a` from the console or at the next reboot (reloading the
-# management bridge mid-play would drop the SSH connection).
-
 - name: Render /etc/network/interfaces with VLAN-aware vmbr bridges
   ansible.builtin.shell:
     cmd: >-

@@ -1,19 +1,12 @@
 ---
-# PCIe/GPU passthrough preparation (opt-in via pcie_passthrough_enabled).
-# If the BIOS prerequisites (CPU virt + IOMMU) are missing it warns and skips,
-# changing nothing. Device->VM assignment is done at the VM layer
-# (Terraform/PVE), not here.
-
 - name: Configure PCIe/GPU passthrough
   when: pcie_passthrough_enabled | default(false)
   block:
-    # --- Device inventory -> host vfio ids + PVE resource-mapping entries -----
     - name: Resolve the PVE node name and host vfio device ids
       ansible.builtin.set_fact:
         passthrough_node: "{{ ansible_facts.hostname | default(inventory_hostname) }}"
         pci_device_ids: "{{ (pcie_passthrough_devices | default([], true)) | map(attribute='vendor_device') | list }}"
 
-    # --- BIOS prerequisite detection (gate) ---------------------------------
     - name: Check CPU virtualization extensions (vmx/svm)
       ansible.builtin.command: grep -E "vmx|svm" /proc/cpuinfo
       changed_when: false
@@ -27,8 +20,6 @@
       register: pcie_iommu_groups
 
     - name: Read the kernel ring buffer for IOMMU evidence (DMAR / AMD-Vi)
-      # No shell pipe: `dmesg | grep -q` would SIGPIPE dmesg and (with pipefail)
-      # report a false negative. Read once and test the text in Jinja instead.
       ansible.builtin.command: dmesg
       changed_when: false
       failed_when: false
@@ -57,12 +48,6 @@
           dmesg_DMAR/AMD-Vi={{ pcie_iommu_dmesg_ok }})
       when: not pcie_prereqs_ok
 
-    # Detect the per-device PVE mapping properties directly from sysfs so the
-    # operator does not have to hand-write them and PVE's own hardware-change
-    # validation passes. PVE's `map` string needs `id`, `node`, `path`,
-    # `subsystem-id` and `iommugroup` (note: NO dash — PVE rejects a mapping
-    # whose `iommugroup` is missing when a VM references it). Emits one full
-    # map string per device, in `pcie_passthrough_devices` order.
     - name: Detect PVE mapping properties (subsystem-id + IOMMU group) per device
       ansible.builtin.shell:
         cmd: |
@@ -82,7 +67,6 @@
       when: pcie_prereqs_ok
       # noqa: command-instead-of-shell (reads sysfs, no module equivalent)
 
-    # --- Kernel cmdline + VFIO (only when prerequisites pass) ----------------
     - name: Detect IOMMU flavor (intel_iommu vs amd_iommu)
       ansible.builtin.shell: grep -q "GenuineIntel" /proc/cpuinfo && echo intel || echo amd
       changed_when: false
@@ -119,10 +103,6 @@
         - pcie_prereqs_ok
         - pci_device_ids | default([]) | length > 0
 
-    # Load vfio-pci EARLY (from the initramfs) so it claims the passed-through
-    # functions before in-tree drivers (nouveau, snd_hda_intel, ...). Without
-    # this, vfio-pci only loads on demand and a device already claimed by
-    # snd_hda_intel (e.g. the GPU HDMI audio function) is never rebound.
     - name: Ensure the vfio modules load early from the initramfs
       ansible.builtin.lineinfile:
         path: /etc/initramfs-tools/modules
@@ -166,17 +146,6 @@
         - pcie_prereqs_ok
         - ignore_pcie_msrs | default(false)
 
-    # --- Blacklist: auto-detect the safe set + guard dangerous entries -------
-    # The in-tree driver that owns (or would own) a passed-through device is the
-    # only blacklist candidate. Blacklisting a driver that ALSO owns a device we
-    # are NOT passing through (boot NVMe, SATA, console GPU, onboard audio, ...)
-    # can take the host down, so those are never auto-blacklisted and an explicit
-    # attempt is refused unless the operator forces it.
-    #
-    # `vfio_blacklist_drivers` is now OPTIONAL:
-    #   * unset  -> auto: the exclusive owner drivers (safe), shared ones skipped
-    #   * set    -> used verbatim, but the shared-driver guard still applies
-    # Override the guard with `vfio_blacklist_allow_host_shared_drivers: true`.
     - name: Analyze driver ownership of the passthrough devices
       ansible.builtin.shell:
         cmd: |
@@ -256,7 +225,7 @@
           passed through (boot disk / management NIC / console / onboard audio).
           Blacklisting it would take those host devices down. Remove it, or set
           vfio_blacklist_allow_host_shared_drivers: true to override at your own
-          risk (renamed to make clear it is about drivers SHARED WITH THE HOST).
+          risk (that flag is about drivers SHARED WITH THE HOST).
       when:
         - pcie_prereqs_ok
         - not (vfio_blacklist_allow_host_shared_drivers | default(false))
@@ -294,15 +263,6 @@
         - pcie_prereqs_ok
         - (vfio_blacklist_effective | default([])) | length == 0
 
-    # --- Advisory prechecks (do not change the host) -------------------------
-    # Surface conditions that make a VM FAIL TO START, early and with an
-    # actionable message. Default = WARN; upgrade to FAIL with
-    #   -e pcie_passthrough_strict=true
-    # (same warn-first philosophy as the kernel/BIOS prerequisite gate above).
-
-    # 1) IOMMU-group viability: a VFIO group is usable by a VM only when ALL its
-    #    members are passed to that VM (or otherwise isolated). A co-member left
-    #    on the host makes `qm start` fail with "group not viable".
     - name: Precheck IOMMU-group viability (group members vs passthrough list)
       ansible.builtin.shell:
         cmd: |
@@ -356,9 +316,6 @@
         - (pcie_group_precheck.stdout_lines | default([])) | length > 0
         - pcie_passthrough_strict | default(false)
 
-    # 2) Built-in drivers: `blacklist` only blocks module autoload, so it has no
-    #    effect on a driver compiled into the kernel. Also, `options vfio-pci
-    #    ids=` only applies when vfio-pci is a loadable module.
     - name: Precheck for built-in drivers (blacklist / vfio-pci options useless)
       ansible.builtin.shell:
         cmd: |
@@ -401,7 +358,6 @@
         - (pcie_builtin_precheck.stdout_lines | default([])) | length > 0
         - pcie_passthrough_strict | default(false)
 
-    # --- PVE resource mappings (so VMs reference a name, not a BDF) ----------
     - name: List existing PVE PCI resource mappings
       ansible.builtin.command: pvesh get /cluster/mapping/pci --output-format json
       changed_when: false
@@ -436,11 +392,6 @@
         - pcie_prereqs_ok
         - item.name not in (pci_mapping_ids | default([]))
 
-    # Compare the FULL detected map string, not just the device path: the
-    # `iommugroup` (and `subsystem-id`) can change independently of the BDF
-    # (BIOS/kernel/hardware change), and a stale value makes `qm start` fail
-    # with "PCI device mapping invalid (hardware probably changed):
-    # 'iommugroup' does not match". Keep the mapping converged to sysfs.
     - name: Update PVE PCI resource mappings whose detected properties changed
       ansible.builtin.command: >-
         pvesh set /cluster/mapping/pci/{{ item.name }}
@@ -464,8 +415,6 @@
           'ls /sys/kernel/iommu_groups'.
       when: pcie_prereqs_ok
 
-# Refresh the Terraform resource-mapping bridge (now includes the mappings just
-# created/updated above) so a following `make vm-fleet` can reference them.
 - name: Refresh the Terraform resource-mapping bridge (PCI/USB passthrough)
   ansible.builtin.import_tasks: mapping_bridge.yml
   tags: [passthrough, mapping_bridge]

@@ -1,11 +1,3 @@
-# mise tasks — thin wrappers over the Make targets. The Makefile remains the
-# single source of truth for the actual logic; toolchain pins stay in
-# `.tool-versions` (do NOT add a [tools] section here).
-#
-# Usage: mise run <task>   (e.g. `mise run install`, `mise run apply`)
-# For VAR=value overrides (TF=, ENCRYPTION=, VAULT_FILE=, ...) call make
-# directly, e.g. `make plan TF=tofu`.
-
 [tasks.install]
 description = "Install control-node prerequisites + Ansible collections"
 run = "make install"

@@ -1,17 +1,4 @@
 ---
-# Generate the per-unit Terraform bridge on the control node from ALL PVE hosts.
-#
-# Each independent PVE unit (a cluster, or a single node) = ONE env dir
-# terraform/envs/<unit>/ with its own state. This task writes, per unit:
-#   * <unit>/inventory.auto.tfvars -> endpoint + nodes (SSH host + VM storage)
-# The api_token is written by rbac.yml; the resource mappings by mapping_bridge.yml.
-# Terraform/Terragrunt auto-loads *.auto.tfvars in the unit dir, so no host data
-# is restated in the operator tfvars. The unit name is the `terraform_env` var of
-# the host's cluster group (group_vars/pve_cluster_<N>/main.yml).
-#
-# The unit's endpoint/cluster policy is resolved from a host OF THAT UNIT, so each
-# cluster reads its own group_vars (never another unit's values).
-
 - name: Assert every PVE host sets a VM storage (no default)
   ansible.builtin.assert:
     that:
@@ -96,8 +83,6 @@
     loop_var: unit
     label: "{{ unit }}"
   vars:
-    # Per-unit policy: resolved from THIS unit's first host, so every cluster reads
-    # its own group_vars/pve_cluster_<N>/main.yml (never another unit's values).
     unit_first_host: >-
       {{ host_env | dict2items | selectattr('value', 'equalto', unit)
          | map(attribute='key') | list | sort | first }}
@@ -107,8 +92,6 @@
     cluster_leader: "{{ hostvars[unit_first_host].cluster_mode_leader | default('', true) }}"
   run_once: true
 
-# Keep the resource-mapping bridge fresh on every base run (mappings may have
-# been created by a previous passthrough run).
 - name: Generate the Terraform resource-mapping bridge (PCI/USB passthrough)
   ansible.builtin.import_tasks: mapping_bridge.yml
   tags: [base, terraform_bridge, mapping_bridge]

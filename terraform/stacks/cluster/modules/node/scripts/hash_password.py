@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-# Terraform external data source helper: compute a SHA-512 crypt password hash
-# ($6$...) from a plaintext password, so the cloud-init snippet stores only the
-# hash (never the plaintext). Invoked by modules/node via `data "external"`.
-#
-# Input (stdin, JSON): {"password": "<plaintext>", "salt": "<16 chars>"}
-# Output (stdout, JSON): {"hash": "$6$..."}  (empty password => empty hash)
-#
-# The caller passes a DETERMINISTIC salt (derived from the VM name) so the hash
-# is stable across plans (no perpetual diff).
 import json
 import subprocess
 import sys

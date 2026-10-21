@@ -110,7 +110,7 @@ runcmd:
   - dnf -y install ${join(" ", packages)} || { echo "[bootstrap] base package install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - systemctl enable --now qemu-guest-agent || { echo "[bootstrap] qemu-guest-agent enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
 %{ if node_exporter }
-  # prometheus-node-exporter (EPEL). The package was renamed across releases
+  # prometheus-node-exporter (EPEL). The package name differs by release
   # (EL8/9: golang-github-prometheus-node-exporter; EL10/Fedora: node-exporter),
   # so install/service resolution is best-effort across both names. Default ON;
   # opt out with vms.<name>.node_exporter = false.

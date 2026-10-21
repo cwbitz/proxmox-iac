@@ -1,11 +1,4 @@
 ---
-# PVE apt repositories are configured BEFORE the Debian base mirror: the
-# enterprise repos return 401 without a subscription, so they must be removed
-# before ANY apt-cache refresh (the mirror slice refreshes the cache when the
-# Debian sources change, which would otherwise fail on the 401s).
-
-# Detect the Debian codename (PVE maps 1:1 to its Debian base).
-
 - name: Detect PVE Debian codename from OS facts
   ansible.builtin.set_fact:
     debian_codename: "{{ ansible_facts.distribution_release | lower }}"
@@ -32,11 +25,6 @@
     no_subscription_repo_source: >-
       deb {{ package_repo_scheme }}://{{ repo.download }}/{{ repo.path }}
       {{ debian_codename }} pve-no-subscription
-
-# --- Repositories ----------------------------------------------------------
-# Remove every Proxmox enterprise apt source (pve-enterprise AND ceph, both
-# one-line .list and deb822 .sources) and enable the no-subscription repo,
-# which also provides proxmox-backup-server.
 
 - name: Find Proxmox enterprise apt source files
   ansible.builtin.find:
@@ -65,10 +53,6 @@
     filename: pve-no-subscription
     state: present
   when: no_subscription_repo_enabled
-
-# Debian base apt mirror (only the standard Debian archive is redirected,
-# never the Proxmox repositories). Runs after the enterprise removal so its
-# conditional apt-cache refresh cannot hit the 401s.
 
 - name: Configure the Debian base apt mirror
   ansible.builtin.import_tasks: mirror.yml

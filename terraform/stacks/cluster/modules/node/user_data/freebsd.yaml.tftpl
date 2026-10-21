@@ -64,9 +64,8 @@ runcmd:
 %{ endif }
 %{ if node_exporter }
   # node_exporter (default ON; opt out with vms.<name>.node_exporter = false).
-  # The FreeBSD port origin is `sysutils/node_exporter` (it was renamed from
-  # `sysutils/prometheus-node-exporter`, which no longer exists) and it installs
-  # the service as `node_exporter`.
+  # The FreeBSD port origin is `sysutils/node_exporter` and it installs the
+  # service as `node_exporter`.
   - env ASSUME_ALWAYS_YES=yes pkg update -f
   - env ASSUME_ALWAYS_YES=yes pkg install -y sysutils/node_exporter || { echo "[bootstrap] node_exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - sysrc node_exporter_enable="YES"

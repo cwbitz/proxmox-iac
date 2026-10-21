@@ -1,13 +1,4 @@
 ---
-# Generate the per-unit Terraform resource-mapping bridge from the PVE
-# cluster-wide resource-mapping tables (PCI + USB). One file per unit:
-#   terraform/envs/<unit>/passthrough.auto.tfvars.json
-# Read-only and idempotent, so it is safe to run any time. Invoked by:
-#   * terraform_bridge.yml (base slice)  -> always refresh the bridge;
-#   * passthrough.yml (passthrough slice)-> refresh right after mappings change.
-# Terraform auto-loads it into var.pci_mappings / var.usb_mappings; VMs then
-# reference a passed-through device by NAME and never hardcode a BDF.
-
 - name: Resolve the host -> unit map (when not already known)
   ansible.builtin.set_fact:
     host_env: >-
