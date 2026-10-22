@@ -402,7 +402,7 @@ host-init: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster p
 		echo "host config exists: $$d/main.yml"; \
 	fi; \
 	if [ ! -s "$$d/vault.yml" ]; then \
-		python3 $(CURDIR)/scripts/render_clean_template.py $(ANS_DIR)/inventory/host_vars/example/vault.yml.example "$$d/vault.yml"; \
+		python3 $(CURDIR)/scripts/render_clean_template.py --strip-blank-lines $(ANS_DIR)/inventory/host_vars/example/vault.yml.example "$$d/vault.yml"; \
 		ansible-vault encrypt "$$d/vault.yml"; \
 		echo "encrypted host vault created: $$d/vault.yml"; \
 	else \
