@@ -1641,3 +1641,49 @@ Safety notes:
 | Ansible can't find a host | The PVE host is in `ansible/inventory/hosts.yml` (in a cluster group under `all_clusters`); VMs are NOT in the Ansible inventory |
 | No qemu-agent data in PVE | Guest agent enabled in VM options (module sets it); service must be started inside the VM |
 | Subscription popup reappears | Re-run `make pve` (or `--tags nag`) after a PVE upgrade (replace keeps a backup) |
+## Manual verification on a disposable host
+
+The cases `tests/` cannot cover: they need a real PVE host, the provider API and
+destructive steps. Run them on a disposable host (or throwaway cluster unit) with
+its own Terraform state backend and a dedicated `iac@pve` token, read-only checks
+first, destructive ones last, and evidence under
+`/tmp/opencode/test-run-<stamp>/artifacts/<case>/`, redacted. The expected result
+is the contract — a deviation is a defect to record, not a reason to skip.
+
+### Terraform
+
+- [ ] `make init` + `make plan` on a fresh unit produce the expected resource set;
+      `make apply` creates it and a second `make plan` is empty.
+- [ ] `terraform.tfvars.example` covers every operator variable (`make lint` runs
+      `audit_tfvars.py`); the real `terraform.tfvars` and the bootstrap
+      `*.auto.tfvars` stay gitignored.
+- [ ] State is encrypted and locked as documented; `make lock-save` / `make
+      lock-restore` round-trip without touching the resources.
+- [ ] A `destroy` of the test unit removes every resource it created (no orphaned
+      disks, bridges or tokens) and leaves the rest of the cluster alone.
+- [ ] `make fmt` and `terraform validate` are clean after a documented knob change.
+
+### PVE host
+
+- [ ] `make host-bootstrap`: `iac` created with passwordless sudo and the configured
+      keys; the `iac@pve` user and token exist with the documented privileges; a
+      second run changes nothing.
+- [ ] `make pve` converges the host (packages, subscription nag, networking, NUT,
+      mirrors) and a second run is `changed=0`.
+- [ ] The host's secrets live in the vault (`0600`, encrypted) and `-vvv` shows no
+      value; the token bridge file is not tracked by git.
+
+### VM fleet
+
+- [ ] `make vm-fleet` converges the declared fleet; every VM is visible in PVE and
+      reachable over SSH, and a second run reports no change.
+- [ ] Cloud-init runs (user, keys, network) and a resized VM picks up the new
+      memory/cores after the documented restart.
+- [ ] A GPU/USB passthrough VM boots with the guest driver from
+      `docs/passthrough.md`.
+- [ ] The documented backup path produces a guest backup that can be restored into
+      the test unit.
+- [ ] `make lint` and `make test` are green; `git ls-files` shows only `example/`
+      under `ansible/inventory/host_vars`.
+- [ ] `AGENTS.md`, `docs/` and this runbook match observed behaviour; a
+      contradiction is recorded as a defect.
