@@ -9,8 +9,8 @@
 # target it, and the Terraform bridges aggregate all hosts), and each child group
 # is ONE cluster unit (`pve_cluster_1`, `pve_cluster_2`, ...); that unit's policy
 # lives in `group_vars/pve_cluster_<N>/`.
-# No connection user is set here: ansible.cfg supplies the default and the pve
-# playbook probes the working credential per host.
+# No connection user is set here: bootstrap.yml probes the working credential
+# per host, then site.yml uses the static iac account from group_vars/all.
 all_clusters:
   children:
     pve_cluster_1:

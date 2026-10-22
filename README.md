@@ -24,8 +24,9 @@ their own projects.
 
 ```
 make deploy
-  ├── host-bootstrap    ansible/playbooks/pve.yml        (hosts: all_clusters, inventory/hosts.yml)
-  │     └── roles/pve  base/users/sshd/repo/nag/rbac/network + upgrade + nut + pbs
+  ├── host-bootstrap    ansible/playbooks/bootstrap.yml + site.yml  (hosts: all_clusters, inventory/hosts.yml)
+  │     ├── bootstrap.yml  probe root/iac + users (create iac)
+  │     └── site.yml       roles/pve: base/sshd/repo/nag/rbac/network + upgrade + nut + pbs
   │           └── PVE RBAC: iac@pve token + <ssh_identities.admin.user>@pam (Administrator)
   └── vm-fleet    terragrunt -> terraform/envs/<unit>   (bpg/proxmox)
         ├── VM resource + user-data snippet   (for_each over the vms map)
@@ -56,7 +57,7 @@ Core design decisions:
   customization (timezone / NTP / mirror / packages / qemu-guest-agent) is
   injected by the per-OS-family cloud-init user-data. The only exception is
   NixOS (control-node Nix builder).
-- **One playbook + one role for PVE**: `pve.yml` (hosts `all_clusters`) + `roles/pve`;
+- **Two playbooks + one role for PVE**: `bootstrap.yml` (probe + iac account) then `site.yml` (static iac, hosts `all_clusters`) + `roles/pve`;
   slices are selected with tags (`--tags base`, `--tags nut`, ...).
 - **Secret isolation**: `terraform/envs/<unit>/terraform.tfvars` is gitignored; the vault password and
   the `iac@pve` API token stay outside the repo (env vars /
@@ -82,8 +83,8 @@ proxmox-iac/
 │   ├── backends/               # S3 backend configs (*.tfbackend.example)
 │   └── examples/               # per-OS vms copy-paste examples
 ├── ansible/
-│   ├── inventory/            # hosts.yml (local, from .example) + group_vars/{all_clusters,pve_cluster_N} + host_vars/
-│   ├── playbooks/             # pve.yml (the only playbook)
+│   ├── inventory/            # hosts.yml (local, from .example) + group_vars/{all,pve_cluster_N} + host_vars/
+│   ├── playbooks/             # bootstrap.yml + site.yml (the only playbooks)
 │   ├── roles/pve/             # device-as-role (the only role)
 │   ├── requirements.yml       # collections
 │   └── ansible.cfg
@@ -153,8 +154,8 @@ make vm-fleet
 > inside every VM, so shared data keeps consistent ownership), and 6000..6499 is
 > reserved for service/automation accounts (host-only). Per-host user values are
 > set in
-> `ansible/inventory/host_vars/<host>/main.yml`. `-e ansible_user=root
-> -e ansible_password=...` remains a supported alternative. The control-node
+> `ansible/inventory/host_vars/<host>/main.yml`. `bootstrap.yml` probes the
+> working credential; `site.yml` uses the static `iac` account. The control-node
 > toolchain (`python` + `ansible-core`) is pinned in `.tool-versions`
 > (`mise install` or `asdf install`); `sshpass`, `passlib` and `Keychain` are
 > installed by `make install`.
@@ -165,6 +166,7 @@ make vm-fleet
 |---------|---------|
 | `make host-init` | Scaffold one host: `hosts.yml` entry + `host_vars/<host>/` + the cluster policy |
 | `make host-bootstrap` | **Path A**: PVE host bootstrap — base, upgrade, NUT, PBS-local + storage |
+| `make bootstrap` | Probe root/iac and create/repair the `iac` account (`bootstrap.yml`) |
 | `make vm-fleet` | **Path B**: create VMs (Terraform) + per-VM backup jobs; alias of `apply` |
 | `make pve` | PVE host (users, base, upgrade, NUT, PBS-local + storage) |
 | `make plan/apply/destroy` | Terraform plan / apply / destroy for `ENV=<unit>` |

@@ -85,14 +85,14 @@ define SSH_AGENT_PREPARE
 	$(ANS_PLAY) -i $(INV) $(SSH_AGENT_LOAD_PLAYBOOK)
 endef
 
-HELP_TARGETS := install host-init host-bootstrap hostkey-init vault-init vault-edit vault-view \
+HELP_TARGETS := install host-init bootstrap host-bootstrap hostkey-init vault-init vault-edit vault-view \
                 deploy init fmt plan apply destroy \
                 lock-restore lock-save state-key tf-lint tf-docs \
                 agent-setup ssh-agent-load vm-fleet pve upgrade nixos-sync nixos-images \
                 help
 
 .PHONY: help lock-restore lock-save state-key init fmt plan apply destroy tf-lint tf-docs \
-        agent-setup install host-init host-bootstrap hostkey-init vm-fleet pve upgrade deploy \
+        agent-setup install host-init bootstrap host-bootstrap hostkey-init vm-fleet pve upgrade deploy \
         nixos-images nixos-sync ssh-agent-load vault-init vault-edit vault-view
 
 .PHONY: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections \
@@ -147,17 +147,19 @@ apply: agent-ensure init ## Apply the unit (creates VMs + backup jobs)
 destroy: agent-ensure init ## Destroy all resources of the unit
 	@$(SSH_AGENT_RUN) $(TG) --working-dir $(UNIT_DIR) run -- destroy
 
-host-bootstrap: vault-init validate-knobs install agent-fallback ## Path A: PVE host bootstrap (base, upgrade, NUT, PBS-local); ANS_EXTRA=<extra -e vars>; REFRESH=1 refreshes host keys first
+bootstrap: vault-init validate-knobs install agent-fallback ## Bootstrap: probe root/iac and create the iac automation account; ANS_EXTRA=<extra -e vars>
 	@echo ""
-	@echo "!! Connection user is SELECTED PER HOST (localhost probe), trying:"
-	@echo "!!   root password -> root agent key -> iac password -> iac agent key"
-	@echo "!! Root PASSWORD (fresh host, filled once): vault_host_root_password in"
-	@echo "!!   host_vars/<host>/vault.yml (make vault-edit)."
-	@echo "!! KEY auth uses the Keychain ssh-agent, started automatically when needed"
-	@echo "!!   (or run 'make ssh-agent-load' to load keys explicitly)."
+	@echo "!! Bootstrap probes each PVE host: root password -> root agent key -> iac password -> iac agent key"
+	@echo "!! Root PASSWORD (fresh host): vault_host_root_password in host_vars/<host>/vault.yml"
+	@echo "!! KEY auth uses the Keychain ssh-agent (started automatically when needed)"
 	@echo ""
-	@if [ -n "$(REFRESH)" ]; then $(MAKE) --no-print-directory hostkey-init; fi
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml $(ANS_EXTRA)
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/bootstrap.yml $(ANS_EXTRA)
+
+pve: bootstrap ## PVE host (iac bootstrap + base, upgrade, NUT, PBS-local + storage); ANS_EXTRA=<extra -e vars>
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml $(ANS_EXTRA)
+
+host-bootstrap: pve ## Path A: PVE host bootstrap + full host baseline; ANS_EXTRA=<extra -e vars>; REFRESH=1 refreshes host keys first
+
 
 vm-fleet: apply ## Path B: create VMs (equivalent to `apply`; Terraform cloud-init injects users/groups/keys/hardening)
 	@echo "vm-fleet done: VMs created; backup jobs + RBAC managed by Terraform"
@@ -348,17 +350,15 @@ hostkey-init: vault-init ## Refresh every managed host's SSH host key in known_h
 	done; \
 	echo "host keys refreshed in $$nh"
 
-pve: vault-init validate-knobs install agent-fallback ## PVE host (users, base, upgrade, NUT, PBS-local + storage); ANS_EXTRA=<extra -e vars>
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml $(ANS_EXTRA)
 
-upgrade: vault-init install agent-fallback ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
+upgrade: bootstrap ## PVE online dist-upgrade (forced; reboots interrupt running VMs)
 	@echo ""
 	@echo "!! WARNING: 'make upgrade' FORCES dist-upgrade on the target nodes."
 	@echo "!!          Nodes with running VMs will be REBOOTED and those VMs interrupted."
 	@echo "!!          Recommended: run on a fresh install BEFORE creating VMs."
 	@echo "!!          For production, target one node at a time: --limit <host>"
 	@echo ""
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/pve.yml -e require_fresh_install=false $(ANS_EXTRA)
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml -e require_fresh_install=false --tags upgrade $(ANS_EXTRA)
 
 nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignored; see AGENTS.md -> Conventions)
 	@python3 $(ANS_DIR)/nix-flake/scripts/gen_vms.py \

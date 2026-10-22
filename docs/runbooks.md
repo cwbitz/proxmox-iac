@@ -58,7 +58,7 @@ make vault-init
 #    on the PVE host; no Nix toolchain is needed on the control node.
 
 # 3) First bootstrap on a fresh PVE host: fill root credentials ONCE, then run.
-#    The playbook probes every host and picks root (password then agent key) if
+#    The bootstrap playbook probes every host and picks root (password then agent key) if
 #    reachable, otherwise the 'iac' user (password then agent key). After
 #    hardening, root PASSWORD login stops working — subsequent runs use the
 #    'iac' user (or a root key loaded in the Keychain ssh-agent).
@@ -93,7 +93,7 @@ An inventory is three layers (all created by `make host-init UNIT=<cluster>`):
 - `host_vars/<host>/main.yml` — the per-host knobs (below).
 
 The shared identity wiring lives in the committed
-`group_vars/all_clusters/main.yml`; no operator input.
+`group_vars/all/main.yml`; no operator input.
 
 The PVE host keeps its user-facing variables in TWO files:
 
@@ -104,7 +104,7 @@ The PVE host keeps its user-facing variables in TWO files:
   names/key paths (`host_admin_username`,
   `host_{iac,admin,root}_ssh_{pub,priv}key_file`, which also feed
   the shared `ssh_identities` wiring in the committed
-  `group_vars/all_clusters/main.yml`). Root
+  `group_vars/all/main.yml`). Root
   SSH policy is `permit_root_login` in `host_vars/<host>/main.yml`
   (`prohibit-password` default = key-only root |
   `no` = root SSH disabled, root key not installed); a configured root key under
@@ -393,9 +393,9 @@ The single PVE playbook selects slices with tags (`--tags ...`):
 ```bash
 make pve  # full PVE host (all slices)
 ansible-playbook -i ansible/inventory/hosts.yml \
-  ansible/playbooks/pve.yml --tags nut   # just the NUT slice
+  ansible/playbooks/site.yml --tags nut   # just the NUT slice
 ansible-playbook -i ansible/inventory/hosts.yml \
-  ansible/playbooks/pve.yml --tags repo  # base: just the apt repos
+  ansible/playbooks/site.yml --tags repo  # base: just the apt repos
 ```
 
 ## Automation Paths
@@ -406,16 +406,16 @@ decoupled: `host-bootstrap` (Ansible, the PVE host) runs before `vm-fleet`
 
 **Path A — PVE host bootstrap** (bare metal, BEFORE creating VMs)
 ```bash
-make host-bootstrap    # pve: base/users, guarded upgrade, NUT, PBS-local
-                 # + PBS storage registration
+make host-bootstrap    # bootstrap.yml (iac) + site.yml: base, guarded upgrade,
+                 # NUT, PBS-local + PBS storage registration
 ```
-- Connection user is selected PER HOST by a localhost probe, trying root first
-  (`vault_host_root_password`, then the root key via the Keychain ssh-agent) and
-  then the `iac` user (password then agent key). A host with no working
-  credential fails loudly. `vault_host_root_password` lives in
+- The bootstrap play selects the connection user PER HOST by a localhost probe,
+  trying root first (`vault_host_root_password`, then the root key via the
+  Keychain ssh-agent) and then the `iac` user (password then agent key). A host
+  with no working credential fails loudly. `vault_host_root_password` lives in
   `host_vars/<host>/vault.yml`; KEY auth (root and iac) uses the Keychain
-  ssh-agent (keys loaded by `make ssh-agent-load`).
-  `-e ansible_user=root ...` remains an override.
+  ssh-agent (keys loaded by `make ssh-agent-load`). After bootstrap, `site.yml`
+  uses the static `iac` account from `group_vars/all`.
 - Prints the `iac@pve` API token secret once and persists it to
   `terraform/envs/<unit>/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
 
@@ -935,7 +935,7 @@ Proxmox minor-version upgrades are performed with `apt dist-upgrade` (never
 plain `apt upgrade`), followed by a reboot when a new kernel was installed.
 This is part of the pve playbook (upgrade slice):
 
-- Playbook: `ansible/playbooks/pve.yml` (hosts: `pve`)
+- Playbook: `ansible/playbooks/site.yml` (hosts: `all_clusters`)
 - Role: `ansible/roles/pve` (upgrade slice, guarded)
 
 Recommended timing — **fresh install, before creating any VM**:
@@ -952,7 +952,7 @@ On-demand upgrade of existing (production) nodes:
 ```bash
 make upgrade  # FORCED; prints a risk warning first
 ansible-playbook -i ansible/inventory/hosts.yml \
-  ansible/playbooks/pve.yml --limit pve-node-1 -e require_fresh_install=false
+  ansible/playbooks/site.yml --limit pve-node-1 -e require_fresh_install=false
 ```
 
 Behavior:
@@ -1047,8 +1047,8 @@ registers PVE resource mappings; VMs then reference a device by mapping
 
 ```bash
 make pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # base + passthrough
-# NOTE: do NOT use `--tags passthrough` — the connection-probe tasks are
-# untagged and would be skipped. --skip-tags keeps probe + base + passthrough.
+# NOTE: do NOT use `--tags passthrough` — the site preflight is untagged and
+# would be skipped. --skip-tags keeps the preflight + base + passthrough.
 ```
 
 A **reboot is required** (kernel cmdline + vfio early load); the slice does not
@@ -1448,7 +1448,7 @@ mapping but is not validated by the bridge; prefer the mapping.
 
 ## NUT (UPS power) — master only
 
-Playbook: `ansible/playbooks/pve.yml` (hosts: `pve`).
+Playbook: `ansible/playbooks/site.yml` (hosts: `all_clusters`).
 Role: `ansible/roles/pve` (nut slice; `--tags nut` for a solo run).
 
 - The **PVE host is the only NUT master** (netserver) for the single UPS

@@ -64,7 +64,7 @@ This project manages EXACTLY TWO layers:
 
 1. **PVE hypervisor host** (bare metal, `ansible/inventory/hosts.yml` under
    `all_clusters`) —
-   the only Ansible-managed device. Playbook `pve.yml`, role `pve`.
+   the only Ansible-managed device. Playbooks `bootstrap.yml` (probe + `iac` account) and `site.yml` (static `iac` connection), role `pve`.
 2. **VMs on that host** (created by Terraform) — fully owned by Terraform;
    VMs are NEVER Ansible-managed (no automation account on VMs, no `ans-vm`
    base). cloud-init injects the operator user at creation.
@@ -121,7 +121,7 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   `cluster_mode_enabled` / `cluster_mode_leader`) lives in that cluster's
   `group_vars/pve_cluster_<N>/main.yml` (local only, `*.example` committed) and is
   read ONCE per unit — never per host; and the committed
-  `group_vars/all_clusters/main.yml` holds only the identity wiring. The role
+  `group_vars/all/main.yml` holds only the identity wiring. The role
   MUST NOT restate their default values in `defaults/`. Every task that reads such
   a knob supplies its own safe fallback inline (`pcie_passthrough_enabled |
   default(false)`, `vfio_blacklist_drivers | default([])`, `sshd_hardening_enabled |
@@ -192,7 +192,7 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   value is never mirrored through the vault. `group_vars/pve_cluster_<N>/main.yml`
   (per cluster: `terraform_env` + API endpoint + cluster mode) is likewise
   local-only with a committed `*.example`, while the shared
-  `group_vars/all_clusters/main.yml` (identity wiring) IS committed.
+  `group_vars/all/main.yml` (identity wiring) IS committed.
 
 ## Roadmap / Future Work (decided, not fully implemented)
 

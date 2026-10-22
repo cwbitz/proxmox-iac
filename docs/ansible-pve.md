@@ -1,47 +1,45 @@
 # Ansible: PVE host management
 
-Playbook `ansible/playbooks/pve.yml` + role `ansible/roles/pve` orchestrate the ONE
-managed device (the PVE hypervisor host). Conventions and the operator-facing
+Playbooks `ansible/playbooks/bootstrap.yml` + `ansible/playbooks/site.yml` and role
+`ansible/roles/pve` orchestrate the ONE managed device (the PVE hypervisor host). Conventions and the operator-facing
 contract for the Ansible side live here; procedures are in `runbooks.md`.
 
 ## Playbook & role structure
 
-- **One playbook + one role for the single managed device (PVE)**: `pve.yml`
-  (hosts `all_clusters`) + `roles/pve`. The role's `tasks/main.yml` dispatches
+- **Two playbooks + one role for the single managed device (PVE)**:
+  `bootstrap.yml` probes root/iac and runs the `users` slice to create the
+  `iac` account; `site.yml` uses the static `iac` connection from
+  `group_vars/all` and runs `roles/pve`. The role's `tasks/main.yml` dispatches
   per-concern task files via **static `import_tasks` + tags** (tag
   inheritance): umbrella `--tags base` runs the whole base;
-  per-concern tags (`time` / `users` / `sshd` / `repo` / `nag` / `monitoring` /
-  `rbac` / `network`) target one slice; other slices keep a single noun tag
+  per-concern tags (`time` / `sshd` / `repo` / `nag` / `monitoring` /
+  `rbac` / `network`) target one slice; `users` runs in `bootstrap.yml`, not in
+  `site.yml`; other slices keep a single noun tag
   (`upgrade` / `nut` / `pbs` / `passthrough`). Adding a slice =
   add one task file + one `import_tasks` line in `main.yml` (reserved future
   slices: cluster / ceph / ha / watchdog are documented there, NOT implemented).
-  `pve.yml` is the single execution entry (`make pve`).
+  `make pve` runs `bootstrap.yml` first, then `site.yml`.
 - **All device logic lives in the single `roles/pve` role** (one role for the one
   managed device): `roles/pve/tasks/*.yml` plus the `pve_*` role-internal
   variables. Do NOT introduce a shared `common` role.
 
 ## Connection selection (per-host probe)
 
-- **Connection selection (per-host probe)**: `pve.yml` starts with a localhost
-  play that probes EVERY host in `groups['all_clusters']` and picks a working credential
-  per host, in order: `root` password (`vault_host_root_password`), `root` key via
-  the Keychain ssh-agent, `iac` password (`vault_host_iac_password`), then
-  `iac` key via the Keychain ssh-agent. All key probes use `BatchMode`;
-  root/iac KEY auth always goes through the agent, so there is no key-path
-  variable. `make ssh-agent-load`
-  loads the PVE OS-user private keys into the agent; the private-key paths are
-  recorded EXPLICITLY in the per-host `main.yml`
-  (`host_{iac,admin,root}_ssh_privkey_file`, next to their
-  public-key counterparts) — the private path is recorded explicitly rather than
-  derived from the public one, so the agent's key set is precise and unambiguous.
-  A host with no working credential fails loudly (the probe is the authoritative
-  credential check; `preflight.yml` only asserts cluster quorum).
-  The chosen connection vars are injected per-run with `add_host`,
-  so hosts.yml does NOT set a connection user; the fallback default
-  `remote_user = iac` lives in `ansible.cfg`, and no flags are needed. Do NOT add
-  a static `ssh_identity` / `ansible_user` / `ansible_ssh_private_key_file` block
-  to group_vars: the probe injects the per-host credential (including the root
-  fallback), and a static private-key path would apply the iac key to root.
+- **Connection selection (bootstrap probe, then static iac)**: `bootstrap.yml`
+  starts with a localhost play that probes EVERY host in `groups['all_clusters']`
+  and picks a working credential per host, in order: `root` password
+  (`vault_host_root_password`), `root` key via the Keychain ssh-agent, `iac`
+  password (`vault_host_iac_password`), then `iac` key via the Keychain
+  ssh-agent. All key probes use `BatchMode`; root/iac KEY auth always goes
+  through the agent. `make ssh-agent-load` loads the PVE OS-user private keys;
+  the private-key paths are recorded explicitly in the per-host `main.yml`
+  (`host_{iac,admin,root}_ssh_privkey_file`). A host with no working credential
+  fails loudly. The chosen bootstrap vars are injected with `add_host`, so
+  `bootstrap.yml` can create the iac account even on a root-only host.
+  After bootstrap, `site.yml` uses the static `ssh_identity: iac` wiring from
+  `group_vars/all` (`ansible_user` / `ansible_become` / key/password), exactly
+  like the other IaC projects. `hosts.yml` does NOT set a connection user;
+  the fallback `remote_user = iac` lives in `ansible.cfg`.
   Password auth is non-interactive via `sshpass`; `deploy` is idempotent and
   re-runnable. `hosts.yml` is local-only (gitignored, like `host_vars/`); the
   committed template is `inventory/hosts.yml.example` (the group skeleton, with no
@@ -165,7 +163,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   identity account names and key paths) are consolidated in
   `inventory/host_vars/<host>/main.yml` (operator-maintained; see the example).
   The shared SSH connection wiring (`ssh_identities`)
-  lives in `inventory/group_vars/all_clusters/main.yml`. Only credentials stay in
+  lives in `inventory/group_vars/all/main.yml`. Only credentials stay in
   the encrypted per-host `vault.yml` (`vault_host_root_password`, the generated
   `vault_host_{admin,iac}_password`); every non-secret value — account names,
   key paths, UIDs, toggles — is inline in `main.yml`, never mirrored through the

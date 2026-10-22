@@ -2,6 +2,7 @@
 - name: "Preflight: verify the managed hosts are configured"
   hosts: localhost
   connection: local
+  become: false
   gather_facts: false
   tags: [always]
   tasks:
@@ -23,13 +24,13 @@
       loop_control:
         label: "{{ item }}"
 
-- name: "Probe connectivity and select the connection user (per PVE host)"
+- name: "Probe connectivity and select the bootstrap connection (per PVE host)"
   hosts: localhost
   gather_facts: false
   become: false
   tags: [always]
   vars:
-    probe_ssh_opts: "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5"
+    probe_ssh_opts: "-o StrictHostKeyChecking=accept-new -o ConnectTimeout=5"
   tasks:
     - name: "[Preflight] Assert a supported ansible-core engine on the control node"
       ansible.builtin.assert:
@@ -44,7 +45,7 @@
           untested newer engine, set ansible_core_allow_untested=true.
         quiet: true
 
-    - name: "Probe every PVE host (root, then iac; password then agent key)"
+    - name: "[Bootstrap] Probe every PVE host (root, then iac; password then key)"
       ansible.builtin.shell: |
         set -u
         addr="{{ hostvars[probe_host].ansible_host | default(probe_host) }}"
@@ -81,7 +82,7 @@
       register: pve_probe
       # noqa: command-instead-of-shell (sshpass needs an inline SSHPASS env var)
 
-    - name: "Fail when a PVE host has no usable credential"
+    - name: "[Bootstrap] Fail when a PVE host has no usable credential"
       ansible.builtin.assert:
         that:
           - (probe_result.stdout | default('none') | trim) != 'none'
@@ -97,7 +98,7 @@
         loop_var: probe_result
         label: "{{ probe_result.probe_host }}"
 
-    - name: "Select the connection profile per host"
+    - name: "[Bootstrap] Select the connection profile per host"
       ansible.builtin.add_host:
         name: "{{ probe_result.probe_host }}"
         ansible_user: >-
@@ -116,9 +117,17 @@
         loop_var: probe_result
         label: "{{ probe_result.probe_host }}"
 
-- name: "PVE hypervisor (users + base + upgrade + NUT + PBS + templates)"
+- name: "Bootstrap the iac automation account"
   hosts: all_clusters
   gather_facts: true
   become: true
-  roles:
-    - role: pve
+  tasks:
+    - name: "[Bootstrap] Preflight the PVE cluster inventory"
+      ansible.builtin.include_role:
+        name: pve
+        tasks_from: preflight
+
+    - name: "[Bootstrap] Provision the iac automation account"
+      ansible.builtin.include_role:
+        name: pve
+        tasks_from: users

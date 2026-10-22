@@ -7,10 +7,6 @@
   ansible.builtin.import_tasks: time.yml
   tags: [base, time]
 
-- name: Provision standard users (iac / admin)
-  ansible.builtin.import_tasks: users.yml
-  tags: [base, users]
-
 - name: Harden sshd
   ansible.builtin.import_tasks: sshd_harden.yml
   tags: [base, sshd]

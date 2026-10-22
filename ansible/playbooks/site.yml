@@ -1,0 +1,54 @@
+---
+- name: "Preflight: verify the managed hosts are configured"
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  tags: [always]
+  tasks:
+    - name: "[Preflight] Require a real management address for every host"
+      ansible.builtin.assert:
+        that:
+          - (hostvars[item].ansible_host | default('', true) | string | trim | length) > 0
+          - >-
+            (hostvars[item].ansible_host | default('', true) | string | trim)
+            is not match('(?i)^(change_?me|todo)')
+        fail_msg: |-
+          { item }: ansible_host is
+          '{ hostvars[item].ansible_host | default('<unset>', true) }', which is not a
+          usable management address. Set the real address in the gitignored
+          ansible/inventory/hosts.yml, or re-scaffold the host:
+            make host-init HOST={{ item }} HOST_IP=<management-ip>
+        quiet: true
+      loop: "{{ groups['all_clusters'] | default([]) }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: "[Preflight] Assert a supported ansible-core engine on the control node"
+      ansible.builtin.assert:
+        that:
+          - ansible_version.full is version(ansible_core_min_version | default('2.19.0'), '>=')
+          - (ansible_version.full is version(ansible_core_max_version | default('2.20.0'), '<')) or (ansible_core_allow_untested | default(false) | bool)
+        fail_msg: >-
+          ansible-core {{ ansible_version.full }} is outside the supported range
+          [{{ ansible_core_min_version | default('2.19.0') }},
+          {{ ansible_core_max_version | default('2.20.0') }}). Install the pinned
+          toolchain (mise install / make install) or, if you knowingly accept an
+          untested newer engine, set ansible_core_allow_untested=true.
+        quiet: true
+
+    - name: "[Preflight] Require the static iac account for the site play"
+      ansible.builtin.assert:
+        that:
+          - ssh_user == 'iac'
+        fail_msg: >-
+          site.yml requires the static iac connection from group_vars/all.
+          Bootstrap the host first with `make host-bootstrap` (or `make bootstrap`).
+        quiet: true
+
+- name: "PVE hypervisor (base + upgrade + NUT + PBS + templates)"
+  hosts: all_clusters
+  gather_facts: true
+  become: true
+  roles:
+    - role: pve

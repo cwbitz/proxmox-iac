@@ -8,7 +8,7 @@ audit (run by ``make lint`` / CI) keeps that true:
 
 * **Presence** — every operator knob, i.e. every variable declared in
   ``ansible/roles/*/defaults/main.yml`` or ``ansible/inventory/group_vars/
-  all_clusters/main.yml``, must be an active entry in the example.
+  all/main.yml``, must be an active entry in the example.
 * **Value** — its example value must equal the EFFECTIVE default (group_vars wins
   over the role default), so scaffolding a host is behaviour-neutral.
 * **Derived knobs** — a knob whose value is derived from another variable at run
@@ -59,7 +59,6 @@ EXAMPLE = "ansible/inventory/host_vars/example/main.yml"
 SCAN_GLOBS = [
     "ansible/roles/*/defaults/main.yml",
     "ansible/inventory/group_vars/all/main.yml",
-    "ansible/inventory/group_vars/all_clusters/main.yml",
 ]
 
 

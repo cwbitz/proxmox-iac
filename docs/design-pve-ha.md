@@ -113,9 +113,9 @@ Turn the hosts into one PVE cluster. **Gated default-off**
 (`cluster_mode_enabled: false` in the cluster's `group_vars/pve_cluster_<N>/main.yml`).
 
 - New orchestration play `ansible/playbooks/pve-cluster.yml` (the single entry,
-  analogous to `pve.yml`), NOT a per-host slice: cluster formation is an
+  analogous to `site.yml`), NOT a per-host slice: cluster formation is an
   ordered, one-shot, multi-host operation.
-  - Play 1 (localhost): reuse the connection probe style from `pve.yml` to pick
+  - Play 1 (localhost): reuse the connection probe style from `bootstrap.yml` to pick
     the connection user per host.
   - Play 2 (leader, `run_once`): `pvecm create <name>` when not yet in a
     cluster. Leader = first host in the sorted cluster group, or an explicit
@@ -185,7 +185,7 @@ documented fallback only.
 ## 6. Interaction with existing repo conventions
 
 - **One playbook per concern**: cluster formation gets its own
-  `pve-cluster.yml`; the per-host `pve.yml` role stays unchanged except the
+  `pve-cluster.yml`; the per-host `site.yml` role stays unchanged except the
   reserved slices being filled in later. Do NOT fold cross-host ordering into
   the per-host role.
 - **Gates default-off**: `cluster_mode_enabled`, and later HA/ceph toggles,
