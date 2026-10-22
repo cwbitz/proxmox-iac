@@ -68,6 +68,8 @@ jobs:
         run: cp ansible/inventory/hosts.yml.example ansible/inventory/hosts.yml
       - name: Ansible lint / syntax
         run: make lint
+      - name: Unit tests (pytest)
+        run: make test
       - name: YAML lint
         run: yamllint -c .yamllint ansible terraform .github renovate.json
   gitleaks:

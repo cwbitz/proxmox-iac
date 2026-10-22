@@ -52,7 +52,8 @@ version is `VERSION` (bootstrapped at `0.1.0`).
    `terraform/envs/*/terraform.tfvars.example` covering every declared operator
    variable), `scripts/check_repo_privacy.py` (rejects tracked local-only trees,
    credential files and real addresses or host names; project constants go in
-   `.privacy-allowlist`), and `terraform fmt` / `terraform validate`.
+   `.privacy-allowlist`), `make test` (the helper unit suite), and `terraform fmt` /
+   `terraform validate`.
 3. Stop and report the diff for review — do not commit.
 
 ## Language Convention

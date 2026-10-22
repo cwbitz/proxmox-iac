@@ -183,8 +183,8 @@ still run it.
 
 - **CI** (`.github/workflows/ci.yml`): `terraform` fmt/validate, Ansible
   syntax-check + ansible-lint + yamllint, the repository privacy check,
-  `gitleaks`, the Keychain pin check, and (on Renovate PRs) the per-tool
-  provider-lock refresh jobs.
+  `gitleaks`, the helper unit suite (`make test`), the Keychain pin check, and
+  (on Renovate PRs) the per-tool provider-lock refresh jobs.
 - **Releases** (`.github/workflows/release-please.yml`): release-please opens a
   release PR (version + `CHANGELOG.md`) on `main`; merge it after CI passes to
   tag `vX.Y.Z`. It authenticates with a three-level fallback — GitHub App

@@ -315,6 +315,10 @@ check-ssh-agent: ensure-keychain
 
 install: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections ensure-keychain ## Install the pinned toolchain, collections, and control-node dependencies
 
+.PHONY: test
+test: ## Run the unit tests for the control-node helpers
+	pytest -q tests
+
 lint: vault-init validate-knobs install
 	@for p in $(ANS_DIR)/playbooks/*.yml; do \
 		$(ANS_PLAY) --syntax-check -i $(INV) "$$p" || exit 1; \
