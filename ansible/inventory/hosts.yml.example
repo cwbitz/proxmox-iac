@@ -20,5 +20,5 @@ all_clusters:
     # Add a second, independent cluster:
     # pve_cluster_2:
     #   hosts:
-    #     pve-prod-4:
+    #     pve-4:
     #       ansible_host: 192.0.2.14
