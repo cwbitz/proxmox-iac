@@ -382,7 +382,7 @@ nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignore
 nixos-images: vault-init install nixos-sync agent-fallback ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos_templates.yml $(ANS_EXTRA)
 
-host-init: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster policy + the inventory entry (HOST default pve-node-1, UNIT default pve_cluster_1, HOST_IP default CHANGE_ME_HOST_IP)
+host-init: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster policy + the inventory entry (HOST default pve-node-1, UNIT default pve_cluster_1, HOST_IP default CHANGE_ME_HOST_IP), FORCE=1 replaces an existing entry
 	@host="$(HOST)"; host="$${host:-pve-node-1}"; \
 	unit="$(UNIT)"; unit="$${unit:-pve_cluster_1}"; \
 	ip="$(HOST_IP)"; [ -n "$$ip" ] || ip="CHANGE_ME_HOST_IP"; \
@@ -408,7 +408,7 @@ host-init: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster p
 	else \
 		echo "host vault exists: $$d/vault.yml"; \
 	fi; \
-	python3 $(CURDIR)/scripts/ensure_inventory_host.py $(INV) "$$host" --group "$$unit" --ansible-host "$$ip"; \
+	python3 $(CURDIR)/scripts/ensure_inventory_host.py $(INV) "$$host" --group "$$unit" --ansible-host "$$ip" $(if $(FORCE),--force); \
 	printf '%s\n' \
 		"" \
 		"Scaffold ready: $(INV) (host $$host in cluster $$unit, ansible_host: $$ip)" \
