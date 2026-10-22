@@ -4,6 +4,7 @@
   gather_facts: false
   become: false
   vars:
+    ansible_become: false
     pve_hosts: "{{ groups['all_clusters'] | default([]) }}"
   tasks:
     - name: "Assert the Keychain ssh-agent is reachable in this shell"

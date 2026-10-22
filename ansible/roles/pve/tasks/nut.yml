@@ -13,6 +13,9 @@
 
 - name: Remind distributing vault_nut_slave_password to self-managed slaves
   delegate_to: localhost
+  become: false
+  vars:
+    ansible_become: false
   run_once: true
   ansible.builtin.debug:
     msg: >-

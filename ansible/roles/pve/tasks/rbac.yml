@@ -99,6 +99,8 @@
 - name: Persist the iac API token to the unit's generated gitignored tfvars file
   delegate_to: localhost
   become: false
+  vars:
+    ansible_become: false
   ansible.builtin.copy:
     dest: "{{ terraform_envs_dir }}/{{ terraform_env }}/ansible.auto.tfvars"
     content: |
@@ -112,6 +114,9 @@
 
 - name: Print the iac API token secret (save to tfvars / env if needed)
   delegate_to: localhost
+  become: false
+  vars:
+    ansible_become: false
   run_once: true
   ansible.builtin.debug:
     msg: >-

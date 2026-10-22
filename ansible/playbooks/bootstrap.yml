@@ -1,6 +1,8 @@
 ---
 - name: "Preflight: verify the managed hosts are configured"
   hosts: localhost
+  vars:
+    ansible_become: false
   connection: local
   become: false
   gather_facts: false
@@ -30,6 +32,7 @@
   become: false
   tags: [always]
   vars:
+    ansible_become: false
     probe_ssh_opts: "-o StrictHostKeyChecking=accept-new -o ConnectTimeout=5"
   tasks:
     - name: "[Preflight] Assert a supported ansible-core engine on the control node"

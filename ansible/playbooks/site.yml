@@ -1,6 +1,8 @@
 ---
 - name: "Preflight: verify the managed hosts are configured"
   hosts: localhost
+  vars:
+    ansible_become: false
   connection: local
   become: false
   gather_facts: false

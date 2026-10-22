@@ -37,6 +37,8 @@
         path: "{{ playbook_dir }}/../nix-flake/generated/vms.json"
       delegate_to: localhost
       become: false
+      vars:
+        ansible_become: false
       run_once: true
       register: nixos_vms_bridge
 
@@ -249,6 +251,8 @@
         mode: "0644"
       delegate_to: localhost
       become: false
+      vars:
+        ansible_become: false
 
     - name: Copy the flake archive to the PVE host
       ansible.builtin.copy:

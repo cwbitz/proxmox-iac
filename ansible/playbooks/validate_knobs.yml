@@ -1,6 +1,8 @@
 ---
 - name: Validate the operator knob schema
   hosts: localhost
+  vars:
+    ansible_become: false
   connection: local
   gather_facts: false
   tasks:
