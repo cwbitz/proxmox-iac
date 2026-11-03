@@ -12,3 +12,23 @@ api_endpoint_port: "" # [OPTIONAL] API port; empty => 8006
 # needs >= 3 hosts for corosync quorum); false => the hosts are independent nodes.
 cluster_mode_enabled: false
 cluster_mode_leader: "" # [OPTIONAL] PVE node name of the leader; empty => the unit's first node
+
+# Guest tag styling for the PVE GUI (cluster-wide `tag-style`, applied by the
+# `datacenter` slice of the pve role). Tag NAMES are NOT defined here: a tag
+# exists because some `vms.<name>.tags` entry in Terraform declares it. This map
+# only styles the tags you care about; a tag with no entry keeps PVE's
+# text-derived color. `colors` entries are `<tag>:<rrggbb>[:<rrggbb>]` (hex
+# WITHOUT '#', lowercase tag). shape=full renders the tag NAME on a chip, since
+# a dot-only `circle` cannot be legible in both the light and the dark GUI theme.
+vm_tag_style:
+  shape: full # [OPTIONAL] circle | dense | full | none (default full)
+  ordering: config # [OPTIONAL] config | alphabetical (default config)
+  colors: # [OPTIONAL] per-tag colors; [] => every tag uses PVE's derived color
+    - role-storage:1565c0:ffffff
+    - role-docker:2e7d32:ffffff
+    - role-dev:6a1b9a:ffffff
+    - role-builder:c75000:ffffff
+    - role-nas:ad1457:ffffff
+    - role-desktop:625c00:ffffff
+    - env-prod:26a69a:000000
+    - env-dev:ffca28:000000

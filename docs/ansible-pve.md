@@ -13,7 +13,8 @@ contract for the Ansible side live here; procedures are in `runbooks.md`.
   per-concern task files via **static `import_tasks` + tags** (tag
   inheritance): umbrella `--tags base` runs the whole base;
   per-concern tags (`time` / `sshd` / `repo` / `nag` / `monitoring` /
-  `rbac` / `network`) target one slice; `users` runs in `bootstrap.yml`, not in
+  `datacenter` / `rbac` / `network`) target one slice; `users` runs in
+  `bootstrap.yml`, not in
   `site.yml`; other slices keep a single noun tag
   (`upgrade` / `nut` / `pbs` / `passthrough`). Adding a slice =
   add one task file + one `import_tasks` line in `main.yml` (reserved future
@@ -201,8 +202,9 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   RBAC on day-0: (a) the **`iac@pve` bootstrap API token**, granted a
   least-privilege **custom role** (`TerraformProvisioner`): all VM.* + Datastore.*
   + `Sys.Audit`, plus the PVE 9 privileges the bpg provider needs to create
-  VMs: `SDN.Audit`/`SDN.Use` (attach a bridge), `Sys.Modify` (set VM `tags`,
-  the provider always adds `vm_base`), and `Mapping.Audit`/`Mapping.Use`
+  VMs: `SDN.Audit`/`SDN.Use` (attach a bridge), `Sys.Modify` (set the VM
+  `tags`, i.e. the typed `role-`/`env-` dimensions), and
+  `Mapping.Audit`/`Mapping.Use`
   (PCI passthrough resource mappings). `VM.Monitor` does not exist in PVE 9. The
   provider manages no RBAC, so no `Permissions.Modify` is needed),
   whose secret is persisted to the gitignored
@@ -219,6 +221,38 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   (fresh-install guard) + kernel-change reboot; once the newest kernel is
   booted it also purges Proxmox kernels older than the running one
   (`remove_old_kernels`).
+
+## Datacenter options (tag style)
+
+- **Datacenter tag style (pve role `datacenter` slice, operator knob)**: writes
+  the cluster-wide `tag-style` into `/etc/pve/datacenter.cfg` via
+  `pvesh set /cluster/options` (never a file edit — `pmxcfs` does not take an
+  atomic rename). The value comes from the unit's cluster policy
+  (`group_vars/pve_cluster_<N>/main.yml`):
+
+  ```yaml
+  vm_tag_style:
+    shape: full        # circle | dense | full | none
+    ordering: config   # config | alphabetical
+    colors:            # optional; <tag>:<bg>[:<text>], hex WITHOUT '#'
+      - role-storage:1565c0:ffffff
+      - env-prod:26a69a:000000
+  ```
+
+  `shape`/`ordering`/`colors` are all optional — the role falls back to
+  `full` / `config` / no colors (`vm_tag_style_defaults` in
+  `roles/pve/vars/main.yml`), so the slice still runs with no knob at all, and
+  an invalid entry fails a dedicated `assert` with the offending value. Tag
+  NAMES are not listed anywhere in Ansible on purpose: a tag exists because
+  Terraform's `vms.<name>.tags` declares it, and a tag without a `colors` entry
+  simply keeps PVE's text-derived color (see `docs/terraform-vms.md` -> Tags).
+  `shape=full` renders the tag NAME on a chip, because a dot-only `circle`
+  cannot be legible in both the light and the dark GUI theme (a dot needs
+  >=3:1 against `#fff` and against the dark panel, which pins luminance to
+  ~0.075..0.30 and leaves no hue separation). Colors are chosen as: dark chips
+  with a white label for `role-*`, light chips with a black label for `env-*`,
+  so the environment dimension also reads on the dark theme. The task compares
+  the four managed components and reports `changed=0` on a re-run.
 
 ## Host networking
 

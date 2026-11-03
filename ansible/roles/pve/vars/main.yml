@@ -125,3 +125,41 @@ nix_substituters:
   - "https://cache.nixos.org/"
 
 vm_image_iso_dir: /var/lib/vz/template/iso
+
+# Guest tag styling for the cluster-wide `tag-style` (datacenter.cfg), applied
+# by the `datacenter` slice. The OPERATOR knob is `vm_tag_style` in the unit's
+# cluster policy (`group_vars/pve_cluster_<N>/main.yml`); what follows is only
+# its safe fallback, so the role still runs when the knob is absent.
+#
+# Tag NAMES are deliberately NOT defined here: a tag exists because a
+# `vms.<name>.tags` entry in Terraform declares it. `colors` only styles the
+# ones you care about - any other tag keeps PVE's text-derived color, so an
+# invented tag is never rejected or left unstyled by mistake.
+#
+# Shape `full` renders the tag NAME on a chip, because a dot-only (`circle`)
+# encoding cannot be legible in both the light and the dark GUI theme: a dot
+# needs >=3:1 against white AND against the dark panel, which pins luminance to
+# ~0.075..0.30 and leaves almost no hue separation.
+vm_tag_style_defaults:
+  shape: full
+  ordering: config
+  colors: []
+
+vm_tag_style_effective: >-
+  {{
+    vm_tag_style_defaults
+    | combine(vm_tag_style | default({}, true), recursive=True)
+  }}
+
+# PVE property string for `pvesh set /cluster/options --tag-style`. Colors are
+# `<tag>:<bg>[:<text>]` with hex WITHOUT '#'; the text color is explicit so a
+# light chip keeps a readable label.
+vm_tag_style_value: >-
+  {{
+    ['case-sensitive=0',
+     'ordering=' ~ vm_tag_style_effective.ordering,
+     'shape=' ~ vm_tag_style_effective.shape]
+    + (['color-map=' ~ (vm_tag_style_effective.colors | join(';'))]
+       if (vm_tag_style_effective.colors | length) > 0 else [])
+    | join(',')
+  }}

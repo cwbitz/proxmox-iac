@@ -1,0 +1,48 @@
+---
+- name: Assert the guest tag style knob
+  ansible.builtin.assert:
+    that:
+      - vm_tag_style_effective.shape in ['circle', 'dense', 'full', 'none']
+      - vm_tag_style_effective.ordering in ['config', 'alphabetical']
+      - vm_tag_style_effective.colors is sequence
+      - >-
+        (vm_tag_style_effective.colors
+         | select('match', '^[a-z0-9_][a-z0-9_+.\-]*:[0-9a-f]{6}(:[0-9a-f]{6})?$')
+         | list | length) == (vm_tag_style_effective.colors | length)
+    fail_msg: >-
+      vm_tag_style is invalid: shape must be circle|dense|full|none, ordering
+      config|alphabetical, and every colors entry must look like
+      '<tag>:<rrggbb>[:<rrggbb>]' (hex WITHOUT '#', lowercase tag). Got
+      {{ vm_tag_style_effective | to_json }}
+    quiet: true
+
+- name: Read the datacenter options
+  ansible.builtin.command: pvesh get /cluster/options --output-format json
+  changed_when: false
+  register: datacenter_options
+
+- name: Compute the current tag style
+  ansible.builtin.set_fact:
+    datacenter_tag_style_current: >-
+      {{ (datacenter_options.stdout | from_json).get('tag-style', {}) }}
+
+- name: Compute the tag-style drift (only the components managed here)
+  ansible.builtin.set_fact:
+    datacenter_tag_style_drift: >-
+      {{
+        (datacenter_tag_style_current.get('case-sensitive', 0) | int) != 0
+        or (datacenter_tag_style_current.get('ordering', 'alphabetical')) != vm_tag_style_effective.ordering
+        or (datacenter_tag_style_current.get('shape', 'circle')) != vm_tag_style_effective.shape
+        or (datacenter_tag_style_current.get('color-map', '')) != (vm_tag_style_effective.colors | join(';'))
+      }}
+
+- name: Apply the tag style (shape, ordering, per-tag colors)
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - set
+      - /cluster/options
+      - --tag-style
+      - "{{ vm_tag_style_value }}"
+  when: datacenter_tag_style_drift | bool
+  changed_when: true

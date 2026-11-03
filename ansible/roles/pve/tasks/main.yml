@@ -31,6 +31,10 @@
   ansible.builtin.import_tasks: network.yml
   tags: [base, network]
 
+- name: Configure the datacenter tag style (guest tag taxonomy colors)
+  ansible.builtin.import_tasks: datacenter.yml
+  tags: [base, datacenter]
+
 - name: Generate the Terraform inventory bridge (node / datastore / templates)
   ansible.builtin.import_tasks: terraform_bridge.yml
   tags: [base, terraform_bridge]
