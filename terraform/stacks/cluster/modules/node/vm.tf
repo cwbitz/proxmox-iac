@@ -27,7 +27,7 @@ resource "proxmox_virtual_environment_vm" "this" {
   name            = each.key
   node_name       = var.node_hostname
   vm_id           = each.value.vm_id
-  tags            = concat(["vm_base"], each.value.tags)
+  tags            = each.value.tags
   on_boot         = each.value.on_boot
   started         = each.value.started
   bios            = each.value.bios
@@ -73,6 +73,20 @@ resource "proxmox_virtual_environment_vm" "this" {
       ])
       error_message = "vms.<name>.passthrough references a PVE resource mapping that belongs to a DIFFERENT node than the VM. Place the VM on that node or choose a mapping registered on this node."
     }
+
+    # Optional tag discipline (`vm_tag_prefixes`): every tag must carry one of
+    # the declared dimension prefixes, and no two tags may share a dimension.
+    # A variable validation cannot read another variable, so this lives here.
+    precondition {
+      condition = (
+        length(var.vm_tag_prefixes) == 0
+        || (
+          !contains(local.vm_tag_matched_prefix[each.key], "")
+          && length(distinct(local.vm_tag_matched_prefix[each.key])) == length(each.value.tags)
+        )
+      )
+      error_message = "vms.<name>.tags: with vm_tag_prefixes = [${join(", ", var.vm_tag_prefixes)}] every tag must start with one of those prefixes and each prefix may appear at most once (e.g. one role-* and one env-*)."
+    }
   }
 
   operating_system {
@@ -87,6 +101,9 @@ resource "proxmox_virtual_environment_vm" "this" {
 
   memory {
     dedicated = each.value.memory_mb
+    # Balloon minimum (PVE `balloon`); auto-ballooning uses PVE's default
+    # `shares` weight, so a value below dedicated lets pvestatd reclaim memory.
+    floating = each.value.memory_floating_mb
   }
 
   disk {

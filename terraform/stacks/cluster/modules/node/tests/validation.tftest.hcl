@@ -42,11 +42,13 @@ variables {
       file_name = "debian-13-generic.qcow2"
     }
   }
+  vm_tag_prefixes = ["role-", "env-"]
   vms = {
     vm1 = {
       vm_id     = 100
       node_name = "pve-test"
       image     = "debian-13-generic"
+      tags      = ["role-test", "env-dev"]
     }
   }
 }
@@ -64,6 +66,7 @@ run "rejects_both_image_and_nixos" {
         node_name = "pve-test"
         image     = "debian-13-generic"
         nixos     = { packages = [] }
+        tags      = ["role-test", "env-dev"]
       }
     }
   }
@@ -79,8 +82,141 @@ run "rejects_static_ip_without_gateway" {
         node_name = "pve-test"
         image     = "debian-13-generic"
         ip_cidr   = "192.0.2.21/24"
+        tags      = ["role-test", "env-dev"]
       }
     }
   }
   expect_failures = [var.vms]
+}
+
+run "rejects_consumer_dimension" {
+  command = plan
+  variables {
+    vms = {
+      vm1 = {
+        vm_id     = 100
+        node_name = "pve-test"
+        image     = "debian-13-generic"
+        tags      = ["role-builder", "env-prod", "consumer-openwrt"]
+      }
+    }
+  }
+  expect_failures = [proxmox_virtual_environment_vm.this]
+}
+
+run "rejects_unprefixed_tag" {
+  command = plan
+  variables {
+    vms = {
+      vm1 = {
+        vm_id     = 100
+        node_name = "pve-test"
+        image     = "debian-13-generic"
+        tags      = ["role-docker", "env-prod", "host"]
+      }
+    }
+  }
+  expect_failures = [proxmox_virtual_environment_vm.this]
+}
+
+run "rejects_pve_invalid_tag_characters" {
+  command = plan
+  variables {
+    vms = {
+      vm1 = {
+        vm_id     = 100
+        node_name = "pve-test"
+        image     = "debian-13-generic"
+        tags      = ["role:docker", "env-prod"]
+      }
+    }
+  }
+  expect_failures = [var.vms]
+}
+
+run "rejects_duplicate_tag" {
+  command = plan
+  variables {
+    vms = {
+      vm1 = {
+        vm_id     = 100
+        node_name = "pve-test"
+        image     = "debian-13-generic"
+        tags      = ["role-docker", "env-prod", "env-prod"]
+      }
+    }
+  }
+  expect_failures = [var.vms]
+}
+
+run "rejects_two_values_in_one_dimension" {
+  command = plan
+  variables {
+    vms = {
+      vm1 = {
+        vm_id     = 100
+        node_name = "pve-test"
+        image     = "debian-13-generic"
+        tags      = ["role-docker", "role-storage", "env-prod"]
+      }
+    }
+  }
+  expect_failures = [proxmox_virtual_environment_vm.this]
+}
+
+run "accepts_no_tags" {
+  command = plan
+  variables {
+    vms = {
+      vm1 = {
+        vm_id     = 100
+        node_name = "pve-test"
+        image     = "debian-13-generic"
+        tags      = []
+      }
+    }
+  }
+}
+
+run "accepts_role_only" {
+  command = plan
+  variables {
+    vms = {
+      vm1 = {
+        vm_id     = 100
+        node_name = "pve-test"
+        image     = "debian-13-generic"
+        tags      = ["role-docker"]
+      }
+    }
+  }
+}
+
+run "accepts_env_only" {
+  command = plan
+  variables {
+    vms = {
+      vm1 = {
+        vm_id     = 100
+        node_name = "pve-test"
+        image     = "debian-13-generic"
+        tags      = ["env-prod"]
+      }
+    }
+  }
+}
+
+run "accepts_custom_tag_when_prefixes_unset" {
+  command = plan
+  variables {
+    vm_tag_prefixes = []
+    vms = {
+      vm1 = {
+        vm_id     = 100
+        node_name = "pve-test"
+        image     = "debian-13-generic"
+        tags      = ["team-alpha", "docker", "role-gpu2"]
+      }
+    }
+  }
 }

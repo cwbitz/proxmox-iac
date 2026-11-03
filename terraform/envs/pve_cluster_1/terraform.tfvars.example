@@ -123,6 +123,21 @@ vm_defaults = {
 # (storage is a PVE storage id such as "pbs-local" — distinct from the PBS
 # datastore). Alternatively set `backup_enabled = true` to use vm_backup_defaults.
 #
+# Guest tags (OPTIONAL). Always validated structurally (PVE charset, no
+# duplicates); `vm_tag_prefixes` adds the optional discipline below.
+# `vm_tag_prefixes = ["role-", "env-"]` => every tag must start with one of
+# those prefixes and each prefix may appear at most once (one role-*, one env-*).
+# Leave it unset/empty to allow ANY PVE-valid tag (e.g. `team-alpha`), which is
+# the escape hatch when you invent a dimension: validation never rejects it.
+# Tag COLORS are not set here — they are presentation, owned by Ansible
+# (`vm_tag_style` in the cluster policy, see docs/ansible-pve.md).
+# Recommended vocabulary (only enforced when `vm_tag_prefixes` is set):
+#   role-<what the guest IS>   role-storage / role-docker / role-dev / role-builder
+#   env-<lifecycle>            env-prod / env-dev
+# e.g. tags = ["role-docker", "env-prod"]. PVE DISPLAYS them alphabetically
+# (`env-*` first) — the provider sorts the list, so the order in this file is
+# not the order you see. See docs/terraform-vms.md -> Tags.
+# vm_tag_prefixes = ["role-", "env-"]
 # NixOS images: `image = "nixos-generic"` uses the SHARED fallback image (one
 # image for all NixOS VMs). For per-VM packages use the first-class `nixos`
 # block instead of `image`; each such VM gets its OWN image (`<name>.qcow2`)
@@ -149,7 +164,7 @@ vms = {
     cores        = 2
     memory_mb    = 2048
     disk_size_gb = 20
-    tags         = ["infra"]
+    tags         = ["role-nas", "env-prod"]
     startup_order = 10
     ip_cidr      = "192.0.2.21/24"   # omit ip_cidr + gateway for DHCP
     gateway      = "192.0.2.1"
@@ -182,7 +197,7 @@ vms = {
     cores        = 4
     memory_mb    = 8192
     disk_size_gb = 64
-    tags         = ["docker"]
+    tags         = ["role-docker", "env-prod"]
     admin_groups = ["sudo", "docker"]
     # PCI(e)/USB passthrough by MAPPING NAME. The pve role (passthrough slice)
     # registers each device from host_vars/<host>/main.yml

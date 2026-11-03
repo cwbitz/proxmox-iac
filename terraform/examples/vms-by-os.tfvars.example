@@ -35,6 +35,12 @@
 #     bios="seabios", nic_model="virtio", scsihw="virtio-scsi-pci",
 #     disk_discard=true, disk_iothread=false, disk_ssd=false. Override per OS
 #     where noted below (e.g. Windows iothread, TrueNAS discard off).
+#   * `tags` is OPTIONAL but typed (`<dimension>-<value>`, at most one value
+#     per dimension, only `role-` / `env-` prefixes). Every entry here uses the
+#     neutral demo pair ["role-demo", "env-dev"]; pick a real
+#     `role-<what it is>` for your guests. Omitting tags entirely is allowed and
+#     simply leaves the guest out of the GUI tag filters.
+#     See docs/terraform-vms.md -> Tags.
 # ============================================================================
 
 # --- Global settings (shown here for context; usually set once) --------------
@@ -107,7 +113,7 @@ vms = {
     cores         = 2
     memory_mb     = 2048
     disk_size_gb  = 10
-    tags          = ["debian", "test"]
+    tags          = ["role-demo", "env-dev"]
     on_boot       = false # true => start on PVE host boot
     startup_order = 0     # higher starts earlier when on_boot
     # ip_cidr    = "192.0.2.101/24" # omit both for DHCP
@@ -130,7 +136,7 @@ vms = {
     cores        = 2
     memory_mb    = 2048
     disk_size_gb = 12
-    tags         = ["ubuntu"]
+    tags         = ["role-demo", "env-dev"]
     on_boot      = false
     packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
   }
@@ -147,7 +153,7 @@ vms = {
     cores        = 2
     memory_mb    = 2048
     disk_size_gb = 26
-    tags         = ["kali"]
+    tags         = ["role-demo", "env-dev"]
     on_boot      = false
     packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
   }
@@ -162,7 +168,7 @@ vms = {
     cores        = 2
     memory_mb    = 2048
     disk_size_gb = 12
-    tags         = ["rocky"]
+    tags         = ["role-demo", "env-dev"]
     on_boot      = false
     packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
   }
@@ -177,7 +183,7 @@ vms = {
     cores        = 2
     memory_mb    = 2048
     disk_size_gb = 12
-    tags         = ["fedora"]
+    tags         = ["role-demo", "env-dev"]
     on_boot      = false
     packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
   }
@@ -193,7 +199,7 @@ vms = {
     cores        = 2
     memory_mb    = 2048
     disk_size_gb = 12
-    tags         = ["centos"]
+    tags         = ["role-demo", "env-dev"]
     on_boot      = false
     packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
   }
@@ -209,7 +215,7 @@ vms = {
     cores        = 2
     memory_mb    = 2048
     disk_size_gb = 12
-    tags         = ["opensuse"]
+    tags         = ["role-demo", "env-dev"]
     on_boot      = false
     packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker"]
   }
@@ -225,7 +231,7 @@ vms = {
     cores        = 2
     memory_mb    = 2048
     disk_size_gb = 12
-    tags         = ["arch"]
+    tags         = ["role-demo", "env-dev"]
     on_boot      = false
     packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker"]
   }
@@ -243,7 +249,7 @@ vms = {
     cores        = 2
     memory_mb    = 2048
     disk_size_gb = 12
-    tags         = ["freebsd"]
+    tags         = ["role-demo", "env-dev"]
     on_boot      = false
     packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca_root_nss", "docker"]
   }
@@ -262,7 +268,7 @@ vms = {
     cores        = 2
     memory_mb    = 2048
     disk_size_gb = 12
-    tags         = ["nixos"]
+    tags         = ["role-demo", "env-dev"]
     on_boot      = false
     # NixOS ignores `packages`: package management stays in the flake.
   }
@@ -294,7 +300,7 @@ vms = {
   #   disk_iothread = true
   #   disk_ssd      = true
   #   # console     = { xtermjs = false }  # already the windows default
-  #   tags          = ["windows"]
+  #   tags          = ["role-demo", "env-dev"]
   #   on_boot       = false
   #   # `packages` is ignored: cloudbase-init does not consume the cloud-init list.
   # }
@@ -319,7 +325,7 @@ vms = {
   #   bios          = "ovmf"
   #   secure_boot   = false            # unsigned EFI bootloader
   #   agent_enabled = false
-  #   tags          = ["openwrt", "network"]
+  #   tags          = ["role-demo", "env-dev"]
   #   on_boot       = false
   #   # os="none": no cloud-init, so `packages` does not apply.
   # }

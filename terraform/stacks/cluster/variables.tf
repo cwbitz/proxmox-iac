@@ -201,6 +201,23 @@ variable "vm_defaults" {
   }
 }
 
+# Optional tag discipline (fleet-wide). Non-empty => EVERY guest tag must start
+# with one of these dimension prefixes and each prefix may appear at most ONCE
+# per guest (["role-", "env-"] therefore means "one role-* and one env-*").
+# Empty (default) => only the structural rules apply (PVE charset, no
+# duplicates), so an operator-invented tag is never rejected. Enforced as a
+# resource precondition, because a variable validation cannot read another
+# variable.
+variable "vm_tag_prefixes" {
+  description = "[OPTIONAL] Guest-tag dimension prefixes (e.g. [\"role-\", \"env-\"]); empty = structure-only validation."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for p in var.vm_tag_prefixes : can(regex("^[a-z0-9_][a-z0-9_+.-]*-$", p))])
+    error_message = "vm_tag_prefixes entries must be lowercase PVE tag prefixes ending in '-', e.g. \"role-\"."
+  }
+}
+
 # Fleet-wide PBS backup default. When `enabled = true` every VM gets a
 # `proxmox_backup_job` unless it overrides with `vms.<name>.backup` or opts out
 # with `vms.<name>.backup_enabled = false`.
@@ -246,6 +263,9 @@ variable "vms" {
     gateway   = optional(string, "")
     cores     = optional(number, 2)
     memory_mb = optional(number, 2048)
+    # Balloon minimum in MiB (0/omitted = no balloon device). Set it below
+    # `memory_mb` to let pvestatd reclaim guest memory under host pressure.
+    memory_floating_mb = optional(number)
     # Storage for the VM's disk. Empty => use nodes.<node_name>.storage_id
     # (which is required); both empty is an error.
     disk_storage_id = optional(string, "")
@@ -261,8 +281,12 @@ variable "vms" {
     # NIC model: virtio (best, needs guest drivers) | e1000e | e1000 | rtl8139 |
     # vmxnet3. Use e1000e for guests whose image lacks virtio-net drivers.
     nic_model = optional(string, "virtio")
-    tags      = optional(list(string), [])
-    on_boot   = optional(bool, false)
+    # PVE guest tags (OPTIONAL). Always validated structurally: PVE charset and
+    # no duplicates. The optional `vm_tag_prefixes` knob adds a vocabulary
+    # discipline (e.g. exactly one `role-*` + one `env-*`). See
+    # docs/terraform-vms.md -> Tags.
+    tags    = optional(list(string), [])
+    on_boot = optional(bool, false)
     # Whether the VM is powered on after apply (and reconciled by the provider).
     # Set false to keep a defined-but-stopped VM (e.g. a spare / maintenance).
     started       = optional(bool, true)
@@ -485,5 +509,19 @@ variable "vms" {
       (trimspace(vm.ip_cidr) == "") == (trimspace(vm.gateway) == "")
     ])
     error_message = "vms.<name>: set BOTH ip_cidr and gateway (static IP) or NEITHER (DHCP) — defining only one is not allowed."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms : alltrue([
+        for tag in vm.tags : can(regex("^[a-z0-9_][a-z0-9_+.-]*$", tag))
+      ])
+    ])
+    error_message = "vms.<name>.tags entries must be valid PVE tags: lowercase letters/digits plus '_', '-', '+' and '.'; the first character must not be '-' (PVE rejects ':' and '=')."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms : length(vm.tags) == length(distinct(vm.tags))
+    ])
+    error_message = "vms.<name>.tags must not repeat a tag."
   }
 }

@@ -86,23 +86,28 @@ variable "vm_image_mirror_root" {
 variable "vms" {
   description = "The subset of the fleet that runs on this node."
   type = map(object({
-    vm_id           = number
-    node_name       = string
-    ip_cidr         = optional(string, "")
-    gateway         = optional(string, "")
-    cores           = optional(number, 2)
-    memory_mb       = optional(number, 2048)
-    disk_storage_id = optional(string, "")
-    disk_size_gb    = optional(number, 20)
-    scsihw          = optional(string, "virtio-scsi-pci")
-    disk_discard    = optional(bool, true)
-    disk_iothread   = optional(bool, false)
-    disk_ssd        = optional(bool, false)
-    bridge          = optional(string, "vmbr0")
-    vlan_id         = optional(number)
-    nic_model       = optional(string, "virtio")
-    tags            = optional(list(string), [])
-    on_boot         = optional(bool, false)
+    vm_id              = number
+    node_name          = string
+    ip_cidr            = optional(string, "")
+    gateway            = optional(string, "")
+    cores              = optional(number, 2)
+    memory_mb          = optional(number, 2048)
+    memory_floating_mb = optional(number)
+    disk_storage_id    = optional(string, "")
+    disk_size_gb       = optional(number, 20)
+    scsihw             = optional(string, "virtio-scsi-pci")
+    disk_discard       = optional(bool, true)
+    disk_iothread      = optional(bool, false)
+    disk_ssd           = optional(bool, false)
+    bridge             = optional(string, "vmbr0")
+    vlan_id            = optional(number)
+    nic_model          = optional(string, "virtio")
+    # PVE guest tags (OPTIONAL). Always validated structurally: PVE charset and
+    # no duplicates. The optional `vm_tag_prefixes` knob adds a vocabulary
+    # discipline (e.g. exactly one `role-*` + one `env-*`). See
+    # docs/terraform-vms.md -> Tags.
+    tags    = optional(list(string), [])
+    on_boot = optional(bool, false)
     # Reconcile the VM power state on apply (false keeps it stopped).
     started       = optional(bool, true)
     startup_order = optional(number, 0)
@@ -257,6 +262,37 @@ variable "vms" {
       (try(trimspace(vm.ip_cidr), "") == "") == (try(trimspace(vm.gateway), "") == "")
     ])
     error_message = "vms.<name>: set BOTH ip_cidr and gateway (static IP) or NEITHER (DHCP) — defining only one is not allowed."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms : alltrue([
+        for tag in vm.tags : can(regex("^[a-z0-9_][a-z0-9_+.-]*$", tag))
+      ])
+    ])
+    error_message = "vms.<name>.tags entries must be valid PVE tags: lowercase letters/digits plus '_', '-', '+' and '.'; the first character must not be '-' (PVE rejects ':' and '=')."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms : length(vm.tags) == length(distinct(vm.tags))
+    ])
+    error_message = "vms.<name>.tags must not repeat a tag."
+  }
+}
+
+# Optional tag discipline (fleet-wide). Non-empty => EVERY guest tag must start
+# with one of these dimension prefixes and each prefix may appear at most ONCE
+# per guest (["role-", "env-"] therefore means "one role-* and one env-*").
+# Empty (default) => only the structural rules apply (PVE charset, no
+# duplicates), so an operator-invented tag is never rejected. Enforced as a
+# resource precondition, because a variable validation cannot read another
+# variable.
+variable "vm_tag_prefixes" {
+  description = "Optional guest-tag dimension prefixes (e.g. [\"role-\", \"env-\"]); empty = structure-only validation."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for p in var.vm_tag_prefixes : can(regex("^[a-z0-9_][a-z0-9_+.-]*-$", p))])
+    error_message = "vm_tag_prefixes entries must be lowercase PVE tag prefixes ending in '-', e.g. \"role-\"."
   }
 }
 

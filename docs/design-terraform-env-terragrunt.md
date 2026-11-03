@@ -108,7 +108,7 @@ vms = {
     gateway   = "192.0.2.1"
     cores     = 8
     memory_mb = 8192
-    tags      = ["docker"]
+    tags      = ["role-docker", "env-prod"]
   }
 }
 ```

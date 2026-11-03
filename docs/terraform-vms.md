@@ -78,6 +78,59 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   (each unit then has its own state/backend; no HCL copy). See
   `docs/design-terraform-env-terragrunt.md` for the layout + migration.
 
+## Tags (structure + an optional discipline)
+
+- **Structure is always validated; the vocabulary is not**: `vms.<name>.tags`
+  may be omitted or `[]`, and every entry must be a valid PVE tag
+  (`a-z0-9`, `_`, `-`, `+`, `.`; lowercase; first char not `-`; `:`/`=` are
+  rejected by PVE) with no duplicates. That is the whole hard rule, so a tag you
+  invent is **never rejected**. Validated in both `stacks/cluster/variables.tf`
+  and `modules/node/variables.tf`.
+- **The dimension discipline is an opt-in knob**: `vm_tag_prefixes` (unit
+  tfvars, default `[]` = off). When set — e.g.
+  `vm_tag_prefixes = ["role-", "env-"]` — every tag must start with one of
+  those prefixes and each prefix may appear at most once per guest (one
+  `role-*`, one `env-*`). It is enforced as a resource precondition (a variable
+  validation cannot read another variable), so the error still fails `make plan`
+  before anything reaches PVE.
+
+  | Dimension | Meaning | Known values |
+  |---|---|---|
+  | `role-<x>` | what the guest **is** (single purpose) | `role-storage`, `role-docker`, `role-dev`, `role-builder`, `role-nas`, `role-desktop` |
+  | `env-<x>` | lifecycle | `env-prod`, `env-dev` |
+
+  Inventing a new dimension is therefore a **one-line decision in one file**:
+  add it to `vm_tag_prefixes` (or leave the knob empty and use free-form
+  tags). No Ansible change is needed — see the next bullet.
+- **One definition, no duplicate lists**: a tag exists because a
+  `vms.<name>.tags` entry declares it; Terraform holds no name list, and Ansible
+  and Terraform never share a hand-maintained tag table. Presentation lives in
+  Ansible only (`vm_tag_style` in the unit's cluster policy, see
+  `docs/ansible-pve.md`): it colors the tags you curate and leaves every other
+  tag on PVE's text-derived color, so adding a tag costs zero Ansible edits and
+  forgetting a color is cosmetic, never an error.
+- **Display order is alphabetical, not declarative**: PVE keeps the order it
+  receives, but the Terraform provider sorts a guest's tag list before sending
+  it, so the GUI always shows `env-*` before `role-*` no matter how the list is
+  written in tfvars (a `tfvars` list sorted role-first still lands as
+  `env-prod;role-storage`). `tag-style.ordering=config` therefore behaves like
+  alphabetical here. Fixing a different order would mean renaming a dimension so
+  it sorts differently — a vocabulary change, not a style setting.
+- **Why not a constant marker**: tags that are identical on every guest (an
+  earlier `vm_base`) and tags that restate the guest type (`host`) carry no
+  information; PVE tags only exist as GUI filters, the tag view/bulk-action
+  selectors, and API `?tags=` queries. Nothing in this repo keys behaviour off
+  a tag: **backup selection is per-VM jobs** (`proxmox_backup_job`), RBAC is
+  path/pool-based, and PVE cannot select backup guests by tag at all. So a tag
+  earns its place only if it splits the fleet into groups a human filters by.
+- **GUI styling is Ansible-owned**: the pve role's `datacenter` slice writes
+  `tag-style` into `/etc/pve/datacenter.cfg` from the cluster policy's
+  `vm_tag_style` knob. `shape=full` is deliberate: a dot-only (`circle`)
+  encoding cannot be read in both the light and the dark GUI theme — a dot needs
+  >=3:1 contrast against `#fff` **and** against the dark UI background, which
+  only a narrow mid-luminance band satisfies, while a chip carries its own
+  explicit text color.
+
 ## Provider endpoint (Ansible -> Terraform bridge)
 
 - **Provider endpoint (bridge)**: the operator does NOT set the endpoint in
@@ -270,7 +323,11 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   cloud-init block entirely (nothing installed, no service). `os = "none"`
   (TrueNAS/OpenWrt) and `windows` are skipped (no cloud-init). FreeBSD installs
   the port origin **`sysutils/node_exporter`**; the service is
-  `node_exporter`. The PVE
+  `node_exporter`. The Debian/Kali first boot also enables the collectors the
+  central Grafana node-exporter dashboard reads (interrupts, processes,
+  qdisc/softnet, sysctl/sockstat and the whole `tcpstat` row) — the package
+  ships them disabled — and the guest upgrade-policy script carries every
+  non-textfile flag through when it rewrites the textfile arg. The PVE
   host's own node_exporter stays Ansible-owned (`install_node_exporter`). The
   NixOS image **pins node_exporter's single listen address** to the VM's static
   address (the `ip_cidr` source of truth, carried through the generated
@@ -319,7 +376,10 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   loudly). Like every other first-boot knob, it only runs on a fresh VM; an
   ALREADY-RUNNING VM keeps whatever swap it had (create/edit the swapfile in the
   guest, or re-run cloud-init). Memory (`memory_mb`) is separate and takes
-  effect on the next VM reboot.
+  effect on the next VM reboot. `memory_floating_mb` adds the balloon device
+  with that minimum (PVE `balloon`; omitted/0 = no balloon) and uses PVE's
+  default `shares` weight for auto-ballooning, so the host can reclaim guest
+  memory under pressure; the device also becomes active on the next reboot.
 - **VM console (noVNC / xterm.js / SPICE)**: two booleans, set per VM
   (Terraform: `vm_defaults.console` + per-VM `vms.<name>.console`). `xtermjs`
   (default **true** for OS families that expose a serial console; **false** for

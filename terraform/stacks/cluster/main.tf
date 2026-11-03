@@ -24,6 +24,7 @@ module "node" {
   admin_gid            = var.admin_gid
   root_password        = var.root_password
   vm_defaults          = var.vm_defaults
+  vm_tag_prefixes      = var.vm_tag_prefixes
   vm_backup_defaults   = var.vm_backup_defaults
   timezone             = var.timezone
   ntp_servers          = var.ntp_servers
