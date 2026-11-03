@@ -1,8 +1,22 @@
 # Terraform test for the per-node module: pure plan-time checks (mock
-# providers, no real PVE). Run: `terraform -chdir=<module> test`.
+# providers, no real PVE). Run: `terraform -chdir=<module> test` (or `tofu` —
+# re-run `init` with the SAME tool first: the two share `.terraform/` and each
+# only installs its own lock/provider set).
 
 mock_provider "proxmox" {}
 mock_provider "external" {}
+
+# The module feeds the VM's `disk.import_from` from the download resource's
+# computed `id`, which the provider validates as `<datastore>:iso/<file>`. A
+# mock provider hands out an opaque random id, so pin a realistic one here or
+# the plan fails on its own fixture (OpenTofu validates it; Terraform happens
+# not to, which is why this was invisible on the CI path).
+override_resource {
+  target = proxmox_download_file.image_import
+  values = {
+    id = "local:iso/debian-13-generic.qcow2"
+  }
+}
 
 variables {
   node_hostname      = "pve-test"
