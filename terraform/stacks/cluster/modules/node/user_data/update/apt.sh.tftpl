@@ -16,13 +16,17 @@ BLACKLIST='${blacklist_regex}'
 install -d -m 0755 "$D" /etc/needrestart/conf.d
 
 # --- node_exporter textfile collector (Debian package default ARGS="") --------
-# The listen address pinned at VM creation (cloud-init) must survive this rewrite:
-# carry an existing --web.listen-address through.
-L=$(sed -n 's/.*\(--web\.listen-address=[^ "]*\).*/\1/p' /etc/default/prometheus-node-exporter 2>/dev/null | tail -1)
-if grep -q '^ARGS=' /etc/default/prometheus-node-exporter 2>/dev/null; then
-  sed -i 's|^ARGS=.*|ARGS="--collector.textfile.directory='"$D"' '"$L"'"|' /etc/default/prometheus-node-exporter
+# The listen address pinned at VM creation (cloud-init) and the dashboard
+# collectors it enables must survive this rewrite: carry every non-textfile flag
+# through.
+F=/etc/default/prometheus-node-exporter
+KEEP=$(sed -n 's|^ARGS="\(.*\)"$|\1|p' "$F" 2>/dev/null | tail -1 \
+       | tr ' ' '\n' | grep -E -- '^--(web\.listen-address|collector\.)' \
+       | grep -v -- '--collector\.textfile\.directory' | sort -u | tr '\n' ' ')
+if grep -q '^ARGS=' "$F" 2>/dev/null; then
+  sed -i 's|^ARGS=.*|ARGS="--collector.textfile.directory='"$D"' '"$KEEP"'"|' "$F"
 else
-  printf 'ARGS="--collector.textfile.directory=%s %s"\n' "$D" "$L" >> /etc/default/prometheus-node-exporter
+  printf 'ARGS="--collector.textfile.directory=%s %s"\n' "$D" "$KEEP" >> "$F"
 fi
 
 # --- needrestart: list-only, never auto-restart services (protects dockerd) ---

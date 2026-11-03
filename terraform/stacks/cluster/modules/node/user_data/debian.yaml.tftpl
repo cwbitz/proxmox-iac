@@ -80,23 +80,36 @@ runcmd:
   # vms.<name>.node_exporter = false or vm_defaults.node_exporter = false).
   - DEBIAN_FRONTEND=noninteractive apt-get install -y prometheus-node-exporter || { echo "[bootstrap] node_exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - systemctl enable --now prometheus-node-exporter || { echo "[bootstrap] node_exporter enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
-%{ if ip != "" }
-  # Pin node_exporter's SINGLE listen address to this VM's static address. The
-  # Debian/Kali package reads ARGS from /etc/default/prometheus-node-exporter (its
-  # default is ARGS="", i.e. 0.0.0.0), so that file is the switch. A DHCP VM
-  # (ip == "") has nothing to pin and keeps the distro default. The upgrade-policy
-  # script preserves this flag when it writes the textfile collector's arg.
+  # The single listen address plus the collectors the central Grafana dashboard
+  # reads (interrupts, processes, qdisc/softnet, sysctl/sockstat and the whole
+  # `tcpstat` row); the package ships those collectors disabled. The
+  # upgrade-policy script carries every non-textfile flag through on each run.
   - |
     f=/etc/default/prometheus-node-exporter
     touch "$f"
+    grep -q '^ARGS=' "$f" || printf 'ARGS=""\n' >> "$f"
+%{ if ip != "" }
+    # Pin the listen address to this VM's static address; a DHCP VM (ip == "")
+    # has nothing to pin and keeps the package default, i.e. all interfaces.
     if grep -q -- '--web.listen-address=' "$f"; then
       sed -i 's|--web.listen-address=[^ "]*|--web.listen-address=${ip}:9100|' "$f"
-    elif grep -q '^ARGS=' "$f"; then
-      sed -i 's|^ARGS="\(.*\)"$|ARGS="\1 --web.listen-address=${ip}:9100"|' "$f"
     else
-      printf 'ARGS="--web.listen-address=%s:9100"\n' '${ip}' >> "$f"
+      sed -i 's|^ARGS="\(.*\)"$|ARGS="\1 --web.listen-address=${ip}:9100"|' "$f"
     fi
+%{ endif }
+    missing=""
+    for c in buddyinfo cgroups drm ethtool interrupts ksmd lnstat logind \
+             mountstats perf processes qdisc softirqs sysctl tcpstat wifi xfrm zoneinfo; do
+      grep -q -- "--collector\.$c\b" "$f" || missing="$missing --collector.$c"
+    done
+    [ -z "$missing" ] || sed -i "s|^ARGS=\"\(.*\)\"$|ARGS=\"\1$missing\"|" "$f"
     systemctl restart prometheus-node-exporter || { echo "[bootstrap] node_exporter restart failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+%{ if ip != "" }
+    # Give the restarted exporter a moment to bind before asserting.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      ss -lnt 2>/dev/null | grep -q '${ip}:9100' && break
+      sleep 1
+    done
     ss -lnt 2>/dev/null | grep -q '${ip}:9100' || { echo "[bootstrap] node_exporter is not bound to ${ip}:9100" >&2; touch /run/proxmox-iac-runcmd.failed; }
 %{ endif }
 %{ endif }

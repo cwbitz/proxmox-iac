@@ -53,10 +53,34 @@ package_repo_profiles:
     path: debian/pve
 
 node_exporter_listen_ip: "{{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
+# Collectors the central node-exporter dashboard reads: interrupts (IRQ), processes
+# (PIDs/threads), qdisc + softnet (traffic shaping), sysctl/sockstat/TCP-socket
+# panels and the whole `tcpstat` row. They ship disabled, so without this list
+# those panels stay empty.
+node_exporter_collectors:
+  - buddyinfo
+  - cgroups
+  - drm
+  - ethtool
+  - interrupts
+  - ksmd
+  - lnstat
+  - logind
+  - mountstats
+  - perf
+  - processes
+  - qdisc
+  - softirqs
+  - sysctl
+  - tcpstat
+  - wifi
+  - xfrm
+  - zoneinfo
 node_exporter_args: >-
   --web.listen-address={{ node_exporter_listen_ip }}:9100
   --collector.systemd
   --collector.textfile.directory=/var/lib/prometheus/node-exporter
+  {{ node_exporter_collectors | map('regex_replace', '^(.*)$', '--collector.\1') | join(' ') }}
 
 pve_api_token: iac
 pve_api_user: iac@pve
