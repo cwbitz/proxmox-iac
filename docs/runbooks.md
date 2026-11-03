@@ -992,6 +992,12 @@ into the image via the generated bridge). `os = "none"` / `windows` must stay
 counted separately — the default excludes the container runtime, kernel and
 NVIDIA driver, which must only be updated in a maintenance window.
 
+`storage-1` additionally runs **zfs_exporter** (`pdf/zfs_exporter` v2.5.1,
+pinned by SHA256 in its `extra_runcmd`) on `192.0.2.11:9134`, because the
+node_exporter ZFS collector exposes pool/dataset *activity* but no capacity. It
+is scraped by the container-stack Prometheus (`zfs-exporter` job, file_sd) and
+rendered by the `zfs` Grafana dashboard's Capacity row.
+
 Every supported guest wires the node_exporter **textfile** collector directory
 and a daily timer at `upgrade_time` that writes `node_os_upgrades_pending`,
 `node_os_upgrades_excluded`, `node_os_security_upgrades`, `node_os_reboot_required`.
