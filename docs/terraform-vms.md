@@ -78,6 +78,25 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   (each unit then has its own state/backend; no HCL copy). See
   `docs/design-terraform-env-terragrunt.md` for the layout + migration.
 
+## Power state (`started` / `on_boot`)
+
+Terraform does **not** own the VM power state; it only picks the state at
+creation. Two independent knobs:
+
+| Knob | Values | Effect |
+|---|---|---|
+| `on_boot` | `true` / `false` | PVE `onboot`: autostart the VM when the **PVE host** boots |
+| `started` | `"true"` / `"false"` / `"ignored"` (default) | state requested **at creation** (`"false"` = created stopped, `"true"`/`"ignored"` = created running). Never reconciled afterwards |
+
+Because the resource ignores `started` after creation (a static
+`ignore_changes` entry, so it applies to every VM), a VM started or stopped by
+hand — in the UI or with `qm start/stop` — is left alone by `make apply`. A
+rebuild (`vm_id`/image change) applies `started` again, as creation.
+
+Use `on_boot = false` + `started = "ignored"` for a VM the operator switches on
+on demand (e.g. a build host): it stays off across host reboots and out of
+Terraform's control.
+
 ## Tags (structure + an optional discipline)
 
 - **Structure is always validated; the vocabulary is not**: `vms.<name>.tags`

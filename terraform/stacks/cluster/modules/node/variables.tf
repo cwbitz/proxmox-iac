@@ -108,8 +108,10 @@ variable "vms" {
     # docs/terraform-vms.md -> Tags.
     tags    = optional(list(string), [])
     on_boot = optional(bool, false)
-    # Reconcile the VM power state on apply (false keeps it stopped).
-    started       = optional(bool, true)
+    # Initial power state at creation: "true" | "false" | "ignored" (default).
+    # Terraform never reconciles the power state after creation (manual start /
+    # stop is preserved). Use `on_boot` for host-boot behaviour.
+    started       = optional(string, "ignored")
     startup_order = optional(number, 0)
     agent_enabled = optional(bool, true)
     console = optional(object({
@@ -192,6 +194,13 @@ variable "vms" {
       compress     = optional(string, "zstd")
     }), null)
   }))
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      contains(["true", "false", "ignored"], vm.started)
+    ])
+    error_message = "vms.<name>.started must be \"true\", \"false\" or \"ignored\" (Terraform never reconciles the power state after creation; use on_boot for host-boot behaviour)."
+  }
   validation {
     condition = alltrue([
       for name, vm in var.vms :

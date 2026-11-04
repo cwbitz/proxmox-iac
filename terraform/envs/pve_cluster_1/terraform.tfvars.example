@@ -166,6 +166,11 @@ vms = {
     disk_size_gb = 20
     tags         = ["role-nas", "env-prod"]
     startup_order = 10
+    # Initial power state at creation: "true" | "false" | "ignored" (default).
+    # Terraform never reconciles the power state afterwards (a manual start or
+    # shutdown survives `make apply`); `on_boot` above controls autostart when
+    # the PVE host boots.
+    started      = "ignored"
     ip_cidr      = "192.0.2.21/24"   # omit ip_cidr + gateway for DHCP
     gateway      = "192.0.2.1"
     backup = { storage = "pbs-local" }

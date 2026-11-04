@@ -287,9 +287,11 @@ variable "vms" {
     # docs/terraform-vms.md -> Tags.
     tags    = optional(list(string), [])
     on_boot = optional(bool, false)
-    # Whether the VM is powered on after apply (and reconciled by the provider).
-    # Set false to keep a defined-but-stopped VM (e.g. a spare / maintenance).
-    started       = optional(bool, true)
+    # Initial power state at creation: "true" | "false" | "ignored" (default).
+    # The power state is NOT reconciled afterwards: Terraform ignores it on every
+    # later apply, so a manually started/stopped VM is left alone. Use `on_boot`
+    # for host-boot behaviour. See docs/terraform-vms.md -> Power state.
+    started       = optional(string, "ignored")
     startup_order = optional(number, 0)
     # Whether the VM runs the QEMU guest agent. true => the provider waits for
     # the agent (IP reporting / graceful shutdown). Set false only for guests

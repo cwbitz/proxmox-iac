@@ -29,7 +29,7 @@ resource "proxmox_virtual_environment_vm" "this" {
   vm_id           = each.value.vm_id
   tags            = each.value.tags
   on_boot         = each.value.on_boot
-  started         = each.value.started
+  started         = each.value.started != "false"
   bios            = each.value.bios
   machine         = each.value.machine_type
   scsi_hardware   = each.value.scsihw
@@ -44,7 +44,13 @@ resource "proxmox_virtual_environment_vm" "this" {
   # for them and does not mask real machine drift.
   # See docs/runbooks.md -> "Terraform state & drift".
   lifecycle {
-    ignore_changes = [machine]
+    ignore_changes = [
+      machine,
+      # Power state is operator-owned: `started` only selects the state at
+      # creation. Later applies never start/stop the VM, so a manual start or
+      # shutdown survives `terraform apply`; host-boot behaviour is `on_boot`.
+      started,
+    ]
 
     # Recreate the VM when the selected base image changes. disk.import_from /
     # file_id only take effect at creation, so without this an image swap would

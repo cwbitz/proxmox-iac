@@ -912,12 +912,16 @@ is gitignored; `make lock-restore` restores the correct one for `TF`
   **Optional+Computed** attribute that is not set is "provider decides" →
   out-of-band edits are preserved. Purely **Computed** attributes are read-only.
 - **`ignore_changes`** is a static list (Terraform rejects conditional lists). We
-  only ignore `machine` — and it only has an effect for **Windows** guests: PVE
-  pins Windows machine types to a versioned string (`pc-q35-<ver>+pveN`) and
-  persists it in the VM config, which would otherwise be a perpetual in-place
-  diff. Linux/other guests keep `q35` (the runtime `+pveN` resolution is not
-  stored), so this ignore is a no-op for them. See
-  `stacks/cluster/modules/node/main.tf` (the `lifecycle` block) for the full rationale.
+  ignore `machine` and `started`:
+  - `machine` only has an effect for **Windows** guests: PVE pins Windows machine
+    types to a versioned string (`pc-q35-<ver>+pveN`) and persists it in the VM
+    config, which would otherwise be a perpetual in-place diff. Linux/other
+    guests keep `q35` (the runtime `+pveN` resolution is not stored), so this
+    ignore is a no-op for them.
+  - `started` is operator-owned: `vms.<name>.started` (`"true"` | `"false"` |
+    `"ignored"`) only selects the power state at **creation**. Afterwards a
+    manual start/shutdown is never reverted by `make apply`; autostart on host
+    boot is `on_boot`. See `docs/terraform-vms.md` -> Power state.
 - **Scope**: Terraform manages the PVE-level VM definition (hardware, cloud-init
   payload). It does **not** manage anything inside the guest (packages, services,
   users/config created after first boot); the cloud-init snippet only takes effect
