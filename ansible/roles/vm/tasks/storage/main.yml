@@ -1,4 +1,9 @@
 ---
+- name: Base packages and ZFS
+  ansible.builtin.include_tasks: packages.yml
+
+- name: Houston UI
+  ansible.builtin.include_tasks: houston.yml
 - name: Validate the guest knobs
   ansible.builtin.assert:
     that:

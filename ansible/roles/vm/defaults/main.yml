@@ -8,3 +8,19 @@ services:
   - nfs-kernel-server
   - smbd
   - zfs-share
+
+# Storage module: base packages + Houston UI (see tasks/storage/*.yml).
+storage_packages:
+  - gnupg
+  - cockpit
+  - python3-gi
+  - python3-gi-cairo
+  - samba
+  - smartmontools
+  - nfs-kernel-server
+storage_houston_packages:
+  - cockpit-zfs
+  - cockpit-file-sharing
+  - cockpit-navigator
+  - cockpit-benchmark
+  - cockpit-scheduler

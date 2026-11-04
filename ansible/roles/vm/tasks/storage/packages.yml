@@ -1,0 +1,43 @@
+---
+# Base packages + ZFS from trixie-backports (first-boot bootstrap lives in
+# cloud-init; this keeps the state converged without rebuilding the VM).
+- name: Enable contrib (zfs-dkms build dependencies)
+  ansible.builtin.replace:
+    path: "{{ item }}"
+    regexp: '^Components: main$'
+    replace: 'Components: main contrib'
+  loop: "{{ lookup('fileglob', '/etc/apt/sources.list.d/*.sources', wantlist=True) }}"
+  failed_when: false
+
+- name: Install the base packages
+  ansible.builtin.apt:
+    name: "{{ storage_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install ZFS from trixie-backports
+  ansible.builtin.apt:
+    name: ["zfsutils-linux", "zfs-dkms"]
+    state: present
+    default_release: trixie-backports
+
+- name: Ensure the ZFS module is loaded
+  community.general.modprobe:
+    name: zfs
+    state: present
+
+- name: Ensure the ZFS services are running
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [zfs-load-module.service, zfs-zed.service]
+  failed_when: false
+
+- name: Import the pool when it is not imported yet
+  ansible.builtin.command: zpool import -a -f
+  register: vm_zpool_import
+  changed_when: "'imported' in vm_zpool_import.stdout"
+  failed_when: false
+  when: ansible_facts['devices'] is defined
