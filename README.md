@@ -26,7 +26,7 @@ their own projects.
 make deploy
   ├── host-bootstrap    ansible/playbooks/bootstrap.yml + site.yml  (hosts: all_clusters, inventory/hosts.yml)
   │     ├── bootstrap.yml  probe root/iac + users (create iac)
-  │     └── site.yml       roles/pve: base/sshd/repo/nag/rbac/network + upgrade + nut + pbs
+  │     └── site.yml       roles/host: base/sshd/repo/nag/rbac/network + upgrade + nut + pbs
   │           └── PVE RBAC: iac@pve token + <ssh_identities.admin.user>@pam (Administrator)
   └── vm-fleet    terragrunt -> terraform/envs/<unit>   (bpg/proxmox)
         ├── VM resource + user-data snippet   (for_each over the vms map)
@@ -57,7 +57,7 @@ Core design decisions:
   customization (timezone / NTP / mirror / packages / qemu-guest-agent) is
   injected by the per-OS-family cloud-init user-data. The only exception is
   NixOS (control-node Nix builder).
-- **Two playbooks + one role for PVE**: `bootstrap.yml` (probe + iac account) then `site.yml` (static iac, hosts `all_clusters`) + `roles/pve`;
+- **Two playbooks + one role for PVE**: `bootstrap.yml` (probe + iac account) then `site.yml` (static iac, hosts `all_clusters`) + `roles/host`;
   slices are selected with tags (`--tags base`, `--tags nut`, ...).
 - **Secret isolation**: `terraform/envs/<unit>/terraform.tfvars` is gitignored; the vault password and
   the `iac@pve` API token stay outside the repo (env vars /
@@ -85,7 +85,7 @@ proxmox-iac/
 ├── ansible/
 │   ├── inventory/            # hosts.yml (local, from .example) + group_vars/{all,pve_cluster_N} + host_vars/
 │   ├── playbooks/             # bootstrap.yml + site.yml (the only playbooks)
-│   ├── roles/pve/             # device-as-role (the only role)
+│   ├── roles/host/             # device-as-role (the only role)
 │   ├── requirements.yml       # collections
 │   └── ansible.cfg
 ├── docs/                      # runbooks, topic docs (Ansible/Terraform/passthrough), design docs

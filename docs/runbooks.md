@@ -940,7 +940,7 @@ plain `apt upgrade`), followed by a reboot when a new kernel was installed.
 This is part of the pve playbook (upgrade slice):
 
 - Playbook: `ansible/playbooks/site.yml` (hosts: `all_clusters`)
-- Role: `ansible/roles/pve` (upgrade slice, guarded)
+- Role: `ansible/roles/host` (upgrade slice, guarded)
 
 Recommended timing — **fresh install, before creating any VM**:
 
@@ -1142,7 +1142,7 @@ gitignored JSON vars file that Terraform auto-loads:
 pvesh get /cluster/mapping/{pci,usb} --output-format json
         │  mapping_bridge.yml (on the PVE host)
         ▼  stdin {"pci":[...], "usb":[...]}
-roles/pve/files/mapping_bridge.py   (control node, stdlib only)
+roles/host/files/mapping_bridge.py   (control node, stdlib only)
         ▼
 terraform/envs/<unit>/passthrough.auto.tfvars.json   { "pci_mappings": {...}, "usb_mappings": {...} }
         ▼  Terraform auto-loads *.auto.tfvars.json
@@ -1459,7 +1459,7 @@ mapping but is not validated by the bridge; prefer the mapping.
 ## NUT (UPS power) — master only
 
 Playbook: `ansible/playbooks/site.yml` (hosts: `all_clusters`).
-Role: `ansible/roles/pve` (nut slice; `--tags nut` for a solo run).
+Role: `ansible/roles/host` (nut slice; `--tags nut` for a solo run).
 
 - The **PVE host is the only NUT master** (netserver) for the single UPS
   (e.g. APC Back-UPS via `usbhid-ups`).

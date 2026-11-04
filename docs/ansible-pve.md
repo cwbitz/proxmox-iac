@@ -1,7 +1,7 @@
 # Ansible: PVE host management
 
 Playbooks `ansible/playbooks/bootstrap.yml` + `ansible/playbooks/site.yml` and role
-`ansible/roles/pve` orchestrate the ONE managed device (the PVE hypervisor host). Conventions and the operator-facing
+`ansible/roles/host` orchestrate the ONE managed device (the PVE hypervisor host). Conventions and the operator-facing
 contract for the Ansible side live here; procedures are in `runbooks.md`.
 
 ## Playbook & role structure
@@ -9,7 +9,7 @@ contract for the Ansible side live here; procedures are in `runbooks.md`.
 - **Two playbooks + one role for the single managed device (PVE)**:
   `bootstrap.yml` probes root/iac and runs the `users` slice to create the
   `iac` account; `site.yml` uses the static `iac` connection from
-  `group_vars/all` and runs `roles/pve`. The role's `tasks/main.yml` dispatches
+  `group_vars/all` and runs `roles/host`. The role's `tasks/main.yml` dispatches
   per-concern task files via **static `import_tasks` + tags** (tag
   inheritance): umbrella `--tags base` runs the whole base;
   per-concern tags (`time` / `sshd` / `repo` / `nag` / `monitoring` /
@@ -20,8 +20,8 @@ contract for the Ansible side live here; procedures are in `runbooks.md`.
   add one task file + one `import_tasks` line in `main.yml` (reserved future
   slices: cluster / ceph / ha / watchdog are documented there, NOT implemented).
   `make pve` runs `bootstrap.yml` first, then `site.yml`.
-- **All device logic lives in the single `roles/pve` role** (one role for the one
-  managed device): `roles/pve/tasks/*.yml` plus the `pve_*` role-internal
+- **All device logic lives in the single `roles/host` role** (one role for the one
+  managed device): `roles/host/tasks/*.yml` plus the `pve_*` role-internal
   variables. Do NOT introduce a shared `common` role.
 
 ## Connection selection (per-host probe)
@@ -241,7 +241,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 
   `shape`/`ordering`/`colors` are all optional — the role falls back to
   `full` / `config` / no colors (`vm_tag_style_defaults` in
-  `roles/pve/vars/main.yml`), so the slice still runs with no knob at all, and
+  `roles/host/vars/main.yml`), so the slice still runs with no knob at all, and
   an invalid entry fails a dedicated `assert` with the offending value. Tag
   NAMES are not listed anywhere in Ansible on purpose: a tag exists because
   Terraform's `vms.<name>.tags` declares it, and a tag without a `colors` entry
