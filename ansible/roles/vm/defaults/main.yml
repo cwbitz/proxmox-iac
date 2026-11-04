@@ -24,3 +24,11 @@ storage_houston_packages:
   - cockpit-navigator
   - cockpit-benchmark
   - cockpit-scheduler
+
+# zfs_exporter (pdf/zfs_exporter) release pinned by version + archive checksum.
+zfs_exporter_version: "2.5.1"
+zfs_exporter_archive: "zfs_exporter-{{ zfs_exporter_version }}.linux-amd64.tar.gz"
+zfs_exporter_dir: "zfs_exporter-{{ zfs_exporter_version }}.linux-amd64"
+zfs_exporter_url: "https://gh-proxy.com/https://github.com/pdf/zfs_exporter/releases/download/v{{ zfs_exporter_version }}/{{ zfs_exporter_archive }}"
+zfs_exporter_checksum: "2caed451cfb0abbd0494b1200aa3bcc134921f12a2a21efe001a4ac9d79d0e32"
+zfs_exporter_listen: ":9134"

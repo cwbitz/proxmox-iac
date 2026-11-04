@@ -1,0 +1,47 @@
+---
+# zfs_exporter: pool/dataset capacity + health that node_exporter's ZFS
+# collector does not expose. Pinned version + checksum, installed once.
+- name: Download zfs_exporter
+  ansible.builtin.get_url:
+    url: "{{ zfs_exporter_url }}"
+    dest: "/usr/local/src/{{ zfs_exporter_archive }}"
+    checksum: "sha256:{{ zfs_exporter_checksum }}"
+    mode: "0644"
+
+- name: Unpack zfs_exporter
+  ansible.builtin.unarchive:
+    src: "/usr/local/src/{{ zfs_exporter_archive }}"
+    dest: /usr/local/src
+    remote_src: true
+    creates: "/usr/local/src/{{ zfs_exporter_dir }}"
+
+- name: Install the zfs_exporter binary
+  ansible.builtin.copy:
+    src: "/usr/local/src/{{ zfs_exporter_dir }}/zfs_exporter"
+    dest: /usr/local/bin/zfs_exporter
+    mode: "0755"
+    remote_src: true
+
+- name: Install the zfs_exporter unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/zfs_exporter.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Prometheus ZFS exporter
+      After=zfs.target
+
+      [Service]
+      ExecStart=/usr/local/bin/zfs_exporter --web.listen-address={{ zfs_exporter_listen }}
+      Restart=always
+      User=root
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Enable and start zfs_exporter
+  ansible.builtin.systemd:
+    name: zfs_exporter
+    enabled: true
+    state: started
+    daemon_reload: true

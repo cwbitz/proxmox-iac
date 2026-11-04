@@ -1,4 +1,7 @@
 ---
+- name: Exporters
+  ansible.builtin.include_tasks: exporters.yml
+
 - name: Base packages and ZFS
   ansible.builtin.include_tasks: packages.yml
 
