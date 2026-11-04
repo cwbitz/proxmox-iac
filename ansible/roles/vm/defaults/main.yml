@@ -1,0 +1,10 @@
+---
+modules: []
+zfs_arc_max_bytes: 4294967296
+zfs_datasets: []
+samba_users: []
+samba_shares: []
+services:
+  - nfs-kernel-server
+  - smbd
+  - zfs-share

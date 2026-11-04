@@ -1,0 +1,12 @@
+---
+# VM runtime configuration (optional layer). Hardware/lifecycle stays in
+# Terraform; only idempotent, post-boot settings live here.
+- name: VM runtime configuration
+  hosts: vms
+  become: true
+  gather_facts: true
+  vars_files:
+    - "{{ playbook_dir }}/../inventory/host_vars/{{ hostvars[inventory_hostname].pve_host }}/vms/{{ inventory_hostname }}/main.yml"
+    - "{{ playbook_dir }}/../inventory/host_vars/{{ hostvars[inventory_hostname].pve_host }}/vault.yml"
+  roles:
+    - vm

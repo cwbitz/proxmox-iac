@@ -91,7 +91,7 @@ HELP_TARGETS := install host-init bootstrap host-bootstrap hostkey-init vault-in
                 help
 
 .PHONY: help lock-restore lock-save state-key init fmt plan apply destroy tf-lint tf-docs \
-        agent-setup install host-init bootstrap host-bootstrap hostkey-init vm-fleet pve upgrade deploy \
+        agent-setup install host-init bootstrap host-bootstrap hostkey-init vm-fleet vms pve upgrade deploy \
         nixos-images nixos-sync ssh-agent-load vault-init vault-edit vault-view
 
 .PHONY: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections \
@@ -159,6 +159,9 @@ pve: bootstrap ## PVE host (iac bootstrap + base, upgrade, NUT, PBS-local + stor
 
 host-bootstrap: pve ## Path A: PVE host bootstrap + full host baseline; ANS_EXTRA=<extra -e vars>; REFRESH=1 refreshes host keys first
 
+
+vms: ## VM runtime config (optional Ansible layer; inventory/vms.yml)
+	$(ANS_PLAY) -i $(ANS_DIR)/inventory/vms.yml $(ANS_DIR)/playbooks/vms.yml
 
 vm-fleet: apply ## Path B: create VMs (equivalent to `apply`; Terraform cloud-init injects users/groups/keys/hardening)
 	@echo "vm-fleet done: VMs created; backup jobs + RBAC managed by Terraform"

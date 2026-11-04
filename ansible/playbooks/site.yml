@@ -53,4 +53,4 @@
   gather_facts: true
   become: true
   roles:
-    - role: pve
+    - role: host

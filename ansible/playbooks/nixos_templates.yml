@@ -29,8 +29,8 @@
       ansible.builtin.include_vars:
         file: "{{ item }}"
       loop:
-        - "{{ playbook_dir }}/../roles/pve/defaults/main.yml"
-        - "{{ playbook_dir }}/../roles/pve/vars/main.yml"
+        - "{{ playbook_dir }}/../roles/host/defaults/main.yml"
+        - "{{ playbook_dir }}/../roles/host/vars/main.yml"
 
     - name: Check for the generated per-VM NixOS bridge (control node)
       ansible.builtin.stat:

@@ -1,0 +1,12 @@
+---
+# VM guests managed by the optional VM layer (`make vms`, playbooks/vms.yml).
+# Local-only in real use: copy to vms.yml and put your real address / key path
+# there. The committed file is a placeholder only.
+vms:
+  hosts:
+    storage-1:
+      ansible_host: "192.0.2.11"
+      pve_host: "pve-example-1"
+      ansible_user: "iac"
+      ansible_ssh_private_key_file: "~/.ssh/id_ed25519_iac"
+      ansible_become: true

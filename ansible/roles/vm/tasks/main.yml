@@ -1,0 +1,17 @@
+---
+# Dispatch the enabled per-guest modules, in order. The list comes from
+# host_vars/<guest>/main.yml (`modules`), so a VM opts into only what it
+# needs; each module lives in tasks/<module>/main.yml.
+- name: Validate the guest module list
+  ansible.builtin.assert:
+    that:
+      - modules is iterable
+      - modules | length > 0
+    fail_msg: "modules must list at least one module (e.g. [storage]); see host_vars/<guest>/main.yml."
+
+- name: Apply the enabled guest modules
+  ansible.builtin.include_tasks: "{{ module }}/main.yml"
+  loop: "{{ modules }}"
+  loop_control:
+    loop_var: module
+    label: "{{ module }}"

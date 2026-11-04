@@ -67,10 +67,15 @@ This project manages EXACTLY TWO layers:
 
 1. **PVE hypervisor host** (bare metal, `ansible/inventory/hosts.yml` under
    `all_clusters`) —
-   the only Ansible-managed device. Playbooks `bootstrap.yml` (probe + `iac` account) and `site.yml` (static `iac` connection), role `pve`.
-2. **VMs on that host** (created by Terraform) — fully owned by Terraform;
-   VMs are NEVER Ansible-managed (no automation account on VMs, no `ans-vm`
-   base). cloud-init injects the operator user at creation.
+   the only Ansible-managed device. Playbooks `bootstrap.yml` (probe + `iac` account) and `site.yml` (static `iac` connection), role `host`.
+2. **VMs on that host** (created by Terraform) — hardware, disks, cloud-init
+   payload and lifecycle are owned by Terraform. An OPTIONAL Ansible guest layer
+   (`ansible/playbooks/vms.yml`, `ansible/inventory/vms.yml`, role
+   `guest` (modules under `roles/guest/tasks/<module>/`)) owns only idempotent post-boot runtime config (ZFS
+   properties/shares, Samba accounts, ARC cap, services) over SSH as the `iac`
+   account. cloud-init injects the operator user at creation; guest config that
+   must change without a rebuild belongs in the guest layer, never in
+   `extra_runcmd`.
 
 All other physical devices (bare-metal PBS, OpenWrt, TrueNAS, HAOS, RPi, ...)
 are **out of scope** and managed in their own separate projects. Do NOT add
