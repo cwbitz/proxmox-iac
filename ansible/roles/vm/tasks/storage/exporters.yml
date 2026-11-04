@@ -45,3 +45,30 @@
     enabled: true
     state: started
     daemon_reload: true
+
+# smartctl textfile collector: SMART health/temperature for node_exporter.
+- name: Install the smartctl textfile collector
+  ansible.builtin.copy:
+    src: storage/smartctl-textfile.sh
+    dest: /usr/local/sbin/smartctl-textfile
+    mode: "0755"
+
+- name: Install the smartctl textfile units
+  ansible.builtin.copy:
+    src: "storage/{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - smartctl-textfile.service
+    - smartctl-textfile.timer
+
+- name: Enable the smartctl textfile timer
+  ansible.builtin.systemd:
+    name: smartctl-textfile.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Refresh the smartctl textfile metrics
+  ansible.builtin.command: systemctl start smartctl-textfile.service
+  changed_when: false

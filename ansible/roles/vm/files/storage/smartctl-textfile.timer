@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh smartctl textfile metrics
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+Unit=smartctl-textfile.service
+
+[Install]
+WantedBy=timers.target
