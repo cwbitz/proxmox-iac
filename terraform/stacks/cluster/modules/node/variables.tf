@@ -155,8 +155,8 @@ variable "vms" {
       docker   = optional(bool, true)
     }))
     packages = optional(list(string))
-    # Extra first-boot commands appended to the base runcmd (single document).
-    # GPU driver setup is user-maintained (add your own commands here).
+    # Ad-hoc first-boot commands appended to the base runcmd (single document).
+    # Idempotent runtime configuration belongs in the guest layer (`make vms`).
     extra_runcmd           = optional(list(string), [])
     admin_user             = optional(string)
     admin_password         = optional(string)
