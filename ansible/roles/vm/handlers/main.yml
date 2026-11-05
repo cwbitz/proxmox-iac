@@ -2,3 +2,12 @@
 - name: Rebuild the initramfs
   ansible.builtin.command: update-initramfs -u
   changed_when: true
+
+- name: Restart NetworkManager
+  ansible.builtin.systemd:
+    name: NetworkManager
+    state: restarted
+
+- name: Refresh the apt cache
+  ansible.builtin.apt:
+    update_cache: true

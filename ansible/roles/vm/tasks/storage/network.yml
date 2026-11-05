@@ -1,0 +1,10 @@
+---
+- name: Configure NetworkManager connectivity checking
+  ansible.builtin.copy:
+    dest: /etc/NetworkManager/conf.d/20-connectivity.conf
+    content: |
+      [connectivity]
+      uri=http://fedoraproject.org/static/hotspot.txt
+      response=OK
+    mode: "0644"
+  notify: Restart NetworkManager

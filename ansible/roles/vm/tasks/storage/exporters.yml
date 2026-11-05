@@ -70,5 +70,7 @@
     daemon_reload: true
 
 - name: Refresh the smartctl textfile metrics
-  ansible.builtin.command: systemctl start smartctl-textfile.service
+  ansible.builtin.systemd:
+    name: smartctl-textfile.service
+    state: started
   changed_when: false

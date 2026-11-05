@@ -1,13 +1,18 @@
 ---
-# Base packages + ZFS from trixie-backports (first-boot bootstrap lives in
-# cloud-init; this keeps the state converged without rebuilding the VM).
+- name: Find the deb822 apt source files
+  ansible.builtin.find:
+    paths: /etc/apt/sources.list.d
+    patterns: "*.sources"
+  register: vm_apt_sources
+
 - name: Enable contrib (zfs-dkms build dependencies)
   ansible.builtin.replace:
-    path: "{{ item }}"
+    path: "{{ item.path }}"
     regexp: '^Components: main$'
     replace: 'Components: main contrib'
-  loop: "{{ lookup('fileglob', '/etc/apt/sources.list.d/*.sources', wantlist=True) }}"
-  failed_when: false
+  loop: "{{ vm_apt_sources.files }}"
+  loop_control:
+    label: "{{ item.path }}"
 
 - name: Install the base packages
   ansible.builtin.apt:
@@ -15,6 +20,11 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
+
+- name: Install the kernel headers for the running kernel
+  ansible.builtin.apt:
+    name: "linux-headers-{{ ansible_kernel }}"
+    state: present
 
 - name: Install ZFS from trixie-backports
   ansible.builtin.apt:

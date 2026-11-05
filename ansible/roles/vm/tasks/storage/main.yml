@@ -7,6 +7,10 @@
 
 - name: Houston UI
   ansible.builtin.include_tasks: houston.yml
+
+- name: NetworkManager connectivity
+  ansible.builtin.include_tasks: network.yml
+
 - name: Validate the guest knobs
   ansible.builtin.assert:
     that:
