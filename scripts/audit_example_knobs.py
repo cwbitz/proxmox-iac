@@ -17,7 +17,9 @@ audit (run by ``make lint`` / CI) keeps that true:
   derivation).
 * Not per-host knobs (skipped): the SSH connection wiring, role-internal
   constants that happen to live in defaults/ and control-node tooling — see the
-  explicit sets below.
+  explicit sets below. Guest-layer roles (`GUEST_ROLES`) are also skipped: their
+  knobs live in `host_vars/<pve-host>/vms/<guest>/main.yml`, not in the PVE
+  host's example.
   Per-cluster policy (``group_vars/pve_cluster_<N>/main.yml``) is deliberately not
   audited: it is shared by every host of a cluster, not part of the per-host
   template.
@@ -50,6 +52,7 @@ WIRING = {
 }
 INTERNAL = {"nut_listen_ips", "nut_config_group"}
 TOOLING = {"helper_vault_password_file", "helper_ansible_vault_bin"}
+GUEST_ROLES = {"vm"}
 DERIVED: set[str] = set()
 
 KEY_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$")
@@ -148,6 +151,9 @@ def declared_knobs(root: str) -> dict[str, tuple[object, str]]:
     for pattern in SCAN_GLOBS:
         paths += sorted(glob.glob(os.path.join(root, pattern)))
     for path in paths:
+        role = os.path.basename(os.path.dirname(os.path.dirname(path)))
+        if role in GUEST_ROLES:
+            continue
         for key, value in scan(path)[0].items():
             knobs[key] = (value, os.path.relpath(path, root))
     return knobs
