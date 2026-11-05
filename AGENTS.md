@@ -71,11 +71,14 @@ This project manages EXACTLY TWO layers:
 2. **VMs on that host** (created by Terraform) — hardware, disks, cloud-init
    payload and lifecycle are owned by Terraform. An OPTIONAL Ansible guest layer
    (`ansible/playbooks/vms.yml`, `ansible/inventory/vms.yml`, role
-   `guest` (modules under `roles/guest/tasks/<module>/`)) owns only idempotent post-boot runtime config (ZFS
-   properties/shares, Samba accounts, ARC cap, services) over SSH as the `iac`
-   account. cloud-init injects the operator user at creation; guest config that
-   must change without a rebuild belongs in the guest layer, never in
-   `extra_runcmd`.
+   `vm` (modules under `roles/vm/tasks/<module>/`)) owns only idempotent
+   post-boot runtime config (ZFS properties/shares, Samba accounts, ARC cap,
+   services, the verified NVIDIA GPU driver/container-toolkit recipe) over SSH as
+   the `iac` account. The VM inventory `inventory/vms.yml` stays address-only;
+   `inventory/group_vars/vms/main.yml` carries the shared guest identity and
+   reuses the PVE host's `host_iac_ssh_privkey_file`. cloud-init injects the
+   operator user at creation; guest config that must change without a rebuild
+   belongs in the guest layer, never in `extra_runcmd`.
 
 All other physical devices (bare-metal PBS, OpenWrt, TrueNAS, HAOS, RPi, ...)
 are **out of scope** and managed in their own separate projects. Do NOT add
@@ -164,11 +167,12 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
 ## Commands (automation paths)
 
 - **Automation paths** are named end-to-end flows, one Make target each
-  (`host-bootstrap`, `vm-fleet`, `deploy`), documented in
+  (`host-bootstrap`, `vm-fleet`, `vms`, `deploy`), documented in
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
   decoupled: `host-bootstrap` (Ansible: base + upgrade + NUT + PBS)
   runs before `vm-fleet` (Terraform: create VMs + backup jobs; `vm-fleet` is an
-  alias of `apply`). `deploy` = `host-bootstrap` + `apply`. `make install` is
+  alias of `apply`); `vms` then applies the guest runtime modules over SSH.
+  `deploy` = `host-bootstrap` + `apply`. `make install` is
   the single control-node dependency entry point and calls the internal
   `ensure-*` targets (`ensure-python` / `ensure-sshpass` / `ensure-passlib` /
   `ensure-ansible-collections` / `ensure-keychain`), failing loudly if a

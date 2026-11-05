@@ -5,6 +5,10 @@
   hosts: vms
   become: true
   gather_facts: true
+  vars:
+    ansible_ssh_private_key_file: >-
+      {{ hostvars[pve_host].host_iac_ssh_privkey_file
+         | default('~/.ssh/id_ed25519_iac', true) }}
   vars_files:
     - "{{ playbook_dir }}/../inventory/host_vars/{{ hostvars[inventory_hostname].pve_host }}/vms/{{ inventory_hostname }}/main.yml"
     - "{{ playbook_dir }}/../inventory/host_vars/{{ hostvars[inventory_hostname].pve_host }}/vault.yml"

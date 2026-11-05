@@ -117,11 +117,15 @@ The PVE host keeps its user-facing variables in TWO files:
   `vault_host_iac_password`.
   Copy `host_vars/example/vault.yml.example` to create it.
 
-**Only the PVE host needs a `host_vars/<host>/main.yml`.** Terraform-managed
-VMs are configured at creation via cloud-init user-data using the top-level
-`admin_user` / `admin_password` shared defaults + the `vm_defaults` object + per-VM
-overrides in the `vms` map — no
-`host_vars/<vm>/main.yml`.
+**The PVE host uses `host_vars/<host>/main.yml`.** Terraform-managed VMs are
+configured at creation via cloud-init user-data using the top-level `admin_user`
+/ `admin_password` shared defaults + the `vm_defaults` object + per-VM overrides
+in the `vms` map. The optional guest layer (`make vms`) adds per-VM runtime
+config in `host_vars/<pve-host>/vms/<guest>/main.yml` — never in a
+`host_vars/<vm>/main.yml`. Its connection identity is shared in
+`inventory/group_vars/vms/main.yml` (user `iac`), with the private key path
+reused from the PVE host's `host_iac_ssh_privkey_file`; `inventory/vms.yml`
+stays address-only.
 
 Create `host_vars/<host>/main.yml` BEFORE the first bootstrap so the standard
 users are provisioned with the right keys.
@@ -406,7 +410,8 @@ ansible-playbook -i ansible/inventory/hosts.yml \
 
 Named end-to-end flows (one Make target each). PVE-host and VM lifecycles are
 decoupled: `host-bootstrap` (Ansible, the PVE host) runs before `vm-fleet`
-(Terraform VM creation; `vm-fleet` is an alias of `apply`).
+(Terraform VM creation; `vm-fleet` is an alias of `apply`), and the optional
+`vms` target then applies the guest runtime modules over SSH.
 
 **Path A — PVE host bootstrap** (bare metal, BEFORE creating VMs)
 ```bash
@@ -423,14 +428,20 @@ make host-bootstrap    # bootstrap.yml (iac) + site.yml: base, guarded upgrade,
 - Prints the `iac@pve` API token secret once and persists it to
   `terraform/envs/<unit>/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
 
-**Path B — VM lifecycle** (Terraform)
+**Path B — VM lifecycle + guest runtime** (Terraform + optional Ansible)
 ```bash
 make vm-fleet    # apply: create VMs + per-VM backup jobs
+make vms         # optional guest runtime modules (storage, gpu) over SSH
 ```
 - Per-VM backup is declared in tfvars (`backup = { storage = "pbs-local" }`)
   and created by Terraform (`proxmox_backup_job`) — one job per VM.
 - Users/groups/password/keys/sshd-hardening are injected at creation by the
   cloud-init user-data snippet (see below).
+- `make vms` uses the PVE inventory plus `ansible/inventory/vms.yml`; the module
+  list lives in `host_vars/<pve-host>/vms/<guest>/main.yml` and the guest
+  connection identity in `inventory/group_vars/vms/main.yml` (the private key
+  path is reused from the PVE host). It is idempotent; a second run is
+  `changed=0`.
 
 **Path C — operational**
 ```bash
@@ -1693,8 +1704,10 @@ is the contract — a deviation is a defect to record, not a reason to skip.
       reachable over SSH, and a second run reports no change.
 - [ ] Cloud-init runs (user, keys, network) and a resized VM picks up the new
       memory/cores after the documented restart.
-- [ ] A GPU/USB passthrough VM boots with the guest driver from
-      `docs/passthrough.md`.
+- [ ] `make vms` converges the guest runtime modules (storage, network, gpu) and
+      a second run is `changed=0`.
+- [ ] A GPU passthrough VM's `gpu` module converges and `nvidia-smi` works after
+      the documented reboot.
 - [ ] The documented backup path produces a guest backup that can be restored into
       the test unit.
 - [ ] `make lint` and `make test` are green; `git ls-files` shows only `example/`
