@@ -195,26 +195,31 @@ cloud-init (per-OS family; empty => official sources):
   When set, all VMs get `/etc/gitconfig` with
   `[url "<root>/https://github.com/"] insteadOf = https://github.com/`.
 
-## GPU passthrough guest driver setup (USER-MAINTAINED)
+## GPU passthrough guest driver setup (optional `gpu` module)
 
-This project does **NOT** install or initialize GPU drivers in guests. NVIDIA /
-AMD / Intel driver install and init differ too much across OSes and hardware
-models, so that is delegated to the operator: pass the device through with
-`vms.<name>.passthrough = [{ name = "gpu" }, ...]` and add your own commands to
-`vms.<name>.extra_runcmd` (appended to the base template's `runcmd` inside the
-same cloud-config document).
+The optional guest layer converges the verified NVIDIA recipe for a passthrough
+VM with the `gpu` module: set `modules: [gpu]` in
+`host_vars/<pve-host>/vms/<guest>/main.yml` and run `make vms`. Pass the device
+through in Terraform with `vms.<name>.passthrough = [{ name = "gpu" }, ...]`.
+The module is idempotent (a second `make vms` reports `changed=0`); it installs
+the driver and toolkit, blacklists nouveau, and registers the Docker runtime.
+
+AMD / Intel and other OS/vendor combinations remain operator-managed (driver
+install and init differ too much to maintain generically): add tasks to a guest
+module, or use `vms.<name>.extra_runcmd` only for one-off first-boot commands.
 
 ### Verified on real hardware
-**NVIDIA RTX 3050 [10de:2582] on Debian 13** — the recipe in
-`terraform/envs/<unit>/terraform.tfvars` (`<host>.extra_runcmd`) was real-machine
-tested: purge any Debian-packaged NVIDIA driver, install the latest driver via
-NVIDIA's **CUDA apt repo** using the **open kernel modules** metapackage
-(`nvidia-open`) + `nvidia-smi` + `nvidia-container-toolkit`, then register the
-Docker runtime. **No driver version is pinned** — `nvidia-open` tracks the
-newest branch the GPU supports (RTX 3050 = Ampere, supported by the open modules
-from Turing onward). The recipe also blacklists nouveau **inside the guest**
-(the PVE host's blacklist does not apply to the VM kernel) and rebuilds the
-initramfs. A **reboot is required** before the driver is active.
+**NVIDIA RTX 3050 [10de:2582] on Debian 13** — the `gpu` module implements the
+recipe verified on real hardware: purge any Debian-packaged NVIDIA driver,
+install the latest driver via NVIDIA's **CUDA apt repo** using the **open kernel
+modules** metapackage (`nvidia-open`) + `nvidia-smi` +
+`nvidia-container-toolkit`, then register the Docker runtime. **No driver
+version is pinned** — `nvidia-open` tracks the newest branch the GPU supports
+(RTX 3050 = Ampere, supported by the open modules from Turing onward). The
+module also blacklists nouveau **inside the guest** (the PVE host's blacklist
+does not apply to the VM kernel) and rebuilds the initramfs. A **reboot is
+required** before the driver is active; `make vms` reports the pending
+activation.
 Containers then use:
 
 ```bash
@@ -251,7 +256,7 @@ NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.
 ```
 
 The container then fails with a CDI/NVML error (`failed to initialize NVML:
-Driver Not Loaded`). The recipe blacklists nouveau in the guest on first boot; to
+Driver Not Loaded`). The module blacklists nouveau in the guest on first boot; to
 apply it manually:
 
 ```bash
@@ -270,18 +275,18 @@ modprobe -r nouveau && modprobe nvidia && nvidia-smi
 ```
 
 #### Durable Docker runtime registration
-A plain one-shot `nvidia-ctk runtime configure --runtime=docker` in
-`extra_runcmd` is **not** reliable on this host, for two independent reasons:
+A plain one-shot `nvidia-ctk runtime configure --runtime=docker` is **not**
+reliable on this host, for two independent reasons:
 
-- It runs inside the same `runcmd` block as the base package install; an
-  unrelated apt/dpkg error (e.g. `docker-buildx` vs `docker-buildx-plugin`)
-  aborts the block with `set -e` **before** the registration line runs.
+- It can run before the base package install completes; an unrelated apt/dpkg
+  error (e.g. `docker-buildx` vs `docker-buildx-plugin`) aborts the block with
+  `set -e` before the registration line runs.
 - `/etc/docker/daemon.json` is managed by the operator (outside this repo) and
   gets rewritten with `live-restore`, log-driver, metrics, ... which drops the
-  `runtimes.nvidia` entry added at first boot.
+  `runtimes.nvidia` entry.
 
-The verified recipe therefore installs a small idempotent script plus a systemd
-boot oneshot and path unit:
+The `gpu` module therefore ships a small idempotent script plus a systemd oneshot
+and path unit:
 
 - `/usr/local/sbin/nvidia-docker-runtime-configure` — exits immediately when
   `daemon.json` already declares the `nvidia` runtime (so it never rewrites an
@@ -289,20 +294,19 @@ boot oneshot and path unit:
   `nvidia-ctk runtime configure --runtime=docker` and
   `systemctl reload docker` (reload re-reads `runtimes`; `live-restore` keeps
   containers up if a restart is needed).
-- `nvidia-docker-runtime.service` — `Type=oneshot`, `ConditionPathExists=/usr/bin/nvidia-ctk`,
-  `After=docker.service cloud-config.service` (ordering matters: cloud-init's
-  `write_files` — which writes `/etc/docker/daemon.json` — runs in the INIT
-  (network) stage, before `cloud-config`; and `runcmd` is EXECUTED in the FINAL
-  stage, so ordering after `cloud-final` would DEADLOCK when the runcmd starts
-  this service); enabled at boot.
-- `nvidia-docker-runtime.path` — `PathChanged=/etc/docker/daemon.json`;
-  re-applies the registration whenever anything (e.g. the stack deployer)
-  rewrites the file.
+- `nvidia-docker-runtime.service` — `Type=oneshot`,
+  `ConditionPathExists=/usr/bin/nvidia-ctk`, `After=docker.service
+  cloud-config.service`. It is installed but not enabled at boot: the path unit
+  starts it when `daemon.json` changes, and the module starts it once during
+  convergence when the runtime is missing.
+- `nvidia-docker-runtime.path` — `PathChanged=/etc/docker/daemon.json`; enabled
+  at boot and re-applies the registration whenever anything (e.g. the stack
+  deployer) rewrites the file.
 
 Because the path unit watches the file, the runtime is restored automatically
-after a deployer rewrite without waiting for a reboot. The units are written with
-`printf` (no shell heredoc): Terraform indents every `extra_runcmd` line, so an
-unquoted heredoc terminator would never match.
+after a deployer rewrite without waiting for a reboot. The script and units are
+role files (`ansible/roles/vm/files/gpu/`), so `make vms` manages them
+idempotently.
 
 ### Illustrative only
 AMD (in-tree `amdgpu` + firmware/(optional) ROCm; containers use

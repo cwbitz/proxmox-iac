@@ -1,0 +1,156 @@
+---
+- name: Check whether the CUDA repository is configured
+  ansible.builtin.stat:
+    path: "{{ gpu_cuda_repo_list }}"
+  register: vm_gpu_cuda_repo
+
+- name: Remove distribution-packaged NVIDIA drivers before the CUDA repository
+  ansible.builtin.apt:
+    name: "{{ gpu_distro_driver_packages }}"
+    state: absent
+    purge: true
+    autoremove: true
+  when: not vm_gpu_cuda_repo.stat.exists
+
+- name: Download the CUDA repository keyring
+  ansible.builtin.get_url:
+    url: "{{ gpu_cuda_keyring_url }}"
+    dest: "{{ gpu_cuda_keyring_deb }}"
+    mode: "0644"
+  when: not vm_gpu_cuda_repo.stat.exists
+
+- name: Install the CUDA repository keyring
+  ansible.builtin.apt:
+    deb: "{{ gpu_cuda_keyring_deb }}"
+  when: not vm_gpu_cuda_repo.stat.exists
+
+- name: Refresh the apt cache after adding the CUDA repository
+  ansible.builtin.apt:
+    update_cache: true
+  when: not vm_gpu_cuda_repo.stat.exists
+
+- name: Install the kernel headers for the running kernel
+  ansible.builtin.apt:
+    name: "linux-headers-{{ ansible_kernel }}"
+    state: present
+
+- name: Install the NVIDIA open driver without upgrading an installed branch
+  ansible.builtin.apt:
+    name: "{{ gpu_driver_packages }}"
+    state: present
+
+- name: Check for the nvidia-smi binary
+  ansible.builtin.stat:
+    path: /usr/bin/nvidia-smi
+  register: vm_gpu_nvidia_smi
+
+- name: Install nvidia-smi when the driver package did not provide it
+  ansible.builtin.apt:
+    name: nvidia-smi
+    state: present
+  when: not vm_gpu_nvidia_smi.stat.exists
+  failed_when: false
+
+- name: Blacklist nouveau in the guest kernel
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/blacklist-nouveau.conf
+    content: |
+      blacklist nouveau
+      options nouveau modeset=0
+    mode: "0644"
+  notify: Rebuild the initramfs
+
+- name: Check the NVIDIA container toolkit keyring
+  ansible.builtin.stat:
+    path: "{{ gpu_container_toolkit_keyring }}"
+  register: vm_gpu_container_keyring
+
+- name: Download the NVIDIA container toolkit key
+  ansible.builtin.get_url:
+    url: "{{ gpu_container_toolkit_keyring_url }}"
+    dest: "{{ gpu_container_toolkit_keyring_asc }}"
+    mode: "0644"
+  when: not vm_gpu_container_keyring.stat.exists
+
+- name: Install the NVIDIA container toolkit keyring
+  ansible.builtin.command:
+    argv:
+      - gpg
+      - --dearmor
+      - --yes
+      - --output
+      - "{{ gpu_container_toolkit_keyring }}"
+      - "{{ gpu_container_toolkit_keyring_asc }}"
+  when: not vm_gpu_container_keyring.stat.exists
+  changed_when: true
+
+- name: Add the NVIDIA container toolkit repository
+  ansible.builtin.copy:
+    dest: "{{ gpu_container_toolkit_repo }}"
+    content: "{{ gpu_container_toolkit_repo_content }}"
+    mode: "0644"
+  notify: Refresh the apt cache
+
+- name: Apply the pending apt cache refresh
+  ansible.builtin.meta: flush_handlers
+
+- name: Install the NVIDIA container toolkit
+  ansible.builtin.apt:
+    name: "{{ gpu_container_toolkit_package }}"
+    state: present
+
+- name: Install the NVIDIA Docker runtime registration script
+  ansible.builtin.copy:
+    src: gpu/nvidia-docker-runtime-configure
+    dest: "{{ gpu_runtime_script }}"
+    mode: "0755"
+
+- name: Install the NVIDIA Docker runtime units
+  ansible.builtin.copy:
+    src: "gpu/{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - "{{ gpu_runtime_service }}"
+    - "{{ gpu_runtime_path }}"
+
+- name: Enable and start the NVIDIA Docker runtime path unit
+  ansible.builtin.systemd:
+    name: "{{ gpu_runtime_path }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Read the Docker daemon configuration
+  ansible.builtin.slurp:
+    src: /etc/docker/daemon.json
+  register: vm_gpu_daemon
+  failed_when: false
+
+- name: Register the NVIDIA runtime with Docker
+  ansible.builtin.systemd:
+    name: "{{ gpu_runtime_service }}"
+    state: started
+  when: >-
+    (vm_gpu_daemon.content is not defined) or
+    not ('"runtimes"' in (vm_gpu_daemon.content | b64decode)
+         and '"nvidia"' in (vm_gpu_daemon.content | b64decode))
+
+- name: Check whether the NVIDIA driver is active
+  ansible.builtin.command:
+    argv:
+      - nvidia-smi
+      - --query-gpu=name
+      - --format=csv,noheader
+  register: vm_gpu_active
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Report the pending NVIDIA driver activation
+  ansible.builtin.debug:
+    msg: >-
+      The NVIDIA driver is installed but not active yet. Reboot this guest once
+      (`make vms` does not reboot); containers can then use
+      `--runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all`.
+  when: vm_gpu_active.rc | default(1) != 0

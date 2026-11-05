@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+
+command -v nvidia-ctk >/dev/null 2>&1 || exit 0
+
+daemon_json=/etc/docker/daemon.json
+
+if grep -q "runtimes" "$daemon_json" 2>/dev/null && grep -q "nvidia" "$daemon_json" 2>/dev/null; then
+  exit 0
+fi
+
+nvidia-ctk runtime configure --runtime=docker
+systemctl reload docker 2>/dev/null || systemctl restart docker 2>/dev/null || true

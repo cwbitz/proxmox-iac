@@ -190,7 +190,7 @@ Terraform's control.
   effective `sshd_hardening_enabled` is true. This is the ONLY
   place VM users/hardening are configured — never in an image build.
   - **Per-instance `extra_runcmd`**: `vms.<name>.extra_runcmd` (optional
-    `list(string)`) appends extra first-boot shell commands to the base
+    `list(string)`) appends ad-hoc first-boot shell commands to the base
     template's `runcmd` **inside the same cloud-config document** (the base
     templates have an `${extra_runcmd_yaml}` hook). It MUST NOT be a separate
     cloud-init document/MIME part: cloud-init's cross-document merge treats
@@ -201,21 +201,17 @@ Terraform's control.
     wrapped in a SUBSHELL by the renderer (`main.tf`), a failure records
     `/run/proxmox-iac-runcmd.failed` (and stderr), and the base templates append
     a sentinel that fails the runcmd if the marker exists (isolation + visibility
-    — a failing GPU step does not block the other steps or the base setup).
+    — a failing step does not block the other steps or the base setup).
     Cloud-init families only (debian/rhel/suse/arch/kali/nixos); `none` /
     `freebsd` (nuageinit) / `windows` (cloudbase-init) are rejected by a
-    plan-time validation. **GPU driver install/initialization is USER-MAINTAINED
-    — this project does NOT ship it**: vendors (NVIDIA/AMD/Intel) and hardware
-    models differ too much across OSes to maintain. Put your own commands in
-    `extra_runcmd`. The only combination verified on real hardware is an NVIDIA
-    RTX 3050 [10de:2582] on Debian (driver + nvidia-smi + nvidia-container-toolkit
+    plan-time validation. **Idempotent guest runtime configuration belongs in
+    the optional guest layer** (`make vms`, `ansible/roles/vm`, modules selected
+    per VM in `host_vars/<pve-host>/vms/<guest>/main.yml`), not in
+    `extra_runcmd`. The `gpu` module owns the verified NVIDIA RTX 3050
+    [10de:2582] recipe on Debian (driver + nvidia-smi + nvidia-container-toolkit
     + a durable Docker runtime registration; reboot required; containers use
     `--runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all`, as the `--gpus all`
-    shorthand hits a toolkit/cgroup-v2 quirk on Debian's Docker). The
-    registration is a systemd path+oneshot pair (not a one-shot `nvidia-ctk`
-    line), because `/etc/docker/daemon.json` is operator-managed outside this repo
-    and its rewrites drop `runtimes.nvidia`; see
-    `docs/runbooks.md` -> GPU passthrough. AMD/Intel and
+    shorthand hits a toolkit/cgroup-v2 quirk on Debian's Docker). AMD/Intel and
     other OS/vendor examples are illustrative only.
 
 ## Secrets & state protection (Terraform / OpenTofu)

@@ -1,0 +1,8 @@
+[Unit]
+Description=Re-register the NVIDIA Docker runtime when daemon.json changes
+
+[Path]
+PathChanged=/etc/docker/daemon.json
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Register the NVIDIA runtime with the Docker daemon
+ConditionPathExists=/usr/bin/nvidia-ctk
+After=docker.service cloud-config.service
+Wants=docker.service cloud-config.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nvidia-docker-runtime-configure
+
+[Install]
+WantedBy=multi-user.target
