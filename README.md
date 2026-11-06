@@ -206,6 +206,6 @@ still run it.
   `terraform_env` to a copy of `terraform/envs/pve_cluster_1/`), then
   `make apply ENV=<new-unit>`; each unit has its own state/backend. The shared
   code in `terraform/stacks/cluster/` is used by every unit — no copy.
-- **Remote state**: set `TF_BACKEND=s3` (copy `terraform/backends/s3.tfbackend.example`
+- **Remote state**: set `STATE_BACKEND=s3` (copy `terraform/backends/s3.tfbackend.example`
   to `terraform/backends/s3.tfbackend` and fill it in);
   `terraform/root.hcl` generates the per-unit backend.

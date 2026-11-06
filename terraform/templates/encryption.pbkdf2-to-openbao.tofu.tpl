@@ -2,9 +2,9 @@
 #
 # OPTIONAL / NOT WIRED BY DEFAULT. One-time bridge to move an existing
 # PBKDF2-encrypted state/plan to the OpenBao key provider:
-#   make init  TF=tofu ENCRYPTION=pbkdf2-to-openbao
-#   make apply TF=tofu ENCRYPTION=pbkdf2-to-openbao   # re-wraps under OpenBao
-#   make init  TF=tofu ENCRYPTION=openbao             # enforced openbao
+#   make init  ENGINE=tofu ENCRYPTION=pbkdf2-to-openbao
+#   make apply ENGINE=tofu ENCRYPTION=pbkdf2-to-openbao   # re-wraps under OpenBao
+#   make init  ENGINE=tofu ENCRYPTION=openbao             # enforced openbao
 #
 # Why both providers are declared and named `state`: OpenTofu stores each key
 # provider's material under a metadata key derived from its type+name

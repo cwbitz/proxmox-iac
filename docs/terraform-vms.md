@@ -217,7 +217,7 @@ Terraform's control.
 ## Secrets & state protection (Terraform / OpenTofu)
 
 - **Secrets & state protection (Terraform / OpenTofu)**: the repo runs the same
-  `terraform/` tree under either tool (`make … TF=terraform|tofu`).
+  `terraform/` tree under either tool (`make … ENGINE=terraform|tofu`).
   - **OpenTofu** gets client-side state/plan encryption from the generated
     `encryption.auto.tofu`. Because it is a `.tofu` file, OpenTofu
     loads it and **Terraform ignores it** — no conditional HCL. `terraform/root.hcl`
@@ -244,7 +244,7 @@ Terraform's control.
     `openssl`) and the user-data uses `hashed_passwd` (cloud-init) / `passwd`
     (FreeBSD nuageinit) — the snippet never contains the plaintext. The
     plaintext remains in `terraform/envs/<unit>/terraform.tfvars` and state, so state encryption still matters.
-  - **State backend is the operator's choice** (`TF_BACKEND=local|s3`, default
+  - **State backend is the operator's choice** (`STATE_BACKEND=local|s3`, default
     `local`; never forced). `terraform/root.hcl` generates the gitignored
     `terraform/envs/<unit>/backend.tf` (the `local` backend keeps state under the
     unit's `state/` dir); `s3` covers AWS S3 and any S3-compatible store

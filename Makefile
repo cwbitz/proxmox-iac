@@ -1,28 +1,28 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-TF       ?= tofu
-TG       ?= terragrunt
-TF_DIR   := terraform
-ENVS_DIR := $(TF_DIR)/envs
-ENV      ?= pve_cluster_1
-UNIT_DIR := $(ENVS_DIR)/$(ENV)
-export TG_TF_PATH := $(TF)
+ENGINE     ?= tofu
+TERRAGRUNT ?= terragrunt
+TF_DIR     := terraform
+ENVS_DIR   := $(TF_DIR)/envs
+ENV        ?= pve_cluster_1
+UNIT_DIR   := $(ENVS_DIR)/$(ENV)
+export TG_TF_PATH := $(ENGINE)
 
-ANS_EXTRA ?=
+ANSIBLE_ARGS ?=
 
 REFRESH ?=
 KNOWN_HOSTS ?= $(HOME)/.ssh/known_hosts
 
-TF_BACKEND ?= local
-export TF_BACKEND
+STATE_BACKEND ?= local
+export STATE_BACKEND
 
 STATE_KEY_FILE ?= $(HOME)/.config/projects/proxmox-iac/state_encryption_passphrase
 
 ENCRYPTION ?= pbkdf2
 export ENCRYPTION
 
-TF_TOOL       := $(notdir $(TF))
+TF_TOOL       := $(notdir $(ENGINE))
 TF_LOCK       := $(UNIT_DIR)/.terraform.lock.hcl
 TF_LOCK_SAVED := $(TF_DIR)/.terraform.lock.hcl.$(if $(filter tofu,$(TF_TOOL)),opentofu,terraform)
 ifeq ($(TF_TOOL),tofu)
@@ -123,13 +123,13 @@ state-key: ## Generate the OpenTofu state encryption passphrase (outside the rep
 		echo "state encryption passphrase exists: $(STATE_KEY_FILE)"; \
 	fi
 
-init: lock-restore ## Init the unit; ENV=pve_cluster_1, TF=terraform|tofu, TF_BACKEND=local|s3, ENCRYPTION=<provider>
+init: lock-restore ## Init the unit; ENV=pve_cluster_1, ENGINE=terraform|tofu, STATE_BACKEND=local|s3, ENCRYPTION=<provider>
 	@$(STATE_KEY_GUARD)
-	$(TG) --working-dir $(UNIT_DIR) run -- init
+	$(TERRAGRUNT) --working-dir $(UNIT_DIR) run -- init
 
 fmt: ## Format all Terraform code + Terragrunt HCL
-	$(TF) fmt -recursive $(TF_DIR)
-	cd $(TF_DIR) && $(TG) hcl format
+	$(ENGINE) fmt -recursive $(TF_DIR)
+	cd $(TF_DIR) && $(TERRAGRUNT) hcl format
 
 tf-lint: ## Lint Terraform (tflint; offline language ruleset)
 	tflint --chdir=$(TF_DIR) --recursive --config "$(CURDIR)/.tflint.hcl"
@@ -138,26 +138,26 @@ tf-docs: ## Regenerate the node module README (terraform-docs)
 	terraform-docs --config .terraform-docs.yml $(TF_DIR)/stacks/cluster/modules/node
 
 plan: init ## Plan the unit (does not touch anything)
-	$(TG) --working-dir $(UNIT_DIR) run -- plan
+	$(TERRAGRUNT) --working-dir $(UNIT_DIR) run -- plan
 
 apply: agent-ensure init ## Apply the unit (creates VMs + backup jobs)
-	@$(SSH_AGENT_RUN) $(TG) --working-dir $(UNIT_DIR) run -- apply -auto-approve
+	@$(SSH_AGENT_RUN) $(TERRAGRUNT) --working-dir $(UNIT_DIR) run -- apply -auto-approve
 
 destroy: agent-ensure init ## Destroy all resources of the unit
-	@$(SSH_AGENT_RUN) $(TG) --working-dir $(UNIT_DIR) run -- destroy
+	@$(SSH_AGENT_RUN) $(TERRAGRUNT) --working-dir $(UNIT_DIR) run -- destroy
 
-bootstrap: vault-init validate-knobs install hostkey-init agent-fallback ## Bootstrap: probe root/iac and create the iac automation account; ANS_EXTRA=<extra -e vars>
+bootstrap: vault-init validate-knobs install hostkey-init agent-fallback ## Bootstrap: probe root/iac and create the iac automation account; ANSIBLE_ARGS=<extra ansible args>
 	@echo ""
 	@echo "!! Bootstrap probes each PVE host: root password -> root agent key -> iac password -> iac agent key"
 	@echo "!! Root PASSWORD (fresh host): vault_host_root_password in host_vars/<host>/vault.yml"
 	@echo "!! KEY auth uses the Keychain ssh-agent (started automatically when needed)"
 	@echo ""
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/bootstrap.yml $(ANS_EXTRA)
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/bootstrap.yml $(ANSIBLE_ARGS)
 
-pve: bootstrap ## PVE host (iac bootstrap + base, upgrade, NUT, PBS-local + storage); ANS_EXTRA=<extra -e vars>
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml $(ANS_EXTRA)
+pve: bootstrap ## PVE host (iac bootstrap + base, upgrade, NUT, PBS-local + storage); ANSIBLE_ARGS=<extra ansible args>
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml $(ANSIBLE_ARGS)
 
-host-bootstrap: pve ## Path A: PVE host bootstrap + full host baseline; ANS_EXTRA=<extra -e vars>; REFRESH=1 refreshes host keys first
+host-bootstrap: pve ## Path A: PVE host bootstrap + full host baseline; ANSIBLE_ARGS=<extra ansible args>; REFRESH=1 refreshes host keys first
 
 
 vms: ## VM runtime config (optional Ansible layer; hosts.yml + inventory/vms.yml)
@@ -381,15 +381,15 @@ upgrade: bootstrap ## PVE online dist-upgrade (forced; reboots interrupt running
 	@echo "!!          Recommended: run on a fresh install BEFORE creating VMs."
 	@echo "!!          For production, target one node at a time: --limit <host>"
 	@echo ""
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml -e require_fresh_install=false --tags upgrade $(ANS_EXTRA)
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml -e require_fresh_install=false --tags upgrade $(ANSIBLE_ARGS)
 
 nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignored; see AGENTS.md -> Conventions)
 	@python3 $(ANS_DIR)/nix-flake/scripts/gen_vms.py \
-		--tg $(TG) --unit-dir $(UNIT_DIR) \
+		--tg $(TERRAGRUNT) --unit-dir $(UNIT_DIR) \
 		--out $(ANS_DIR)/nix-flake/generated/vms.json
 
 nixos-images: vault-init install nixos-sync agent-fallback ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos_templates.yml $(ANS_EXTRA)
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos_templates.yml $(ANSIBLE_ARGS)
 
 host-init: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster policy + the inventory entry (HOST default pve-node-1, UNIT default pve_cluster_1, HOST_IP default CHANGE_ME_HOST_IP), FORCE=1 replaces an existing entry
 	@host="$(HOST)"; host="$${host:-pve-node-1}"; \

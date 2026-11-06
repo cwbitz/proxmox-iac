@@ -130,7 +130,7 @@ Rules and constraints:
 
 - `terraform/root.hcl` generates `backend.tf` per unit. The `local` backend path
   is `<unit>/state/terraform.tfstate` (absolute, so it survives the
-  `.terragrunt-cache`). `TF_BACKEND=s3` selects a remote backend (key per unit).
+  `.terragrunt-cache`). `STATE_BACKEND=s3` selects a remote backend (key per unit).
   OpenTofu state encryption (`encryption.auto.tofu`) is copied into each unit by
   the root config — see `docs/design-secrets-state.md` for the key providers,
   transitions and rollback.

@@ -3,9 +3,9 @@
 # OPTIONAL / NOT WIRED BY DEFAULT. One-time bridge to convert an
 # OpenBao-encrypted state/plan BACK to plaintext (e.g. to hand the environment to
 # a Terraform-only workflow, which has no client-side encryption):
-#   make init  TF=tofu ENCRYPTION=openbao-rollback
-#   make apply TF=tofu ENCRYPTION=openbao-rollback   # writes plaintext
-#   make init  TF=tofu ENCRYPTION=openbao            # back to enforced openbao
+#   make init  ENGINE=tofu ENCRYPTION=openbao-rollback
+#   make apply ENGINE=tofu ENCRYPTION=openbao-rollback   # writes plaintext
+#   make init  ENGINE=tofu ENCRYPTION=openbao            # back to enforced openbao
 #
 # The `unencrypted` method is primary and OpenBao is the `fallback`, so the
 # existing ciphertext is decrypted once; the next write is plaintext.

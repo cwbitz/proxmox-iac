@@ -142,7 +142,7 @@ Two **independent** settings:
   (cloud-init, default `UTC`), applied at first boot. Unrelated to the host value.
 
 ```bash
-make pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # applies the host tz
+make pve ANSIBLE_ARGS='--skip-tags upgrade,nut,pbs'   # applies the host tz
 # host value: host_vars/<host>/main.yml -> timezone: UTC | Europe/Berlin
 ```
 
@@ -802,11 +802,11 @@ tools as follows:
 
   Override the path with `TF_VAR_state_encryption_passphrase_file`. **Back it
   up**: without the passphrase the state cannot be decrypted.
-- Run everything with `TF=tofu`:
+- Run everything with `ENGINE=tofu`:
 
   ```bash
-  make plan TF=tofu
-  make apply TF=tofu
+  make plan ENGINE=tofu
+  make apply ENGINE=tofu
   ```
 - **Migrating an existing plaintext state** (one-time): use the dedicated
   fallback template, then switch back to the enforced one. `make` regenerates
@@ -814,9 +814,9 @@ tools as follows:
   clobbered — always select a template via `ENCRYPTION`:
 
   ```bash
-  make init TF=tofu ENCRYPTION=pbkdf2-migrate
-  make apply TF=tofu ENCRYPTION=pbkdf2-migrate   # writes the state encrypted
-  make init TF=tofu                              # back to enforced pbkdf2
+  make init ENGINE=tofu ENCRYPTION=pbkdf2-migrate
+  make apply ENGINE=tofu ENCRYPTION=pbkdf2-migrate   # writes the state encrypted
+  make init ENGINE=tofu                              # back to enforced pbkdf2
   ```
 
   Teardown is the reverse: `ENCRYPTION=pbkdf2-rollback` writes the state back to
@@ -844,9 +844,9 @@ Then export the connection and select the provider:
 export BAO_ADDR=https://bao.example.lan:8200
 export BAO_TOKEN=<token with datakey + decrypt on the key>
 # first time over an existing plaintext state:
-make init  TF=tofu ENCRYPTION=openbao-migrate
-make apply TF=tofu ENCRYPTION=openbao-migrate
-make init  TF=tofu ENCRYPTION=openbao
+make init  ENGINE=tofu ENCRYPTION=openbao-migrate
+make apply ENGINE=tofu ENCRYPTION=openbao-migrate
+make init  ENGINE=tofu ENCRYPTION=openbao
 ```
 
 The key name defaults to `proxmox-iac-state` (override with
@@ -866,9 +866,9 @@ as a `fallback`, so nothing is lost; all verified end-to-end):
 | PBKDF2 → OpenBao | `ENCRYPTION=pbkdf2-to-openbao` | `ENCRYPTION=openbao` |
 | OpenBao → PBKDF2 | `ENCRYPTION=openbao-to-pbkdf2` | `ENCRYPTION=pbkdf2` |
 
-Run `make init TF=tofu ENCRYPTION=<transition>` then
-`make apply TF=tofu ENCRYPTION=<transition>` for the transition, then
-`make init TF=tofu ENCRYPTION=<target>` to enforce the target. A mismatch
+Run `make init ENGINE=tofu ENCRYPTION=<transition>` then
+`make apply ENGINE=tofu ENCRYPTION=<transition>` for the transition, then
+`make init ENGINE=tofu ENCRYPTION=<target>` to enforce the target. A mismatch
 (e.g. the enforced PBKDF2 config against an OpenBao-encrypted state) fails
 decryption by design — use the transition template. Terraform can only consume
 a **plaintext** state, hence the rollback templates.
@@ -882,17 +882,17 @@ state is protected only by a backend with encryption at rest (e.g. S3 `encrypt`
 
 ```bash
 cp terraform/backends/s3.tfbackend.example terraform/backends/s3.tfbackend  # fill in
-make init  ENV=pve_cluster_1 TF_BACKEND=s3   # root.hcl generates the unit backend, then init
-make apply ENV=pve_cluster_1 TF_BACKEND=s3
+make init  ENV=pve_cluster_1 STATE_BACKEND=s3   # root.hcl generates the unit backend, then init
+make apply ENV=pve_cluster_1 STATE_BACKEND=s3
 ```
 
-`TF_BACKEND=s3` covers AWS S3 **and** any S3-compatible store (MinIO, Ceph RGW,
+`STATE_BACKEND=s3` covers AWS S3 **and** any S3-compatible store (MinIO, Ceph RGW,
 Cloudflare R2, Backblaze B2, Wasabi, ...) via `endpoint` / `use_path_style` in
-the `.tfbackend`. Migrate with `init -migrate-state`. Set `TF_BACKEND=local` to
+the `.tfbackend`. Migrate with `init -migrate-state`. Set `STATE_BACKEND=local` to
 go back. `gcs` / `azurerm` are future additions.
 
 **Provider lock files are per tool.** The active `terraform/.terraform.lock.hcl`
-is gitignored; `make lock-restore` restores the correct one for `TF`
+is gitignored; `make lock-restore` restores the correct one for `ENGINE`
 (`.terraform.lock.hcl.terraform` / `.terraform.lock.hcl.opentofu`) and
 `make lock-save` records the active one after `init`.
 
@@ -908,7 +908,7 @@ is gitignored; `make lock-restore` restores the correct one for `TF`
 >   registry.opentofu.org/bpg/proxmox registry.terraform.io/bpg/proxmox
 > terraform state replace-provider \
 >   registry.opentofu.org/hashicorp/external registry.terraform.io/hashicorp/external
-> make lock-restore TF=terraform   # active lock == .terraform.lock.hcl.terraform
+> make lock-restore ENGINE=terraform   # active lock == .terraform.lock.hcl.terraform
 > ```
 
 ### Terraform state & drift
@@ -1071,7 +1071,7 @@ registers PVE resource mappings; VMs then reference a device by mapping
 `host_vars/example/main.yml`.
 
 ```bash
-make pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'   # base + passthrough
+make pve ANSIBLE_ARGS='--skip-tags upgrade,nut,pbs'   # base + passthrough
 # NOTE: do NOT use `--tags passthrough` — the site preflight is untagged and
 # would be skipped. --skip-tags keeps the preflight + base + passthrough.
 ```
@@ -1427,7 +1427,7 @@ the host loses the disks behind it, so verify before you flip it.
    ```
 6. **Apply + reboot**, then verify the card moved to vfio:
    ```bash
-   make pve ANS_EXTRA='--skip-tags upgrade,nut,pbs'
+   make pve ANSIBLE_ARGS='--skip-tags upgrade,nut,pbs'
    ssh <pve> 'lspci -nnk -s 02:00.0 | grep -i "driver in use"'   # expect vfio-pci
    ```
 7. **Attach in Terraform**: `passthrough = [{ name = "hba" }]` on the storage VM (`storage-1`).

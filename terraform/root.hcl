@@ -6,11 +6,11 @@
 # per-unit backend + OpenTofu encryption files here.
 #
 # Env knobs (exported before `terragrunt`):
-#   TF_BACKEND  local (default) | s3   -- selects the state backend
+#   STATE_BACKEND  local (default) | s3   -- selects the state backend
 #   ENCRYPTION  pbkdf2 (default) | openbao | <transition>  -- OpenTofu key provider
 
 locals {
-  backend = get_env("TF_BACKEND", "local")
+  backend = get_env("STATE_BACKEND", "local")
 
   # Local backend: state lives in <unit>/state/ so it survives .terragrunt-cache.
   # get_terragrunt_dir() is the unit directory (where terragrunt.hcl lives).

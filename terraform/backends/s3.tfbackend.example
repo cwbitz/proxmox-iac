@@ -1,4 +1,4 @@
-# Example S3-compatible state backend for `make init TF_BACKEND=s3`.
+# Example S3-compatible state backend for `make init STATE_BACKEND=s3`.
 # Copy to terraform/backends/s3.tfbackend (gitignored) and fill in real values.
 #
 # Works with AWS S3 and any S3-compatible object store: MinIO, Ceph RGW,

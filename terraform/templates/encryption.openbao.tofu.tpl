@@ -4,7 +4,7 @@
 # (encryption.pbkdf2.tofu.tpl); this template only takes effect when explicitly
 # selected:
 #   make encryption ENCRYPTION=openbao
-#   make init   TF=tofu ENCRYPTION=openbao
+#   make init   ENGINE=tofu ENCRYPTION=openbao
 #
 # `make encryption` copies this template to the gitignored
 # `the unit's generated encryption.auto.tofu`, which is what OpenTofu loads. Terraform
