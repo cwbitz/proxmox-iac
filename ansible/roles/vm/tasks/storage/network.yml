@@ -1,5 +1,11 @@
 ---
+- name: Check whether NetworkManager is installed
+  ansible.builtin.stat:
+    path: /etc/NetworkManager/conf.d
+  register: vm_networkmanager_conf_dir
+
 - name: Configure NetworkManager connectivity checking
+  when: vm_networkmanager_conf_dir.stat.exists
   ansible.builtin.copy:
     dest: /etc/NetworkManager/conf.d/20-connectivity.conf
     content: |
