@@ -71,6 +71,15 @@ runcmd:
       printf '%s\n' '${mirror_root}/debian-security' > /etc/apt/mirrors/debian-security.list
     fi
     ) || { echo "[bootstrap] apt mirror setup failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+%{ else }
+  - |
+    # No package mirror configured: keep the official Debian mirrors even when
+    # the image ships the Debian 13+ mirror+file:// indirection files.
+    if grep -q '^ID=debian' /etc/os-release 2>/dev/null; then
+      mkdir -p /etc/apt/mirrors
+      printf '%s\n' 'http://deb.debian.org/debian' > /etc/apt/mirrors/debian.list
+      printf '%s\n' 'http://security.debian.org/debian-security' > /etc/apt/mirrors/debian-security.list
+    fi
 %{ endif }
   - apt-get update || { echo "[bootstrap] apt-get update failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - DEBIAN_FRONTEND=noninteractive apt-get install -y ${join(" ", packages)} || { echo "[bootstrap] base package install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
