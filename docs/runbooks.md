@@ -125,7 +125,10 @@ config in `host_vars/<pve-host>/vms/<guest>/main.yml` — never in a
 `host_vars/<vm>/main.yml`. Its connection identity is shared in
 `inventory/group_vars/vms/main.yml` (user `iac`), with the private key path
 reused from the PVE host's `host_iac_ssh_privkey_file`; `inventory/vms.yml`
-stays address-only.
+stays address-only. The `iac` account itself is created by cloud-init on the
+Debian-family templates (uid/gid 6000, NOPASSWD sudo) when
+`vm_defaults.iac_ssh_pubkey_file` (or a per-VM `iac_ssh_pubkey_file`) is set,
+so `make vms` works immediately after a rebuild.
 
 Create `host_vars/<host>/main.yml` BEFORE the first bootstrap so the standard
 users are provisioned with the right keys.
@@ -436,7 +439,8 @@ make vms         # optional guest runtime modules (storage, gpu) over SSH
 - Per-VM backup is declared in tfvars (`backup = { storage = "pbs-local" }`)
   and created by Terraform (`proxmox_backup_job`) — one job per VM.
 - Users/groups/password/keys/sshd-hardening are injected at creation by the
-  cloud-init user-data snippet (see below).
+  cloud-init user-data snippet (see below), including the `iac` automation
+  account on Debian-family VMs when `iac_ssh_pubkey_file` is configured.
 - `make vms` uses the PVE inventory plus `ansible/inventory/vms.yml`; the module
   list lives in `host_vars/<pve-host>/vms/<guest>/main.yml` and the guest
   connection identity in `inventory/group_vars/vms/main.yml` (the private key

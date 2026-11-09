@@ -132,7 +132,11 @@ variable "vm_defaults" {
     shell        = optional(string)
     # Public key installed for the ADMIN user (per-VM override:
     # vms.<name>.admin_ssh_pubkey_file). Root's key is root_ssh_pubkey_file.
-    admin_ssh_pubkey_file  = optional(string)
+    admin_ssh_pubkey_file = optional(string)
+    # Public key installed for the IAC automation user (uid/gid 6000,
+    # NOPASSWD sudo) that the optional Ansible guest layer connects as. Empty
+    # => no iac user. Per-VM override: vms.<name>.iac_ssh_pubkey_file.
+    iac_ssh_pubkey_file    = optional(string)
     root_ssh_pubkey_file   = optional(string)
     permit_root_login      = optional(string, "prohibit-password")
     sshd_hardening_enabled = optional(bool, false)
@@ -382,6 +386,7 @@ variable "vms" {
     admin_gid              = optional(number)
     shell                  = optional(string)
     admin_ssh_pubkey_file  = optional(string)
+    iac_ssh_pubkey_file    = optional(string)
     root_password          = optional(string)
     root_ssh_pubkey_file   = optional(string)
     permit_root_login      = optional(string)

@@ -27,6 +27,24 @@ locals {
     }
   }
 
+  # Effective IAC automation identity per VM: the guest layer connects as this
+  # account (uid/gid 6000, NOPASSWD sudo). Per-VM override > shared default >
+  # "" (no iac user). The public key is resolved to its contents at plan time.
+  vm_iac = {
+    for name, vm in var.vms : name => {
+      iac_ssh_pubkey_file = vm.iac_ssh_pubkey_file != null ? vm.iac_ssh_pubkey_file : (var.vm_defaults.iac_ssh_pubkey_file != null ? var.vm_defaults.iac_ssh_pubkey_file : "")
+    }
+  }
+  vm_iac_ssh_pubkey = {
+    for name, iac in local.vm_iac : name => iac.iac_ssh_pubkey_file != "" ? trimspace(file(iac.iac_ssh_pubkey_file)) : ""
+  }
+  # The iac user is rendered by the Debian-family cloud-init templates (the
+  # families the apt/systemd guest layer supports). Other families ignore the
+  # key, so it must not count as an authorized key for sshd hardening.
+  vm_iac_supported = {
+    for name, vm in var.vms : name => contains(["debian", "kali"], local.vm_os[name])
+  }
+
   # Effective image selection per VM. A VM sets EITHER `image` (a `vm_images`
   # catalog key) OR the first-class `nixos` block. The `nixos` block selects a
   # DEDICATED per-VM NixOS image (`<name>.img`, iso/prepare=none) produced by
@@ -199,9 +217,9 @@ locals {
   }
 
   # A VM gets sshd hardening only when it has at least one authorized key
-  # (admin or root); otherwise hardening would lock everyone out.
+  # (admin, iac or root); otherwise hardening would lock everyone out.
   vm_has_key = {
-    for name, admin in local.vm_admin : name => local.vm_ssh_pubkey[name] != "" || local.vm_root_key[name] != ""
+    for name, admin in local.vm_admin : name => local.vm_ssh_pubkey[name] != "" || (local.vm_iac_supported[name] && local.vm_iac_ssh_pubkey[name] != "") || local.vm_root_key[name] != ""
   }
 
   # Effective sshd hardening per VM: per-VM override > shared default > false.
@@ -417,6 +435,7 @@ locals {
           root_password           = local.vm_root[name].root_password
           root_password_hash      = local.vm_root_password_hash[name]
           admin_ssh_key           = local.vm_ssh_pubkey[name]
+          iac_ssh_key             = local.vm_iac_ssh_pubkey[name]
           root_ssh_key            = local.vm_root_key[name]
           root_login_allowed      = local.vm_root_login_allowed[name]
           permit_root_login       = local.vm_permit_root_login[name]

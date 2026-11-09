@@ -29,16 +29,17 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   no admin user / no root password), the fixed `admin_uid` / `admin_gid`
   (default 5000:5000 — the shared data identity, matching the host
   `admin_uid`/`admin_gid`) and the `vm_defaults` object (`admin_groups`
-  / `shell` / `admin_ssh_pubkey_file` / `root_ssh_pubkey_file` /
-  `permit_root_login` / `sshd_hardening_enabled` / `dns` / `console`). Each
-  identity uses ONLY its own explicitly configured key (`admin_ssh_pubkey_file`
-  for admin, `root_ssh_pubkey_file` for root) — there is NO admin->root fallback;
-  a missing key is not installed and a `check` warns when hardening (key-only
-  login) is enabled without it.
+  / `shell` / `admin_ssh_pubkey_file` / `iac_ssh_pubkey_file` /
+  `root_ssh_pubkey_file` / `permit_root_login` / `sshd_hardening_enabled` /
+  `dns` / `console`). Each identity uses ONLY its own explicitly configured key
+  (`admin_ssh_pubkey_file` for admin, `iac_ssh_pubkey_file` for the `iac`
+  automation account, `root_ssh_pubkey_file` for root) — there is NO
+  admin->root fallback; a missing key is not installed and a `check` warns when
+  hardening (key-only login) is enabled without it.
   Each VM may override any of them per-VM (`admin_user` / `admin_password` /
   `root_password` / `admin_uid` / `admin_gid` / `admin_groups` / `shell` /
-  `admin_ssh_pubkey_file` / `root_ssh_pubkey_file` / `permit_root_login` /
-  `sshd_hardening_enabled` / `dns`). `admin_groups` / `shell` default per OS family (sudo/wheel;
+  `admin_ssh_pubkey_file` / `iac_ssh_pubkey_file` / `root_ssh_pubkey_file` /
+  `permit_root_login` / `sshd_hardening_enabled` / `dns`). `admin_groups` / `shell` default per OS family (sudo/wheel;
   `/bin/sh` for FreeBSD). The node module renders a per-OS-family cloud-init
   user-data (`modules/node/user_data/<os>.yaml.tftpl`) that carries the whole
   first-boot bootstrap (timezone / NTP / mirror / packages / qemu-guest-agent /
@@ -177,8 +178,10 @@ Terraform's control.
   (custom user-data overrides the PVE-injected local-hostname). `ip_config`/
   `dns` stay inline on
   the VM resource. The snippet creates the `admin` user (`admin_user` /
-  `admin_password`, empty => no admin user) AND root (`root_password` + the resolved
-  root key), with `disable_root: false`, and sets `ssh_pwauthentication` off via
+  `admin_password`, empty => no admin user), the `iac` automation user
+  (uid/gid 6000, NOPASSWD sudo, when `iac_ssh_pubkey_file` is set) AND root
+  (`root_password` + the resolved root key), with `disable_root: false`, and sets
+  `ssh_pwauthentication` off via
   the same key-only sshd hardening. The root SSH login policy is
   `vm_defaults.permit_root_login` / per-VM `permit_root_login`
   (`prohibit-password` default | `no`); with `no`, root's authorized key is not

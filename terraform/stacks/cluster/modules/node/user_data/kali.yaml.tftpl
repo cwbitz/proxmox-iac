@@ -17,6 +17,14 @@ users:
     ssh_authorized_keys:
       - ${admin_ssh_key}
 %{ endif }
+%{ if iac_ssh_key != "" }
+  - name: iac
+    uid: 6000
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ${iac_ssh_key}
+%{ endif }
   - name: root
     lock_passwd: false
     hashed_passwd: "${root_password_hash}"
@@ -25,8 +33,14 @@ users:
       - ${root_ssh_key}
 %{ endif }
 
-%{ if hardening || length(docker_registry_mirrors) > 0 || github_mirror != "" }
+%{ if hardening || length(docker_registry_mirrors) > 0 || github_mirror != "" || iac_ssh_key != "" }
 write_files:
+%{ if iac_ssh_key != "" }
+  - path: /etc/sudoers.d/iac
+    permissions: "0440"
+    content: |
+      iac ALL=(ALL) NOPASSWD:ALL
+%{ endif }
 %{ if hardening }
   - path: /etc/ssh/sshd_config.d/99-security-hardening.conf
     content: |
