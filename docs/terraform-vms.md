@@ -98,30 +98,23 @@ Use `on_boot = false` + `started = "ignored"` for a VM the operator switches on
 on demand (e.g. a build host): it stays off across host reboots and out of
 Terraform's control.
 
-## Tags (structure + an optional discipline)
+## Tags (format-validated, free-form vocabulary)
 
-- **Structure is always validated; the vocabulary is not**: `vms.<name>.tags`
+- **Format is always validated; the vocabulary is free-form**: `vms.<name>.tags`
   may be omitted or `[]`, and every entry must be a valid PVE tag
   (`a-z0-9`, `_`, `-`, `+`, `.`; lowercase; first char not `-`; `:`/`=` are
-  rejected by PVE) with no duplicates. That is the whole hard rule, so a tag you
+  rejected by PVE) with no duplicates. That is the whole rule, so a tag you
   invent is **never rejected**. Validated in both `stacks/cluster/variables.tf`
   and `modules/node/variables.tf`.
-- **The dimension discipline is an opt-in knob**: `vm_tag_prefixes` (unit
-  tfvars, default `[]` = off). When set — e.g.
-  `vm_tag_prefixes = ["role-", "env-"]` — every tag must start with one of
-  those prefixes and each prefix may appear at most once per guest (one
-  `role-*`, one `env-*`). It is enforced as a resource precondition (a variable
-  validation cannot read another variable), so the error still fails `make plan`
-  before anything reaches PVE.
+- **No naming discipline is enforced**: there is no prefix knob and no tag-name
+  list in Terraform or Ansible; a tag exists because a `vms.<name>.tags` entry
+  declares it. The vocabulary below is a recommendation for humans filtering the
+  GUI, not a constraint:
 
-  | Dimension | Meaning | Known values |
+  | Dimension | Meaning | Examples |
   |---|---|---|
   | `role-<x>` | what the guest **is** (single purpose) | `role-storage`, `role-docker`, `role-dev`, `role-builder`, `role-nas`, `role-desktop` |
   | `env-<x>` | lifecycle | `env-prod`, `env-dev` |
-
-  Inventing a new dimension is therefore a **one-line decision in one file**:
-  add it to `vm_tag_prefixes` (or leave the knob empty and use free-form
-  tags). No Ansible change is needed — see the next bullet.
 - **One definition, no duplicate lists**: a tag exists because a
   `vms.<name>.tags` entry declares it; Terraform holds no name list, and Ansible
   and Terraform never share a hand-maintained tag table. Presentation lives in

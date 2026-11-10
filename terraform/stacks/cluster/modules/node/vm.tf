@@ -79,20 +79,6 @@ resource "proxmox_virtual_environment_vm" "this" {
       ])
       error_message = "vms.<name>.passthrough references a PVE resource mapping that belongs to a DIFFERENT node than the VM. Place the VM on that node or choose a mapping registered on this node."
     }
-
-    # Optional tag discipline (`vm_tag_prefixes`): every tag must carry one of
-    # the declared dimension prefixes, and no two tags may share a dimension.
-    # A variable validation cannot read another variable, so this lives here.
-    precondition {
-      condition = (
-        length(var.vm_tag_prefixes) == 0
-        || (
-          !contains(local.vm_tag_matched_prefix[each.key], "")
-          && length(distinct(local.vm_tag_matched_prefix[each.key])) == length(each.value.tags)
-        )
-      )
-      error_message = "vms.<name>.tags: with vm_tag_prefixes = [${join(", ", var.vm_tag_prefixes)}] every tag must start with one of those prefixes and each prefix may appear at most once (e.g. one role-* and one env-*)."
-    }
   }
 
   operating_system {

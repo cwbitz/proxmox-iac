@@ -1,12 +1,4 @@
 locals {
-  # Effective `vm_tag_prefixes` prefix per guest tag ("" = matches none).
-  # Feeds the tag-discipline precondition in vm.tf; with an empty
-  # `vm_tag_prefixes` the whole rule is skipped.
-  vm_tag_matched_prefix = {
-    for name, vm in var.vms : name => [
-      for tag in vm.tags : try([for prefix in var.vm_tag_prefixes : prefix if startswith(tag, prefix)][0], "")
-    ]
-  }
   # Fixed (not operator-configurable) SSH user for on-host image preparation:
   # the shared 'iac' automation account, key-only with NOPASSWD sudo; never root.
   ssh_user = "iac"

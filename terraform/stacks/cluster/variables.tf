@@ -195,23 +195,6 @@ variable "vm_defaults" {
   }
 }
 
-# Optional tag discipline (fleet-wide). Non-empty => EVERY guest tag must start
-# with one of these dimension prefixes and each prefix may appear at most ONCE
-# per guest (["role-", "env-"] therefore means "one role-* and one env-*").
-# Empty (default) => only the structural rules apply (PVE charset, no
-# duplicates), so an operator-invented tag is never rejected. Enforced as a
-# resource precondition, because a variable validation cannot read another
-# variable.
-variable "vm_tag_prefixes" {
-  description = "[OPTIONAL] Guest-tag dimension prefixes (e.g. [\"role-\", \"env-\"]); empty = structure-only validation."
-  type        = list(string)
-  default     = []
-  validation {
-    condition     = alltrue([for p in var.vm_tag_prefixes : can(regex("^[a-z0-9_][a-z0-9_+.-]*-$", p))])
-    error_message = "vm_tag_prefixes entries must be lowercase PVE tag prefixes ending in '-', e.g. \"role-\"."
-  }
-}
-
 # Fleet-wide PBS backup default. When `enabled = true` every VM gets a
 # `proxmox_backup_job` unless it overrides with `vms.<name>.backup` or opts out
 # with `vms.<name>.backup_enabled = false`.
@@ -275,10 +258,9 @@ variable "vms" {
     # NIC model: virtio (best, needs guest drivers) | e1000e | e1000 | rtl8139 |
     # vmxnet3. Use e1000e for guests whose image lacks virtio-net drivers.
     nic_model = optional(string, "virtio")
-    # PVE guest tags (OPTIONAL). Always validated structurally: PVE charset and
-    # no duplicates. The optional `vm_tag_prefixes` knob adds a vocabulary
-    # discipline (e.g. exactly one `role-*` + one `env-*`). See
-    # docs/terraform-vms.md -> Tags.
+    # PVE guest tags (OPTIONAL). Validated structurally: PVE charset (lowercase
+    # letters/digits plus '_', '-', '+', '.'; must not start with '-') and no
+    # duplicates. See docs/terraform-vms.md -> Tags.
     tags    = optional(list(string), [])
     on_boot = optional(bool, false)
     # Initial power state at creation: "true" | "false" | "ignored" (default).
