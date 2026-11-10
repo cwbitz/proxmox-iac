@@ -125,7 +125,7 @@ Terraform's control.
 - **One definition, no duplicate lists**: a tag exists because a
   `vms.<name>.tags` entry declares it; Terraform holds no name list, and Ansible
   and Terraform never share a hand-maintained tag table. Presentation lives in
-  Ansible only (`vm_tag_style` in the unit's cluster policy, see
+  Ansible only (`vm_tag_style` in `host_vars/<pve-host>/main.yml`, see
   `docs/ansible-pve.md`): it colors the tags you curate and leaves every other
   tag on PVE's text-derived color, so adding a tag costs zero Ansible edits and
   forgetting a color is cosmetic, never an error.
@@ -144,9 +144,9 @@ Terraform's control.
   path/pool-based, and PVE cannot select backup guests by tag at all. So a tag
   earns its place only if it splits the fleet into groups a human filters by.
 - **GUI styling is Ansible-owned**: the pve role's `datacenter` slice writes
-  `tag-style` into `/etc/pve/datacenter.cfg` from the cluster policy's
-  `vm_tag_style` knob. `shape=full` is deliberate: a dot-only (`circle`)
-  encoding cannot be read in both the light and the dark GUI theme — a dot needs
+  `tag-style` into `/etc/pve/datacenter.cfg` from the per-host `vm_tag_style`
+  knob (`host_vars/<pve-host>/main.yml`). `shape=full` is deliberate: a dot-only
+  (`circle`) encoding cannot be read in both the light and the dark GUI theme — a dot needs
   >=3:1 contrast against `#fff` **and** against the dark UI background, which
   only a narrow mid-luminance band satisfies, while a chip carries its own
   explicit text color.

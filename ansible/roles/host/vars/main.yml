@@ -127,9 +127,9 @@ nix_substituters:
 vm_image_iso_dir: /var/lib/vz/template/iso
 
 # Guest tag styling for the cluster-wide `tag-style` (datacenter.cfg), applied
-# by the `datacenter` slice. The OPERATOR knob is `vm_tag_style` in the unit's
-# cluster policy (`group_vars/pve_cluster_<N>/main.yml`); what follows is only
-# its safe fallback, so the role still runs when the knob is absent.
+# by the `datacenter` slice. The OPERATOR knob is `vm_tag_style` in the host's
+# `host_vars/<pve-host>/main.yml`; what follows is only its safe fallback, so
+# the role still runs when the knob is absent.
 #
 # Tag NAMES are deliberately NOT defined here: a tag exists because a
 # `vms.<name>.tags` entry in Terraform declares it. `colors` only styles the

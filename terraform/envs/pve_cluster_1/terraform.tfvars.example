@@ -124,7 +124,8 @@ vm_defaults = {
 # Leave it unset/empty to allow ANY PVE-valid tag (e.g. `team-alpha`), which is
 # the escape hatch when you invent a dimension: validation never rejects it.
 # Tag COLORS are not set here — they are presentation, owned by Ansible
-# (`vm_tag_style` in the cluster policy, see docs/ansible-pve.md).
+# (`vm_tag_style` in ansible/inventory/host_vars/<pve-host>/main.yml, see
+# docs/ansible-pve.md).
 # Recommended vocabulary (only enforced when `vm_tag_prefixes` is set):
 #   role-<what the guest IS>   role-storage / role-docker / role-dev / role-builder
 #   env-<lifecycle>            env-prod / env-dev

@@ -105,6 +105,20 @@ nut_driver: ""
 # [OPTIONAL] Low-battery threshold in percent.
 nut_battery_charge_low: 30
 
+# --- PVE datacenter / guest tag styling ---------------------------------------
+# `tag-style` written to /etc/pve/datacenter.cfg by the pve role's `datacenter`
+# slice. Tag NAMES are NOT defined here: a tag exists because some
+# `vms.<name>.tags` entry in Terraform declares it, and a tag with no `colors`
+# entry keeps PVE's text-derived color. `colors` entries are
+# `<tag>:<rrggbb>[:<rrggbb>]` (hex WITHOUT '#', lowercase tag). shape=full renders
+# the tag NAME on a chip, since a dot-only `circle` cannot be legible in both the
+# light and the dark GUI theme. In a PVE cluster the value is cluster-wide (the
+# last writer wins); on standalone nodes each host keeps its own.
+vm_tag_style:
+  shape: full # [OPTIONAL] circle | dense | full | none (default full)
+  ordering: config # [OPTIONAL] config | alphabetical (default config)
+  colors: [] # [OPTIONAL] e.g. role-storage:1565c0:ffffff; [] => PVE's derived colors
+
 # --- VM storage ---------------------------------------------------------------
 # [REQUIRED] PVE storage id holding this node's VM disks (e.g. local-lvm,
 # local-zfs). There is no default: empty fails the run. Emitted to Terraform as

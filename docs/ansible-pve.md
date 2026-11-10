@@ -224,11 +224,13 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 
 ## Datacenter options (tag style)
 
-- **Datacenter tag style (pve role `datacenter` slice, operator knob)**: writes
-  the cluster-wide `tag-style` into `/etc/pve/datacenter.cfg` via
+- **Datacenter tag style (pve role `datacenter` slice, per-host operator knob)**:
+  writes the cluster-wide `tag-style` into `/etc/pve/datacenter.cfg` via
   `pvesh set /cluster/options` (never a file edit — `pmxcfs` does not take an
-  atomic rename). The value comes from the unit's cluster policy
-  (`group_vars/pve_cluster_<N>/main.yml`):
+  atomic rename). The value comes from the host's
+  `host_vars/<pve-host>/main.yml` (in a PVE cluster the setting is
+  cluster-wide, so keep it identical on every host of the unit; the last writer
+  wins):
 
   ```yaml
   vm_tag_style:
@@ -242,7 +244,8 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   `shape`/`ordering`/`colors` are all optional — the role falls back to
   `full` / `config` / no colors (`vm_tag_style_defaults` in
   `roles/host/vars/main.yml`), so the slice still runs with no knob at all, and
-  an invalid entry fails a dedicated `assert` with the offending value. Tag
+  an invalid entry fails a dedicated `assert` (`playbooks/validate_knobs.yml`
+  and the slice itself) with the offending value. Tag
   NAMES are not listed anywhere in Ansible on purpose: a tag exists because
   Terraform's `vms.<name>.tags` declares it, and a tag without a `colors` entry
   simply keeps PVE's text-derived color (see `docs/terraform-vms.md` -> Tags).

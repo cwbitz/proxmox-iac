@@ -37,6 +37,23 @@
       loop_control:
         label: "{{ item.key }}"
 
+    - name: Validate guest tag styling
+      ansible.builtin.assert:
+        that:
+          - (vm_tag_style | default({}, true)).shape | default('full', true) in ['circle', 'dense', 'full', 'none']
+          - (vm_tag_style | default({}, true)).ordering | default('config', true) in ['config', 'alphabetical']
+          - (vm_tag_style | default({}, true)).colors | default([], true) is sequence
+          - >-
+            ((vm_tag_style | default({}, true)).colors | default([], true)
+             | select('match', '^[a-z0-9_][a-z0-9_+.\-]*:[0-9a-f]{6}(:[0-9a-f]{6})?$')
+             | list | length) == ((vm_tag_style | default({}, true)).colors | default([], true) | length)
+        fail_msg: >-
+          {{ inventory_hostname }}: vm_tag_style is invalid: shape must be
+          circle|dense|full|none, ordering config|alphabetical, and every colors
+          entry must look like '<tag>:<rrggbb>[:<rrggbb>]' (hex WITHOUT '#',
+          lowercase tag).
+        quiet: true
+
     - name: Validate passthrough devices
       ansible.builtin.assert:
         that:
