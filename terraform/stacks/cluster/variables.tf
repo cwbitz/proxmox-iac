@@ -36,22 +36,12 @@ variable "ntp_servers" {
   default     = []
 }
 
-variable "mirror_sites" {
-  description = "[OPTIONAL] Named mirror sites (name => base URL). `vm_mirrors.package` values are KEYS into this map, so each base URL lives in exactly one place. Add your own regional/self-hosted sites."
-  type        = map(string)
-  default = {
-    ustc   = "https://mirrors.ustc.edu.cn"
-    tuna   = "https://mirrors.tuna.tsinghua.edu.cn"
-    aliyun = "https://mirrors.aliyun.com"
-  }
-}
-
 variable "vm_mirrors" {
   description = <<-EOT
     [OPTIONAL] Guest mirror / proxy settings, in THREE categories:
       * package         - one entry per PACKAGE MANAGER (apt / pacman / suse /
-                          rhel / freebsd). Each value is a `mirror_sites` KEY
-                          ("" => that manager keeps its official repositories).
+                          rhel / freebsd). Each value is that manager's mirror
+                          base URL ("" => it keeps its official repositories).
       * docker_registry - Docker Hub registry mirrors (list) for the Docker
                           daemon.json / podman registries.conf.
       * github          - GitHub proxy ROOT for git `url.insteadOf`.

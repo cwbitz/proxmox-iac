@@ -338,13 +338,8 @@ variable "ntp_servers" {
   type        = list(string)
 }
 
-variable "mirror_sites" {
-  description = "Named mirror sites (name => base URL); `vm_mirrors.package` values are keys into this map."
-  type        = map(string)
-}
-
 variable "vm_mirrors" {
-  description = "Guest mirror/proxy settings: package (per manager -> mirror_sites key), docker_registry (list), github (proxy ROOT)."
+  description = "Guest mirror/proxy settings: package (per manager -> base URL), docker_registry (list), github (proxy ROOT)."
   type = object({
     package = object({
       apt     = string

@@ -25,7 +25,6 @@ variables {
   snippet_storage_id = "local"
   timezone           = "UTC"
   ntp_servers        = []
-  mirror_sites       = {}
   vm_mirrors = {
     package         = { apt = "", pacman = "", suse = "", rhel = "", freebsd = "" }
     docker_registry = []

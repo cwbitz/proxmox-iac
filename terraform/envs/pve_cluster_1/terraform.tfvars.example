@@ -32,25 +32,18 @@ image_storage_id   = "local"       # [OPTIONAL] PVE storage with 'Import' + 'Iso
 timezone       = "Asia/Shanghai"   # [OPTIONAL] timezone set inside each VM
 ntp_servers    = []                # [OPTIONAL] e.g. ["ntp.aliyun.com"]; empty => image default
 # --- Guest mirrors / proxies ---------------------------------------------------
-# [OPTIONAL] Named mirror sites (name => base URL). `vm_mirrors.package` values
-# are KEYS into this map, so each base URL lives in exactly one place.
-mirror_sites = {
-  ustc   = "https://mirrors.ustc.edu.cn"
-  tuna   = "https://mirrors.tuna.tsinghua.edu.cn"
-  aliyun = "https://mirrors.aliyun.com"
-}
 # [OPTIONAL] Guest mirrors/proxies in three categories:
 #   package         = one entry per package manager (apt/pacman/suse/rhel/freebsd);
-#                     each value is a `mirror_sites` KEY ("" => official repos).
+#                     each value is that manager's mirror base URL ("" => official repos).
 #   docker_registry = Docker Hub registry mirrors (daemon.json / podman conf).
 #   github          = git `url.insteadOf` proxy ROOT.
 vm_mirrors = {
   package = {
-    apt     = "ustc" # Debian / Ubuntu / Kali
-    pacman  = "ustc" # Arch
-    suse    = "ustc" # openSUSE
-    rhel    = "ustc" # Rocky / Fedora / CentOS Stream
-    freebsd = "ustc" # FreeBSD pkg(8) reflector (<site>/freebsd-pkg)
+    apt     = "https://mirrors.ustc.edu.cn" # Debian / Ubuntu / Kali
+    pacman  = "https://mirrors.ustc.edu.cn" # Arch
+    suse    = "https://mirrors.ustc.edu.cn" # openSUSE
+    rhel    = "https://mirrors.ustc.edu.cn" # Rocky / Fedora / CentOS Stream
+    freebsd = "https://mirrors.ustc.edu.cn" # FreeBSD pkg(8) (<url>/freebsd-pkg)
   }
   docker_registry = ["https://docker.1ms.run"]
   github          = "" # e.g. "https://ghproxy.net"

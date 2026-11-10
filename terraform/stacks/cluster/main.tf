@@ -28,7 +28,6 @@ module "node" {
   vm_backup_defaults   = var.vm_backup_defaults
   timezone             = var.timezone
   ntp_servers          = var.ntp_servers
-  mirror_sites         = var.mirror_sites
   vm_mirrors           = var.vm_mirrors
   pci_mappings         = var.pci_mappings
   usb_mappings         = var.usb_mappings

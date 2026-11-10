@@ -154,25 +154,23 @@ make pve ANSIBLE_ARGS='--skip-tags upgrade,nut,pbs'   # applies the host tz
 Global Terraform variables in `terraform/envs/<unit>/terraform.tfvars` exposed to every VM's first-boot
 cloud-init (per-OS family; empty => official sources):
 
-- **`mirror_sites`** — name => base-URL table (SINGLE source of truth for the
-  site roots). Shipped: `ustc`, `tuna`, `aliyun`; add your own.
-- **`vm_mirrors.package`** — one entry per PACKAGE MANAGER; each value is a
-  `mirror_sites` KEY (`""` => that manager keeps its official repos). The entries
+- **`vm_mirrors.package`** — one entry per PACKAGE MANAGER; each value is that
+  manager's mirror base URL (`""` => it keeps its official repos). The entries
   are deliberately NOT merged: `apt` / `pacman` / `suse` / `rhel` / `freebsd`.
   - `apt` — Debian / Ubuntu / Kali. Debian 13+ is handled robustly: the host-swap
     rewrites the deb822 sources **and** the Debian template explicitly writes
     `/etc/apt/mirrors/{debian,debian-security}.list` (the `mirror+file://`
     indirection files can be (re)created by the image after other cloud-init
-    stages, which is why a bare `sed` is not enough). Uses `<site>/debian` and
-    `<site>/debian-security`.
-  - `pacman` — Arch (`<site>/archlinux/$repo/os/$arch`).
-  - `suse` — openSUSE (`<site>/opensuse`).
+    stages, which is why a bare `sed` is not enough). Uses `<url>/debian` and
+    `<url>/debian-security`.
+  - `pacman` — Arch (`<url>/archlinux/$repo/os/$arch`).
+  - `suse` — openSUSE (`<url>/opensuse`).
   - `rhel` — Rocky / Fedora / CentOS Stream. The guest script comments
     `mirrorlist=`/`metalink=`, uncomments the upstream `#baseurl=`, swaps its host
     and fixes the path prefixes (Fedora `/pub/fedora/linux`, CentOS Stream
     `/$contentdir`). USTC serves all three (rocky/fedora/centos-stream); TUNA has
     fedora but not rocky.
-  - `freebsd` — FreeBSD `pkg(8)`; the guest uses `<site>/freebsd-pkg`, written to
+  - `freebsd` — FreeBSD `pkg(8)`; the guest uses `<url>/freebsd-pkg`, written to
     `/usr/local/etc/pkg/repos/FreeBSD.conf`. USTC's `freebsd-pkg` is unreliable
     here, so this environment sets `""` (official `pkg.FreeBSD.org`).
 - **`vm_image_mirror_root`** — base-image download mirror ROOT (NOT a package

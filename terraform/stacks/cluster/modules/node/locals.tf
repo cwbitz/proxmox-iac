@@ -452,11 +452,10 @@ locals {
     )
   }
 
-  # Resolve `vm_mirrors.package` (mirror_sites KEYS) into base URLs. One entry
-  # per package manager; "" => that manager keeps its official repositories.
-  # An unknown site key fails here at plan time (index error lists the valid keys).
+  # `vm_mirrors.package` carries the mirror base URL per package manager;
+  # "" => that manager keeps its official repositories.
   package_mirror = {
-    for k, v in var.vm_mirrors.package : k => v == "" ? "" : trimsuffix(var.mirror_sites[v], "/")
+    for k, v in var.vm_mirrors.package : k => v == "" ? "" : trimsuffix(v, "/")
   }
   # OS family -> package manager.
   family_package_manager = {

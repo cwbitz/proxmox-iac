@@ -292,14 +292,14 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   is a known preset OR `package_mirror_base_url` is set; both empty => official
   repositories are kept as-is (`package_mirror_base_url` takes precedence over
   `package_mirror_provider`). VM guests get their own mirror from the Terraform
-  `vm_mirrors` object (three categories) plus a `mirror_sites` name=>URL table:
-  `vm_mirrors.package` is keyed per PACKAGE MANAGER (apt / pacman / suse / rhel /
-  freebsd) and each value is a `mirror_sites` KEY (`""` => official), deliberately
-  not merged. Debian writes `/etc/apt/mirrors/*.list` explicitly so the override
+  `vm_mirrors` object (three categories): `vm_mirrors.package` is keyed per
+  PACKAGE MANAGER (apt / pacman / suse / rhel / freebsd) and each value is that
+  manager's mirror base URL (`""` => official), deliberately not merged. Debian
+  writes `/etc/apt/mirrors/*.list` explicitly so the override
   survives the image recreating them; the RHEL guest uncomments each repo's
-  upstream `#baseurl`, swaps its host to the chosen site and fixes the
+  upstream `#baseurl`, swaps its host to the configured mirror and fixes the
   distro-specific path prefixes (Fedora `/pub/fedora/linux`, CentOS Stream
-  `/$contentdir`); FreeBSD writes `<site>/freebsd-pkg` to
+  `/$contentdir`); FreeBSD writes `<url>/freebsd-pkg` to
   `/usr/local/etc/pkg/repos/FreeBSD.conf`. `vm_mirrors.docker_registry` (list)
   applies to EVERY VM: Docker families get `/etc/docker/daemon.json`
   `registry-mirrors`, while the RHEL family (which installs `podman-docker`, not
