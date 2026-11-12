@@ -173,7 +173,7 @@ make vm-fleet
 | `make nixos-images` | Build NixOS images for Terraform import (disposable builder LXC) |
 | `make upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
 | `make deploy` | End-to-end: host-bootstrap + apply |
-| `make vault-edit` / `vault-view` | Edit / view a vault (`VAULT_FILE=<path>`, auto-detected) |
+| `make vault-edit` / `vault-view` | Edit / view a vault (`VAULT_FILE=<path>`, auto-detected); a save is refused when the vault changed during the edit |
 
 `make lint` (Ansible `--syntax-check` + `ansible-lint`) is an **internal** target
 invoked by CI; it is intentionally hidden from `make help`, but developers can
