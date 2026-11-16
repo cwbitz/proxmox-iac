@@ -390,7 +390,11 @@ Terraform's control.
   effect on the next VM reboot. `memory_floating_mb` adds the balloon device
   with that minimum (PVE `balloon`; omitted/0 = no balloon) and uses PVE's
   default `shares` weight for auto-ballooning, so the host can reclaim guest
-  memory under pressure; the device also becomes active on the next reboot.
+  memory under pressure; the device also becomes active on the next reboot. A
+  floor equal to `memory_mb` keeps the balloon device (PVE then reports the
+  guest's real memory usage instead of the KVM RSS) while disabling reclaim —
+  the right setting for guests whose working set does not fit a smaller floor,
+  such as a container host with a large ZFS ARC or a build host mid-build.
 - **VM console (noVNC / xterm.js / SPICE)**: two booleans, set per VM
   (Terraform: `vm_defaults.console` + per-VM `vms.<name>.console`). `xtermjs`
   (default **true** for OS families that expose a serial console; **false** for
