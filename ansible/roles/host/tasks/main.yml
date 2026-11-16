@@ -23,6 +23,11 @@
   ansible.builtin.import_tasks: monitoring.yml
   tags: [base, monitoring]
 
+- name: Configure the read-only PVE API exporter (Prometheus pve_* metrics)
+  ansible.builtin.import_tasks: pve_exporter.yml
+  when: install_pve_exporter | default(true) | bool
+  tags: [base, monitoring, pve_exporter]
+
 - name: Create the iac@pve bootstrap API token (day-0, printed once)
   ansible.builtin.import_tasks: rbac.yml
   tags: [base, rbac]

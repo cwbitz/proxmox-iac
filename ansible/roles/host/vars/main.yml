@@ -82,6 +82,17 @@ node_exporter_args: >-
   --collector.textfile.directory=/var/lib/prometheus/node-exporter
   {{ node_exporter_collectors | map('regex_replace', '^(.*)$', '--collector.\1') | join(' ') }}
 
+pve_exporter_listen_ip: "{{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
+pve_exporter_port: 9221
+pve_exporter_user: pve-exporter
+pve_exporter_venv: /opt/pve-exporter/venv
+pve_exporter_config_dir: /etc/pve-exporter
+pve_exporter_package: prometheus-pve-exporter
+# renovate: datasource=pypi depName=prometheus-pve-exporter
+pve_exporter_version: "3.12.0"
+pve_exporter_token_name: monitoring
+pve_exporter_acl_role: PVEAuditor
+
 pve_api_token: iac
 pve_api_user: iac@pve
 pve_api_role: TerraformProvisioner

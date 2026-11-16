@@ -59,6 +59,9 @@ no_subscription_repo_enabled: true
 remove_subscription_nag: true
 # [OPTIONAL] Install the PVE-host node_exporter.
 install_node_exporter: true
+# [OPTIONAL] Install the read-only PVE API exporter (Prometheus pve_* metrics:
+# per-guest configured/used memory, CPU/disk/network, uptime, backup coverage).
+install_pve_exporter: true
 
 # --- Packages -----------------------------------------------------------------
 # Extra packages installed on the PVE host, on top of the role's baseline.

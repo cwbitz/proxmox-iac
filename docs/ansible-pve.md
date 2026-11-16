@@ -214,6 +214,21 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   gets NO PVE identity. Terraform only consumes `api_token` and never creates
   users/ACLs/tokens (no import / self-reference problem); pvesh/pveum never
   creates PAM OS users (OS-layer, Ansible users slice does).
+- **PVE API exporter (monitoring slice, `install_pve_exporter`)**: renders a
+  read-only `prometheus-pve-exporter` service (`pve-exporter`, pinned release
+  installed into `/opt/pve-exporter/venv`, config `/etc/pve-exporter/pve.yml`
+  mode `0640` root:`pve-exporter`, systemd sandboxing, bound to the host's
+  management address on port `9221`) so Prometheus can scrape the hypervisor's
+  own view of every guest (`pve_memory_size_bytes` / `pve_memory_usage_bytes`,
+  `pve_cpu_usage_ratio`, disk/network, `pve_guest_info{name,node,type}`, backup
+  coverage). Authentication is the **`iac@pve!monitoring`** API token
+  (`--privsep 1`) granted the built-in **`PVEAuditor`** role at `/`: the
+  privilege-separated token carries only read permissions, independent of the
+  provisioning token's role. Its secret is generated on first creation and
+  persisted to the per-host vault as `vault_pve_exporter_token_secret` (an
+  existing token whose secret is unknown is rotated). `verify_ssl: false` is
+  scoped to the loopback API call (`target=localhost`); the exporter never
+  leaves the host unauthenticated outside the management network.
 
 ## Host upgrade
 

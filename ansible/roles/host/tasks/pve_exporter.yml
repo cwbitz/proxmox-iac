@@ -1,0 +1,220 @@
+---
+- name: Install python3-venv for the PVE exporter
+  ansible.builtin.apt:
+    name: python3-venv
+    state: present
+
+- name: Create the PVE exporter system group
+  ansible.builtin.group:
+    name: "{{ pve_exporter_user }}"
+    system: true
+    state: present
+
+- name: Create the PVE exporter system user
+  ansible.builtin.user:
+    name: "{{ pve_exporter_user }}"
+    group: "{{ pve_exporter_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+    state: present
+
+- name: Create the PVE exporter install directory
+  ansible.builtin.file:
+    path: "{{ pve_exporter_venv | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Create the PVE exporter virtualenv
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -m
+      - venv
+      - "{{ pve_exporter_venv }}"
+    creates: "{{ pve_exporter_venv }}/bin/python"
+
+- name: Read the installed PVE exporter version
+  ansible.builtin.command:
+    argv:
+      - "{{ pve_exporter_venv }}/bin/pip"
+      - show
+      - "{{ pve_exporter_package }}"
+  register: pve_exporter_installed
+  changed_when: false
+  failed_when: false
+
+- name: Install the pinned PVE exporter release
+  ansible.builtin.command:
+    argv:
+      - "{{ pve_exporter_venv }}/bin/pip"
+      - install
+      - --quiet
+      - --disable-pip-version-check
+      - --no-cache-dir
+      - "{{ pve_exporter_package }}=={{ pve_exporter_version }}"
+  environment:
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  changed_when: true
+  when: >-
+    ('Version: ' ~ pve_exporter_version) not in
+    (pve_exporter_installed.stdout | default('', true))
+
+- name: List the automation user's API tokens
+  ansible.builtin.command:
+    argv:
+      - pvesh
+      - get
+      - "/access/users/{{ pve_api_user }}/token"
+      - --output-format
+      - json
+  register: pve_exporter_tokens
+  changed_when: false
+  failed_when: false
+
+- name: Detect whether the exporter API token already exists
+  ansible.builtin.set_fact:
+    pve_exporter_token_present: >-
+      {{ ((pve_exporter_tokens.stdout | default('', true) | trim) or '[]') | from_json
+         | selectattr('tokenid', 'equalto', pve_exporter_token_name) | list | length > 0 }}
+    pve_exporter_token_effective: "{{ vault_pve_exporter_token_secret | default('', true) | string | trim }}"
+  no_log: true
+
+- name: Create the read-only exporter API token (secret unknown or missing)
+  when: >-
+    (not pve_exporter_token_present | bool) or
+    (pve_exporter_token_effective | length == 0)
+  no_log: true
+  block:
+    - name: Remove a stale exporter API token
+      ansible.builtin.command:
+        argv:
+          - pveum
+          - user
+          - token
+          - remove
+          - "{{ pve_api_user }}"
+          - "{{ pve_exporter_token_name }}"
+      changed_when: true
+      failed_when: false
+      when: pve_exporter_token_present | bool
+
+    - name: Create the exporter API token (privilege-separated)
+      ansible.builtin.command:
+        argv:
+          - pveum
+          - user
+          - token
+          - add
+          - "{{ pve_api_user }}"
+          - "{{ pve_exporter_token_name }}"
+          - --privsep
+          - "1"
+          - --output-format
+          - json
+      register: pve_exporter_token_create
+      changed_when: true
+
+    - name: Persist the exporter API token secret into the host vault
+      ansible.builtin.include_role:
+        name: helpers
+        tasks_from: store_secret
+      vars:
+        secret_store_file: vault.yml
+        secret_store_var: vault_pve_exporter_token_secret
+        secret_store_value: "{{ (pve_exporter_token_create.stdout | from_json).value }}"
+
+    - name: Use the freshly created secret for this run
+      ansible.builtin.set_fact:
+        pve_exporter_token_effective: "{{ (pve_exporter_token_create.stdout | from_json).value }}"
+      no_log: true
+
+- name: Grant the exporter API token read-only cluster access
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - acl
+      - modify
+      - /
+      - --tokens
+      - "{{ pve_api_user }}!{{ pve_exporter_token_name }}"
+      - --roles
+      - "{{ pve_exporter_acl_role }}"
+  changed_when: false
+
+- name: Create the PVE exporter configuration directory
+  ansible.builtin.file:
+    path: "{{ pve_exporter_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ pve_exporter_user }}"
+    mode: "0750"
+
+- name: Render the PVE exporter configuration
+  ansible.builtin.copy:
+    dest: "{{ pve_exporter_config_dir }}/pve.yml"
+    owner: root
+    group: "{{ pve_exporter_user }}"
+    mode: "0640"
+    content: |
+      # Rendered by Ansible - do NOT edit on the target host.
+      default:
+        user: {{ pve_api_user }}
+        token_name: {{ pve_exporter_token_name }}
+        token_value: {{ pve_exporter_token_effective }}
+        verify_ssl: false
+  no_log: true
+  notify: Restart PVE exporter
+
+- name: Install the PVE exporter systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/pve-exporter.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Prometheus Proxmox VE Exporter
+      Wants=network-online.target
+      After=network-online.target pveproxy.service
+      ConditionPathExists={{ pve_exporter_config_dir }}/pve.yml
+
+      [Service]
+      Type=simple
+      User={{ pve_exporter_user }}
+      Group={{ pve_exporter_user }}
+      ExecStart={{ pve_exporter_venv }}/bin/pve_exporter \
+        --config.file={{ pve_exporter_config_dir }}/pve.yml \
+        --web.listen-address={{ pve_exporter_listen_ip }}:{{ pve_exporter_port }} \
+        --no-collector.config
+      Restart=on-failure
+      RestartSec=5s
+      NoNewPrivileges=true
+      ProtectSystem=strict
+      ProtectHome=true
+      PrivateTmp=true
+      PrivateDevices=true
+      RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+      CapabilityBoundingSet=
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Restart PVE exporter
+
+- name: Ensure the PVE exporter is enabled and running
+  ansible.builtin.systemd_service:
+    name: pve-exporter
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Wait for the PVE exporter to answer with guest metrics
+  ansible.builtin.uri:
+    url: "http://{{ pve_exporter_listen_ip }}:{{ pve_exporter_port }}/pve?target=localhost&cluster=1"
+    return_content: true
+    status_code: 200
+  register: pve_exporter_probe
+  until: pve_exporter_probe.status | default(0) == 200 and 'pve_memory_size_bytes' in pve_exporter_probe.content | default('')
+  retries: 10
+  delay: 3
+  changed_when: false
