@@ -23,5 +23,7 @@
     "**/host_vars/**/*.yaml",
     "**/group_vars/**/*.yml",
     "**/group_vars/**/*.yaml"
-  ]
+  ],
+  "ansible.validation.lint.enabled": true,
+  "ansible.validation.lint.path": "./scripts/ansible-lint"
 }
