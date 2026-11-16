@@ -12,6 +12,7 @@ export TG_TF_PATH := $(ENGINE)
 ANSIBLE_ARGS ?=
 
 REFRESH ?=
+REBUILD ?=
 KNOWN_HOSTS ?= $(HOME)/.ssh/known_hosts
 
 STATE_BACKEND ?= local
@@ -146,7 +147,7 @@ apply: agent-ensure init ## Apply the unit (creates VMs + backup jobs)
 destroy: agent-ensure init ## Destroy all resources of the unit
 	@$(SSH_AGENT_RUN) $(TERRAGRUNT) --working-dir $(UNIT_DIR) run -- destroy
 
-bootstrap: vault-init validate-knobs install hostkey-init agent-fallback ## Bootstrap: probe root/iac and create the iac automation account; ANSIBLE_ARGS=<extra ansible args>
+bootstrap: vault-init rebuild-reset validate-knobs install hostkey-init agent-fallback ## Bootstrap: probe root/iac and create the iac automation account; ANSIBLE_ARGS=<extra ansible args>
 	@echo ""
 	@echo "!! Bootstrap probes each PVE host: root password -> root agent key -> iac password -> iac agent key"
 	@echo "!! Root PASSWORD (fresh host): vault_host_root_password in host_vars/<host>/vault.yml"
@@ -157,7 +158,7 @@ bootstrap: vault-init validate-knobs install hostkey-init agent-fallback ## Boot
 pve: bootstrap ## PVE host (iac bootstrap + base, upgrade, NUT, PBS-local + storage); ANSIBLE_ARGS=<extra ansible args>
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml $(ANSIBLE_ARGS)
 
-host-bootstrap: pve ## Path A: PVE host bootstrap + full host baseline; ANSIBLE_ARGS=<extra ansible args>; REFRESH=1 refreshes host keys first
+host-bootstrap: rebuild-reset pve ## Path A: PVE host bootstrap + full host baseline; ANSIBLE_ARGS=<extra ansible args>; REFRESH=1 refreshes host keys first; REBUILD=1 after a host rebuild
 
 
 vms: ## VM runtime config (optional Ansible layer; hosts.yml + inventory/vms.yml)
@@ -342,8 +343,16 @@ lint: vault-init validate-knobs install
 	python3 scripts/check_repo_privacy.py
 	python3 scripts/check_script_modes.py
 
+.PHONY: rebuild-reset
+rebuild-reset:
+	@if [ -n "$(REBUILD)" ]; then \
+		echo "REBUILD=1: a changed host key will be accepted, cached facts and generated state are dropped"; \
+		echo "           delete host-returned secrets from vault.yml (tokens, setup keys) before the first run"; \
+		rm -rf .cache/facts; \
+	fi
+
 .PHONY: hostkey-init
-hostkey-init: vault-init ## Refresh every managed host's SSH host key in known_hosts (FORCE=1 replaces a changed key)
+hostkey-init: vault-init ## Refresh every managed host's SSH host key in known_hosts (FORCE=1 or REBUILD=1 replaces a changed key)
 	@set -e; \
 	nh="$(KNOWN_HOSTS)"; mkdir -p "$$(dirname "$$nh")"; tmp=$$(mktemp); targets=$$(mktemp); tsv=$$(mktemp); pub=$$(mktemp); failures=0; \
 	trap 'rm -f "$$tmp" "$$targets" "$$tsv" "$$pub"' EXIT; \
@@ -363,8 +372,11 @@ hostkey-init: vault-init ## Refresh every managed host's SSH host key in known_h
 		new=$$(printf '%s\n' "$$keys" | awk '{print $$2" "$$3}' | sort); \
 	printf '%s\n' "$$keys" | awk '{print $$2" "$$3}' > "$$pub"; \
 	ssh-keygen -lf "$$pub" 2>/dev/null | sed 's/^/  fingerprint: /' >&2 || true; \
-		if [ -n "$$old" ] && [ -n "$$(comm -23 <(printf '%s\n' "$$old") <(printf '%s\n' "$$new"))" ] && [ "$(FORCE)" != "1" ]; then \
-			echo "ERROR: host key changed for $$key; verify the fingerprint, then re-run with FORCE=1" >&2; failures=1; continue; \
+		if [ -n "$$old" ] && [ -n "$$(comm -23 <(printf '%s\n' "$$old") <(printf '%s\n' "$$new"))" ]; then \
+			if [ "$(FORCE)" != "1" ] && [ "$(REBUILD)" != "1" ]; then \
+				echo "ERROR: host key changed for $$key; verify the fingerprint, then re-run with FORCE=1 (or REBUILD=1 after a host rebuild)" >&2; failures=1; continue; \
+			fi; \
+			echo "  changed: replacing the recorded key" >&2; \
 		fi; \
 		ssh-keygen -R "$$key" -f "$$tmp" >/dev/null 2>&1 || true; \
 		printf '%s\n' "$$keys" >> "$$tmp"; \
@@ -460,7 +472,7 @@ vault-view: vault-init ## View a per-host vault (read-only; VAULT_FILE=<path>)
 			|| { printf '%s\n' "$(VAULT_PASSWORD_HINT)" >&2; exit 1; }; \
 	else cat $(VAULT_FILE); fi
 
-deploy: host-bootstrap apply ## End-to-end: PVE host bootstrap -> Terraform apply; REFRESH=1 refreshes host keys first
+deploy: host-bootstrap apply ## End-to-end: PVE host bootstrap -> Terraform apply; REFRESH=1 refreshes host keys first; REBUILD=1 after a host rebuild
 	@echo "deploy done: PVE host + VM fleet provisioned"
 
 .PHONY: validate-knobs

@@ -362,3 +362,13 @@ Two layers, and only one of them is executable:
 | `docs/design-secrets-state.md` | State encryption, backends, key providers, migration/rollback |
 | `docs/design-pve-ha.md` | PVE cluster/HA design (phases; NOT implemented) |
 | `terraform/stacks/cluster/modules/node/README.md` | Generated (terraform-docs) module inputs/outputs |
+
+## Rebuilt hosts
+
+A reinstalled host changes its SSH host key, and the cached facts belong to the
+old machine. Run the first deploy with `REBUILD=1`: `bootstrap`, `host-bootstrap` and `deploy` then accept the
+changed key (printing the fingerprint), drop `.cache/facts` and print the reminder
+to delete host-returned secrets (tokens, setup keys) from `vault.yml`. The vault is
+never touched, and `REBUILD` is not a replacement for `FORCE` (the single,
+fingerprint-verified override). The convention is documented in
+`ansible-scaffold/docs/rebuild.md`.
