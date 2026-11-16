@@ -35,6 +35,14 @@
       "datasourceTemplate": "github-release-attachments",
       "packageNameTemplate": "danielrobbins/keychain",
       "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "PVE exporter pin in the host role vars (installed on the PVE host via pip)",
+      "managerFilePatterns": ["/^ansible/roles/host/vars/main\\.yml$/"],
+      "matchStrings": ["pve_exporter_version:\\s*\"(?<currentValue>[^\"]+)\""],
+      "datasourceTemplate": "pypi",
+      "packageNameTemplate": "prometheus-pve-exporter"
     }
   ],
   "packageRules": [
