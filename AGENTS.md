@@ -311,9 +311,10 @@ Two layers, and only one of them is executable:
 
 ### Environment and safety boundaries
 
-- **Live hosts are read-only.** Inspect them with `make print`, `make print
-  HOST=<name>`, `docker inspect`, `systemctl status` and external probes. No
-  deploy, bootstrap, backup, restore or hardening run targets a live host.
+- **Live hosts are read-only.** Inspect them with `ansible-inventory -i
+  ansible/inventory/hosts.yml --host <name>`, `docker inspect`, `systemctl status`
+  and external probes. No deploy, bootstrap, backup, restore or hardening run
+  targets a live host.
 - **Every state-changing or destructive case runs on a disposable PVE host** (or a
   throwaway cluster unit) with its own Terraform state backend. `terraform
   destroy` on a live cluster is out of scope: destroy only what the test created.
