@@ -91,10 +91,11 @@ remove_old_kernels: true
 # [OPTIONAL] IANA timezone name, e.g. "Asia/Shanghai".
 timezone: UTC
 # [OPTIONAL] Mirror provider: tuna (Tsinghua) | ustc (USTC).
-package_mirror_provider: tuna
-# [OPTIONAL] Custom mirror ROOT; overrides the provider, e.g.
-# "https://mirrors.tuna.tsinghua.edu.cn".
-package_mirror_base_url: ""
+package_mirror:
+  provider: tuna
+  # [OPTIONAL] Custom mirror ROOT; overrides the provider, e.g.
+  # "https://mirrors.tuna.tsinghua.edu.cn".
+  base_url: ""
 # NUT master (Uninterruptible Power Supply) on this host.
 nut:
   # [OPTIONAL] Run the NUT master.

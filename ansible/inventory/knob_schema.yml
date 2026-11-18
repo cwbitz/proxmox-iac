@@ -38,9 +38,7 @@ operator_knob_schema:
   show_pveversion: "show_pveversion is not defined or show_pveversion is boolean"
   remove_old_kernels: "remove_old_kernels is not defined or remove_old_kernels is boolean"
   timezone: "timezone is not defined or timezone is string"
-  package_mirror_provider: "package_mirror_provider is not defined or (package_mirror_provider | string) in [\"\", \"tuna\", \"ustc\"]"
-  package_mirror_base_url: >-
-    (package_mirror_base_url | default('', true) | string | trim) == '' or (package_mirror_base_url | string) is match('^https?://[^\s]+$')
+  package_mirror: "package_mirror is not defined or package_mirror is mapping"
   nut: "nut is not defined or nut is mapping"
   vm_storage_id: >-
     (vm_storage_id is not defined or vm_storage_id is string) and (vm_storage_id is defined) and ((vm_storage_id | default('', true) | string |

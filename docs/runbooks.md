@@ -730,7 +730,7 @@ Two modes (each VM sets EXACTLY ONE of `vms.<name>.image` / `vms.<name>.nixos`):
   Terraform cloud-init user-data injection (admin user / keys / sshd hardening)
   works unchanged.
 - The Nix **binary-cache substituter** inside the container is set from the
-  same `package_mirror_provider` / `package_mirror_base_url`
+  same `package_mirror.provider` / `package_mirror.base_url`
   (`substituters = <mirror>/nix-channels/store https://cache.nixos.org/`), and
   `system-features = kvm` is set so `make-disk-image` can run. This is
   build-machine config, NOT baked into the image.
@@ -1633,13 +1633,13 @@ one-line and deb822) are redirected by the pve role's `mirror` slice (before
 any apt operation), and the same mirror is baked into cloud-init VM templates
 during Part B. Configure in `host_vars/<host>/main.yml`:
 
-- `package_mirror_provider` — `tuna` (Tsinghua) | `ustc`.
-- `package_mirror_base_url` — optional custom mirror ROOT
+- `package_mirror.provider` — `tuna` (Tsinghua) | `ustc`.
+- `package_mirror.base_url` — optional custom mirror ROOT
   (e.g. `https://mirrors.aliyun.com`); each OS's repository is served under its
   sub-path (`/debian`, `/ubuntu`, `/freebsd-pkg`, ...).
-- The mirror is **enabled** when `package_mirror_provider` is a known preset OR
-  `package_mirror_base_url` is set; when both are empty the official repositories are
-  kept as-is. `package_mirror_base_url` takes precedence over `package_mirror_provider`.
+- The mirror is **enabled** when `package_mirror.provider` is a known preset OR
+  `package_mirror.base_url` is set; when both are empty the official repositories are
+  kept as-is. `package_mirror.base_url` takes precedence over `package_mirror.provider`.
 
 Proxmox repositories (enterprise / no-subscription) are **never** redirected —
 they are configured by the `pve` role.

@@ -4,7 +4,7 @@
     that:
       - package_mirror_provider == '' or package_mirror_provider in package_mirror_presets
     fail_msg: >-
-      package_mirror_provider '{{ package_mirror_provider }}' is not supported.
+      package_mirror.provider '{{ package_mirror_provider }}' is not supported.
       Supported: {{ package_mirror_presets.keys() | sort | join(', ') }}.
 
 - name: Resolve the Debian mirror base URLs
@@ -21,7 +21,7 @@
           - mirror_debian_base | trim | length > 0
         fail_msg: >-
           Could not resolve a mirror root. Either select a known provider
-          (package_mirror_provider: tuna|ustc) or provide package_mirror_base_url (custom).
+          (package_mirror.provider: tuna|ustc) or provide package_mirror.base_url (custom).
 
     - name: Check for the one-line sources.list
       ansible.builtin.stat:
