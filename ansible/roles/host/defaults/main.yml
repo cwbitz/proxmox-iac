@@ -22,9 +22,6 @@ admin_gid: 5000
 iac_uid: 6000
 iac_gid: 6000
 
-install_nut: true
-nut_ups_port: auto
-nut_desc: "HomeLab Central UPS"
 nut_listen_ips: >-
   {{ ['127.0.0.1', ansible_facts.default_ipv4.address | default('')]
      | select | list }}

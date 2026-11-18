@@ -95,18 +95,20 @@ package_mirror_provider: tuna
 # [OPTIONAL] Custom mirror ROOT; overrides the provider, e.g.
 # "https://mirrors.tuna.tsinghua.edu.cn".
 package_mirror_base_url: ""
-# [OPTIONAL] UPS identity for the NUT master.
-nut_ups_user: ups
-# [OPTIONAL] Run the NUT master on this host.
-install_nut: true
-# [OPTIONAL] Device port; `auto` lets NUT detect it.
-nut_ups_port: auto
-# [OPTIONAL] Description in ups.conf.
-nut_desc: "HomeLab Central UPS"
-# [OPTIONAL] Driver; empty = auto-detected (e.g. usbhid-ups).
-nut_driver: ""
-# [OPTIONAL] Low-battery threshold in percent.
-nut_battery_charge_low: 30
+# NUT master (Uninterruptible Power Supply) on this host.
+nut:
+  # [OPTIONAL] Run the NUT master.
+  enabled: true
+  # [OPTIONAL] UPS identity.
+  ups_user: ups
+  # [OPTIONAL] Device port; `auto` lets NUT detect it.
+  ups_port: auto
+  # [OPTIONAL] Description in ups.conf.
+  desc: "HomeLab Central UPS"
+  # [OPTIONAL] Driver; empty = auto-detected (e.g. usbhid-ups).
+  driver: ""
+  # [OPTIONAL] Low-battery threshold in percent.
+  battery_charge_low: 30
 
 # --- PVE datacenter / guest tag styling ---------------------------------------
 # `tag-style` written to /etc/pve/datacenter.cfg by the pve role's `datacenter`

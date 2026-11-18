@@ -43,14 +43,7 @@ operator_knob_schema:
   package_mirror_provider: "package_mirror_provider is not defined or (package_mirror_provider | string) in [\"\", \"tuna\", \"ustc\"]"
   package_mirror_base_url: >-
     (package_mirror_base_url | default('', true) | string | trim) == '' or (package_mirror_base_url | string) is match('^https?://[^\s]+$')
-  nut_ups_user: "nut_ups_user is not defined or nut_ups_user is string"
-  install_nut: "install_nut is not defined or install_nut is boolean"
-  nut_ups_port: >-
-    (nut_ups_port | default('', true) | string | trim) == '' or ((nut_ups_port | string) == 'auto') or (((nut_ups_port | string) is
-    match('^[0-9]+$')) and ((nut_ups_port | int) >= 1) and ((nut_ups_port | int) <= 65535))
-  nut_desc: "nut_desc is not defined or nut_desc is string"
-  nut_driver: "nut_driver is not defined or nut_driver is string or nut_driver is number"
-  nut_battery_charge_low: "nut_battery_charge_low is not defined or ((nut_battery_charge_low is number) and not (nut_battery_charge_low is boolean))"
+  nut: "nut is not defined or nut is mapping"
   vm_storage_id: >-
     (vm_storage_id is not defined or vm_storage_id is string) and (vm_storage_id is defined) and ((vm_storage_id | default('', true) | string |
     trim | length) > 0)

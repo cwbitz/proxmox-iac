@@ -131,13 +131,23 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   **per-cluster policy** (`terraform_env`, `api_endpoint_*`,
   `cluster_mode_enabled` / `cluster_mode_leader`) lives in that cluster's
   `group_vars/pve_cluster_<N>/main.yml` (local only, `*.example` committed) and is
-  read ONCE per unit — never per host; and the committed
-  `group_vars/all/main.yml` holds only the identity wiring. The role
-  MUST NOT restate their default values in `defaults/`. Every task that reads such
-  a knob supplies its own safe fallback inline (`pcie_passthrough_enabled |
-  default(false)`, `vfio_blacklist_drivers | default([])`, `sshd_hardening_enabled |
+  read ONCE per unit — never per host; the committed
+  `group_vars/all/main.yml` holds only the identity wiring, while the committed
+  per-domain files (`group_vars/all/<domain>.yml`) own the nested operator
+  defaults. The role MUST NOT restate their default values in `defaults/`. Every
+  task that reads a role-facing knob supplies its own safe fallback inline
+  (`pcie_passthrough_enabled | default(false)`,
+  `vfio_blacklist_drivers | default([])`, `sshd_hardening_enabled |
   default(true)`) or resolves it once via a task-level `set_fact` with a default
   (e.g. `pbs_datastore_fs`), so the role still runs when the knob is absent.
+  **Nested operator domains**: knobs of one subsystem are grouped into a single
+  mapping in `host_vars/<host>/main.yml` (`nut`, `pbs_datastore`,
+  `pcie_passthrough`, `iommu`). The committed `group_vars/all/<domain>.yml`
+  owns that domain's fallbacks (`<domain>_defaults`), merges the operator
+  mapping once (`<domain>_cfg = <domain>_defaults | combine(<domain> |
+  default({}, true), recursive=True)`), and maps the result back to the flat
+  variable names the role reads; the mapping fields are validated in
+  `playbooks/validate_knobs.yml`.
   Required inputs instead fail loudly via `assert`. Concretely, `timezone`
   defaults to `UTC` (inline `timezone | default('UTC')`) and the base slice's
   `time` task applies it to the PVE **host** OS; a per-host `timezone` in

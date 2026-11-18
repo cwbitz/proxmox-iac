@@ -54,6 +54,23 @@
           lowercase tag).
         quiet: true
 
+    - name: Validate the NUT knobs
+      ansible.builtin.assert:
+        that:
+          - (nut | default({}, true)).enabled | default(true) is boolean
+          - (nut | default({}, true)).ups_user | default('ups', true) | string is match('^[a-zA-Z0-9_-]+$')
+          - (nut | default({}, true)).ups_port | default('auto', true) | string is match('^(auto|[0-9]+)$')
+          - (nut | default({}, true)).ups_port | default('auto', true) | string == 'auto'
+            or ((nut | default({}, true)).ups_port | int >= 1 and (nut | default({}, true)).ups_port | int <= 65535)
+          - (nut | default({}, true)).desc | default('', true) is string
+          - (nut | default({}, true)).driver | default('', true) is string
+          - (nut | default({}, true)).battery_charge_low | default(30, true) is number
+          - (nut | default({}, true)).battery_charge_low | default(30, true) is not boolean
+          - (nut | default({}, true)).battery_charge_low | default(30, true) | int >= 0
+          - (nut | default({}, true)).battery_charge_low | default(30, true) | int <= 100
+        fail_msg: "{{ inventory_hostname }}: invalid nut mapping"
+        quiet: true
+
     - name: Validate passthrough devices
       ansible.builtin.assert:
         that:

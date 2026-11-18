@@ -70,7 +70,7 @@
     fail_msg: >-
       Driver '{{ nut_driver }}' was not found in /lib/nut or /usr/lib/nut.
       The driver is bundled with the nut-server package; install it or override
-      nut_driver.
+      nut.driver.
   when: nut_ups_found
 
 - name: Configure NUT master
@@ -80,7 +80,7 @@
       ansible.builtin.assert:
         that:
           - nut_ups_user is match('^[a-zA-Z0-9_-]+$')
-        fail_msg: "nut_ups_user must match ^[a-zA-Z0-9_-]+$."
+        fail_msg: "nut.ups_user must match ^[a-zA-Z0-9_-]+$."
 
     - name: Template nut.conf
       ansible.builtin.template:

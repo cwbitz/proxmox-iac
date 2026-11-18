@@ -7,8 +7,12 @@ every new host and must carry every operator knob with its project default. This
 audit (run by ``make lint`` / CI) keeps that true:
 
 * **Presence** — every operator knob, i.e. every variable declared in
-  ``ansible/roles/*/defaults/main.yml`` or ``ansible/inventory/group_vars/
-  all/main.yml``, must be an active entry in the example.
+  ``ansible/roles/*/defaults/main.yml`` or
+  ``ansible/inventory/group_vars/all/*.yml``, must be an active entry in the
+  example. Nested operator domains (``nut``, ``pbs_datastore``,
+  ``pcie_passthrough``, ``iommu``) are present as one mapping; the flat role
+  aliases they derive are skipped here and validated field-by-field in
+  ``playbooks/validate_knobs.yml``.
 * **Value** — its example value must equal the EFFECTIVE default (group_vars wins
   over the role default), so scaffolding a host is behaviour-neutral.
 * **Derived knobs** — a knob whose value is derived from another variable at run
@@ -54,14 +58,26 @@ INTERNAL = {"nut_listen_ips", "nut_config_group"}
 TOOLING = {"helper_vault_password_file", "helper_ansible_vault_bin"}
 GUEST_ROLES = {"vm"}
 DERIVED: set[str] = set()
+DOMAINS = ("nut", "pbs_datastore", "pcie_passthrough", "iommu")
+DOMAIN_DERIVED = {
+    f"{domain}_{suffix}" for domain in DOMAINS for suffix in ("defaults", "cfg")
+} | {
+    "install_nut", "nut_ups_user", "nut_ups_port", "nut_desc",
+    "nut_driver", "nut_battery_charge_low",
+    "pbs_datastore_device_id", "pbs_datastore_path", "pbs_datastore_fs",
+    "pbs_datastore_format", "pbs_datastore_format_force",
+    "pcie_passthrough_enabled", "pcie_passthrough_devices",
+    "pcie_passthrough_strict",
+    "iommu_passthrough_enabled", "iommu_unsafe_interrupts_enabled",
+}
 
-KEY_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$")
-CKEY_RE = re.compile(r"^\s*#\s*([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$")
+KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$")
+CKEY_RE = re.compile(r"^#\s*([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$")
 
 EXAMPLE = "ansible/inventory/host_vars/example/main.yml"
 SCAN_GLOBS = [
     "ansible/roles/*/defaults/main.yml",
-    "ansible/inventory/group_vars/all/main.yml",
+    "ansible/inventory/group_vars/all/*.yml",
 ]
 
 
@@ -170,7 +186,7 @@ def main(argv: list[str]) -> int:
     problems: list[str] = []
     knobs = declared_knobs(root)
     for key, (default, source) in sorted(knobs.items()):
-        if key in WIRING or key in INTERNAL or key in TOOLING:
+        if key in WIRING or key in INTERNAL or key in TOOLING or key in DOMAIN_DERIVED:
             continue
         if key in DERIVED:
             if key in active or key in commented:
@@ -186,6 +202,18 @@ def main(argv: list[str]) -> int:
             problems.append(
                 f"{key}: example value {active[key]!r} != effective default {default!r} "
                 f"({source})"
+            )
+
+    for domain in DOMAINS:
+        if not os.path.isfile(
+            os.path.join(root, "ansible/inventory/group_vars/all", f"{domain}.yml")
+        ):
+            continue
+        if domain not in active:
+            problems.append(
+                f"{domain}: missing from the example — the per-host operator "
+                f"mapping must be present (its fields are validated by "
+                f"playbooks/validate_knobs.yml)"
             )
 
     if problems:
