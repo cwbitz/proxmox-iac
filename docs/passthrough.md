@@ -8,7 +8,7 @@ hardware menu and troubleshooting: `runbooks.md` -> PCIe / USB passthrough.
   prerequisites (vmx/svm CPU virt + `/sys/kernel/iommu_groups` + dmesg
   DMAR/AMD-Vi) are detected BEFORE any change; if missing it **warns and
   skips** the whole setup (no kernel cmdline / VFIO changes). The operator
-  declares devices in `pcie_passthrough_devices`
+  declares devices in `pcie_passthrough.devices`
   (`host_vars/<host>/main.yml`); the slice derives
   the host vfio binding from each `vendor_device` AND registers a **PVE resource
   mapping** per device (named after it) via `pvesh`. The `subsystem-id` and
@@ -46,7 +46,7 @@ hardware menu and troubleshooting: `runbooks.md` -> PCIe / USB passthrough.
     `pcie_acs_override` is a documented MANUAL last resort (security compromise)
     that the role never sets. Two **advisory prechecks** run each time (warn by
     default, `-e pcie_passthrough_strict=true` to fail): IOMMU-group viability
-    (a group co-member not in `pcie_passthrough_devices`) and built-in drivers
+    (a group co-member not in `pcie_passthrough.devices`) and built-in drivers
     (`vfio_pci` built-in -> `options vfio-pci ids=` ignored; an in-tree driver
     built-in -> `blacklist` ineffective). They never change the host; ignoring
     them surfaces later as `Error: VM start`.

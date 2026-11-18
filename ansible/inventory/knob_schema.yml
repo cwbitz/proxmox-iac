@@ -48,10 +48,7 @@ operator_knob_schema:
     (vm_storage_id is not defined or vm_storage_id is string) and (vm_storage_id is defined) and ((vm_storage_id | default('', true) | string |
     trim | length) > 0)
   pbs_datastore: "pbs_datastore is not defined or pbs_datastore is mapping"
-  pcie_passthrough_enabled: "pcie_passthrough_enabled is not defined or pcie_passthrough_enabled is boolean"
-  pcie_passthrough_devices: >-
-    pcie_passthrough_devices is not defined or ((pcie_passthrough_devices is sequence) and not (pcie_passthrough_devices is string) and not
-    (pcie_passthrough_devices is mapping))
+  pcie_passthrough: "pcie_passthrough is not defined or pcie_passthrough is mapping"
   iommu_passthrough_enabled: "iommu_passthrough_enabled is not defined or iommu_passthrough_enabled is boolean"
   iommu_unsafe_interrupts_enabled: "iommu_unsafe_interrupts_enabled is not defined or iommu_unsafe_interrupts_enabled is boolean"
   ignore_pcie_msrs: "ignore_pcie_msrs is not defined or ignore_pcie_msrs is boolean"

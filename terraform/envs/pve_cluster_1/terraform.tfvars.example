@@ -198,7 +198,7 @@ vms = {
     admin_groups = ["sudo", "docker"]
     # PCI(e)/USB passthrough by MAPPING NAME. The pve role (passthrough slice)
     # registers each device from host_vars/<host>/main.yml
-    # `pcie_passthrough_devices` as a PVE resource mapping AND emits the table
+    # `pcie_passthrough.devices` as a PVE resource mapping AND emits the table
     # to terraform/passthrough.auto.tfvars.json, so you reference a NAME here
     # (no BDF, no hostpciN). kind defaults to "pci"; use "usb" for USB mappings.
     # The name is validated against the VM's node at plan time.

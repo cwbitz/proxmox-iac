@@ -162,21 +162,24 @@ pbs_datastore:
 # (VT-x/AMD-V + IOMMU) are missing the slice warns, changes nothing and skips.
 # Full procedure and hardware menu: docs/runbooks.md -> PCIe/USB passthrough.
 # [OPTIONAL] false = the slice is a no-op.
-pcie_passthrough_enabled: true
-# One entry per PCI FUNCTION (a GPU is `gpu` + `gpu-audio`). Only name /
-# vendor_device / pci_address are required: `subsystem-id` and `iommugroup` are
-# auto-detected from sysfs. Name by role/model, never by BDF -- Terraform refers
-# to the NAME (`vms.<name>.passthrough = [{ name = "gpu" }]`).
-pcie_passthrough_devices:
-  - name: gpu
-    # e.g. "10de:2582" (from `lspci -nn`)
-    vendor_device: "<vendor:device>"
-    # e.g. "0000:01:00.0"
-    pci_address: "<BDF>"
-  - name: gpu-audio
-    # The card's HDMI/DP audio function.
-    vendor_device: "<vendor:device>"
-    pci_address: "<BDF>"
+pcie_passthrough:
+  enabled: true
+  # One entry per PCI FUNCTION (a GPU is `gpu` + `gpu-audio`). Only name /
+  # vendor_device / pci_address are required: `subsystem-id` and `iommugroup` are
+  # auto-detected from sysfs. Name by role/model, never by BDF -- Terraform refers
+  # to the NAME (`vms.<name>.passthrough = [{ name = "gpu" }]`).
+  devices:
+    - name: gpu
+      # e.g. "10de:2582" (from `lspci -nn`)
+      vendor_device: "<vendor:device>"
+      # e.g. "0000:01:00.0"
+      pci_address: "<BDF>"
+    - name: gpu-audio
+      # The card's HDMI/DP audio function.
+      vendor_device: "<vendor:device>"
+      pci_address: "<BDF>"
+  # [OPTIONAL] true = IOMMU-group and built-in-driver warnings become fatal.
+  strict: false
 # Add one `- name:` entry per further device (HBA, NVMe, NIC port, USB card, ...).
 # Do NOT set `vfio_blacklist_drivers` yourself: the role auto-detects the safe set
 # and fails on a driver that also owns a host device (boot disk, console GPU,

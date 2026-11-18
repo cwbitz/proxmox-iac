@@ -87,14 +87,25 @@
           ext4|xfs|zfs, path must be non-empty, and format_force requires format.
         quiet: true
 
+    - name: Validate the PCIe passthrough knobs
+      ansible.builtin.assert:
+        that:
+          - (pcie_passthrough | default({}, true)).enabled | default(false) is boolean
+          - (pcie_passthrough | default({}, true)).devices | default([], true) is sequence
+          - (pcie_passthrough | default({}, true)).devices | default([], true) is not string
+          - (pcie_passthrough | default({}, true)).devices | default([], true) is not mapping
+          - (pcie_passthrough | default({}, true)).strict | default(false) is boolean
+        fail_msg: "{{ inventory_hostname }}: invalid pcie_passthrough mapping"
+        quiet: true
+
     - name: Validate passthrough devices
       ansible.builtin.assert:
         that:
           - item.name is defined and item.name is string and (item.name | length) > 0
           - item.vendor_device is string and (item.vendor_device | length) > 0
           - item.pci_address is string and (item.pci_address | length) > 0
-        fail_msg: "{{ inventory_hostname }}: invalid pcie_passthrough_devices entry {{ item.name | default('<unnamed>') }}"
+        fail_msg: "{{ inventory_hostname }}: invalid pcie_passthrough.devices entry {{ item.name | default('<unnamed>') }}"
         quiet: true
-      loop: "{{ pcie_passthrough_devices | default([], true) }}"
+      loop: "{{ (pcie_passthrough | default({}, true)).devices | default([], true) }}"
       loop_control:
         label: "{{ item.name | default('<unnamed>') }}"

@@ -334,7 +334,7 @@ vms = {
   # Optional extras (uncomment as needed)
   # ==========================================================================
   # Passthrough by MAPPING NAME (PCIe or USB). The pve role registers PCI
-  # devices declared in `host_vars/<host>/main.yml:pcie_passthrough_devices`
+  # devices declared in `host_vars/<host>/main.yml:pcie_passthrough.devices`
   # (USB devices use a PVE USB mapping) and emits the tables to
   # terraform/passthrough.auto.tfvars.json. Reference a mapping by name:
   #   kind = "pci" (default) -> sequential hostpci0..N ;  kind = "usb" -> usbN

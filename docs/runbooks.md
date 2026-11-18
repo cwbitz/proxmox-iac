@@ -1068,7 +1068,7 @@ The pve role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:
 The pve role has an opt-in **passthrough** slice. It prepares the PVE host and
 registers PVE resource mappings; VMs then reference a device by mapping
 **name**. Configuration lives in `host_vars/<host>/main.yml`
-(`pcie_passthrough_enabled`, `pcie_passthrough_devices`,
+(`pcie_passthrough.enabled`, `pcie_passthrough.devices`,
 `vfio_blacklist_drivers`); a complete desensitized device menu is in
 `host_vars/example/main.yml`.
 
@@ -1105,16 +1105,17 @@ then re-run. When they pass, the slice makes these host changes:
 ### Declaring devices
 
 ```yaml
-pcie_passthrough_devices:
-  - name: gpu            # PVE mapping name, referenced by Terraform
-    vendor_device: "<vendor:device>"   # from `lspci -nn`
-    pci_address: "<BDF>"               # this host's function BDF
-  - name: gpu-audio
-    vendor_device: "<vendor:device>"
-    pci_address: "<BDF>"
-  - name: hba
-    vendor_device: "<vendor:device>"
-    pci_address: "<BDF>"
+pcie_passthrough:
+  devices:
+    - name: gpu            # PVE mapping name, referenced by Terraform
+      vendor_device: "<vendor:device>"   # from `lspci -nn`
+      pci_address: "<BDF>"               # this host's function BDF
+    - name: gpu-audio
+      vendor_device: "<vendor:device>"
+      pci_address: "<BDF>"
+    - name: hba
+      vendor_device: "<vendor:device>"
+      pci_address: "<BDF>"
 ```
 
 Only `name` / `vendor_device` / `pci_address` are required. One mapping per
@@ -1234,7 +1235,7 @@ claiming a passed-through device (or, for an HBA, from touching its disks)
 before `vfio-pci` binds it.
 
 **It is optional — leave it unset.** The role then **auto-detects** the safe set
-from `pcie_passthrough_devices`:
+from `pcie_passthrough.devices`:
 
 1. For each declared BDF it finds the owning / would-own driver (the current
    `/sys/bus/pci/devices/<BDF>/driver`, else the `Kernel modules:` entry from
@@ -1373,12 +1374,12 @@ with the target VM stopped; and record *why* the exception exists in
 
 The passthrough slice runs two **advisory** prechecks on every run. They change
 nothing on the host; they surface, *before* you try to boot a VM, the exact
-conditions above. Default is a **warning**; add `-e
-pcie_passthrough_strict=true` to make them **fatal** (same warn-first style as
-the BIOS prerequisite gate):
+conditions above. Default is a **warning**; add
+`-e pcie_passthrough_strict=true` to make them **fatal** (same
+warn-first style as the BIOS prerequisite gate):
 
 1. **IOMMU-group viability** — for each declared device it enumerates the group;
-   if a member is **not** in `pcie_passthrough_devices`, it warns. Fix: pass the
+   if a member is **not** in `pcie_passthrough.devices`, it warns. Fix: pass the
    whole group, reseat the card into a slot with a clean group, or drop the
    device. (This host: GPU + GPU-audio share group 17 and are both declared, so
    it is clean.)
@@ -1421,10 +1422,11 @@ the host loses the disks behind it, so verify before you flip it.
    belongs to the guest.
 5. **Declare + blacklist**, e.g.:
    ```yaml
-   pcie_passthrough_devices:
-     - name: hba
-       vendor_device: "<vendor:device>"
-       pci_address: "<BDF>"
+   pcie_passthrough:
+     devices:
+       - name: hba
+         vendor_device: "<vendor:device>"
+         pci_address: "<BDF>"
    vfio_blacklist_drivers: ["mpt3sas"]
    ```
 6. **Apply + reboot**, then verify the card moved to vfio:
