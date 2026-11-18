@@ -1,0 +1,8 @@
+---
+sshd_defaults:
+  hardening: true
+  permit_root_login: prohibit-password
+
+sshd_cfg: "{{ sshd_defaults | combine(sshd | default({}, true), recursive=True) }}"
+sshd_hardening_enabled: "{{ sshd_cfg.hardening }}"
+permit_root_login: "{{ sshd_cfg.permit_root_login }}"

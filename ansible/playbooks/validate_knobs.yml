@@ -54,6 +54,16 @@
           lowercase tag).
         quiet: true
 
+    - name: Validate the sshd knobs
+      ansible.builtin.assert:
+        that:
+          - (sshd | default({}, true)).hardening | default(true) is boolean
+          - (sshd | default({}, true)).permit_root_login | default('prohibit-password', true) | string in ['prohibit-password', 'no']
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid sshd mapping — hardening must be a
+          boolean and sshd.permit_root_login prohibit-password|no.
+        quiet: true
+
     - name: Validate the NUT knobs
       ansible.builtin.assert:
         that:

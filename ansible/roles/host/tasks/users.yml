@@ -31,7 +31,7 @@
       sets 'PasswordAuthentication no' — the 'iac' user would become
       unreachable over SSH. Set ssh_identities.iac.pubkey to the path of the
       'iac' public key, or (not recommended) disable
-      sshd_hardening_enabled to keep password login.
+      sshd.hardening to keep password login.
   when: sshd_hardening_enabled | default(true) | bool
 
 - name: Warn when the iac public key is optional and unset (password-only)
@@ -133,7 +133,7 @@
         fail_msg: >-
           Set ssh_identities.root.pubkey to the path of the root user's public key
           on the control node (host_root_ssh_pubkey_file in the per-host
-          main.yml), or set permit_root_login: no (host_vars/<host>/main.yml)
+          main.yml), or set sshd.permit_root_login: no (host_vars/<host>/main.yml)
           to disable root SSH entirely.
 
     - name: Install the root user's public key
@@ -145,9 +145,9 @@
 - name: Warn that a configured root key is ignored (root SSH disabled)
   ansible.builtin.debug:
     msg: >-
-      permit_root_login=no: root SSH login is DISABLED, so the configured root
+      sshd.permit_root_login=no: root SSH login is DISABLED, so the configured root
       public key '{{ ssh_identities.root.pubkey }}' is IGNORED (not installed).
-      Set permit_root_login: prohibit-password (host_vars/<host>/main.yml)
+      Set sshd.permit_root_login: prohibit-password (host_vars/<host>/main.yml)
       to enable key-only root, or remove ssh_identities.root.pubkey.
   when:
     - (permit_root_login | default('prohibit-password')) == 'no'

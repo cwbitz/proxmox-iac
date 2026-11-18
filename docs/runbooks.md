@@ -74,7 +74,7 @@ make host-bootstrap
 
 > The bootstrap applies sshd hardening when the effective value differs (file:
 > `99-security-hardening.conf`): `PasswordAuthentication no` +
-> `PermitRootLogin <permit_root_login>`, where `permit_root_login` in
+> `PermitRootLogin <sshd.permit_root_login>`, where `sshd.permit_root_login` in
 > `host_vars/<host>/main.yml` is `prohibit-password` (default, key-only root) or
 > `no` (root SSH disabled).
 > With `no`, the root public key is NOT installed. PVE ships
@@ -100,12 +100,12 @@ The PVE host keeps its user-facing variables in TWO files:
 - `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
   operator maintains: every non-sensitive setting inline — `create_admin_account`,
   `admin_groups`, the UID:GID scheme (admin 5000:5000, iac 6000:6000),
-  `sshd_hardening_enabled`, and the SSH identity account
+  `sshd.hardening`, and the SSH identity account
   names/key paths (`host_admin_username`,
   `host_{iac,admin,root}_ssh_{pub,priv}key_file`, which also feed
   the shared `ssh_identities` wiring in the committed
   `group_vars/all/main.yml`). Root
-  SSH policy is `permit_root_login` in `host_vars/<host>/main.yml`
+  SSH policy is `sshd.permit_root_login` in `host_vars/<host>/main.yml`
   (`prohibit-password` default = key-only root |
   `no` = root SSH disabled, root key not installed); a configured root key under
   `no` is ignored with a warning.

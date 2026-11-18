@@ -91,7 +91,7 @@ contract for the Ansible side live here; procedures are in `runbooks.md`.
   is needed on the control node.
   The project does
   NOT preset `PermitRootLogin`; sshd hardening (`PasswordAuthentication no` +
-  `PermitRootLogin <permit_root_login>`, with `permit_root_login` from
+  `PermitRootLogin <sshd.permit_root_login>`, with `sshd.permit_root_login` from
   `host_vars/<host>/main.yml` set to `prohibit-password` (default) or `no`) is
   applied only when the effective value
   differs, via `/etc/ssh/sshd_config.d/99-security-hardening.conf` (same
@@ -125,7 +125,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 - **Standard users (Ansible side, PVE host)**: the `iac` automation user
   (always, key-first, NOPASSWD sudo; a password is generated only when no iac
   public key is set. Its public key is REQUIRED while
-  `sshd_hardening_enabled` is true — hardening sets
+  `sshd.hardening` is true — hardening sets
   `PasswordAuthentication no`, so without a key the user would be unreachable;
   with hardening off the key is optional and password login is the fallback).
   `iac` is the ONE automation account: Ansible (config management) and Terraform
@@ -135,7 +135,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   is set (the admin identity's `user` required) — it ALWAYS gets a password
   (generated when empty) plus any configured key — and a **root SSH key**
   (`ssh_identities.root.pubkey`, key-only root). Root key login is
-  governed by `permit_root_login` in `host_vars/<host>/main.yml`
+  governed by `sshd.permit_root_login` in `host_vars/<host>/main.yml`
   (`prohibit-password` default |
   `no`): with `no`, root
   SSH is disabled, the root key is NOT installed, and a configured root key
@@ -160,7 +160,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   group with the matching GID, so ownership stays stable across rebuilds/hosts and
   the human user never collides with the automation account (root is always UID 0).
   User-facing
-  per-host values (`create_admin_account`, `sshd_hardening_enabled`, the SSH
+  per-host values (`create_admin_account`, `sshd.hardening`, the SSH
   identity account names and key paths) are consolidated in
   `inventory/host_vars/<host>/main.yml` (operator-maintained; see the example).
   The shared SSH connection wiring (`ssh_identities`)

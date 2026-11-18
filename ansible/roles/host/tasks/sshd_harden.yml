@@ -8,7 +8,7 @@
     that:
       - sshd_permit_root_login in ['prohibit-password', 'no']
     fail_msg: >-
-      permit_root_login must be 'prohibit-password' or 'no'
+      sshd.permit_root_login must be 'prohibit-password' or 'no'
       (got '{{ sshd_permit_root_login }}').
 
 - name: Apply sshd hardening via a drop-in file

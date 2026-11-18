@@ -44,11 +44,11 @@ iac_gid: 6000
 # --- sshd hardening -----------------------------------------------------------
 # true = key-only SSH (password login off) plus the root policy below; false =
 # skip hardening entirely. Only written when the effective value differs.
-sshd_hardening_enabled: true
-
-# Root SSH policy (`prohibit-password` default | `no`): with `no`, root's key is
-# not installed and root stays reachable only via the console/sudo.
-permit_root_login: prohibit-password
+sshd:
+  hardening: true
+  # Root SSH policy (`prohibit-password` default | `no`): with `no`, root's key
+  # is not installed and root stays reachable only via the console/sudo.
+  permit_root_login: prohibit-password
 
 # --- Base toggles (all on by default; usually leave as-is) --------------------
 # [OPTIONAL] Drop the Proxmox enterprise apt sources.

@@ -21,9 +21,7 @@ operator_knob_schema:
   iac_gid: >-
     (iac_gid | default('', true) | string | trim) == '' or (((iac_gid | string) is match('^[0-9]+$')) and ((iac_gid | int) >= 0) and ((iac_gid |
     int) <= 65535))
-  sshd_hardening_enabled: "sshd_hardening_enabled is not defined or sshd_hardening_enabled is boolean"
-  permit_root_login: >-
-    permit_root_login is not defined or (permit_root_login | string) in ["yes", "no", "prohibit-password", "without-password"]
+  sshd: "sshd is not defined or sshd is mapping"
   remove_enterprise_repo: "remove_enterprise_repo is not defined or remove_enterprise_repo is boolean"
   no_subscription_repo_enabled: "no_subscription_repo_enabled is not defined or no_subscription_repo_enabled is boolean"
   remove_subscription_nag: "remove_subscription_nag is not defined or remove_subscription_nag is boolean"
