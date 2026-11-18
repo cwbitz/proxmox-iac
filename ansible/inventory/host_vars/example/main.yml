@@ -185,10 +185,11 @@ pcie_passthrough:
 # and fails on a driver that also owns a host device (boot disk, console GPU,
 # management NIC, onboard audio), unless you accept the risk with
 # `vfio_blacklist_allow_host_shared_drivers: true`.
-# [OPTIONAL] Adds iommu=pt to the kernel cmdline.
-iommu_passthrough_enabled: true
-# [OPTIONAL] Some boards need allow_unsafe_interrupts=1.
-iommu_unsafe_interrupts_enabled: false
+iommu:
+  # [OPTIONAL] Adds iommu=pt to the kernel cmdline.
+  passthrough: true
+  # [OPTIONAL] Some boards need allow_unsafe_interrupts=1.
+  unsafe_interrupts: false
 # [OPTIONAL] Windows guests: kvm ignore_msrs=1.
 ignore_pcie_msrs: false
 

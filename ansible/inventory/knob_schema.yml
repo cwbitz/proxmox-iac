@@ -49,8 +49,7 @@ operator_knob_schema:
     trim | length) > 0)
   pbs_datastore: "pbs_datastore is not defined or pbs_datastore is mapping"
   pcie_passthrough: "pcie_passthrough is not defined or pcie_passthrough is mapping"
-  iommu_passthrough_enabled: "iommu_passthrough_enabled is not defined or iommu_passthrough_enabled is boolean"
-  iommu_unsafe_interrupts_enabled: "iommu_unsafe_interrupts_enabled is not defined or iommu_unsafe_interrupts_enabled is boolean"
+  iommu: "iommu is not defined or iommu is mapping"
   ignore_pcie_msrs: "ignore_pcie_msrs is not defined or ignore_pcie_msrs is boolean"
   nixos_templates: >-
     nixos_templates is not defined or ((nixos_templates is sequence) and not (nixos_templates is string) and not (nixos_templates is mapping))

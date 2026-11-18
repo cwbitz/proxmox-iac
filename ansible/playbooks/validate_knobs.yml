@@ -98,6 +98,14 @@
         fail_msg: "{{ inventory_hostname }}: invalid pcie_passthrough mapping"
         quiet: true
 
+    - name: Validate the IOMMU knobs
+      ansible.builtin.assert:
+        that:
+          - (iommu | default({}, true)).passthrough | default(false) is boolean
+          - (iommu | default({}, true)).unsafe_interrupts | default(false) is boolean
+        fail_msg: "{{ inventory_hostname }}: invalid iommu mapping"
+        quiet: true
+
     - name: Validate passthrough devices
       ansible.builtin.assert:
         that:
