@@ -14,6 +14,9 @@ SKIP_TAGS ?=
 
 REFRESH ?=
 REBUILD ?=
+PRUNE_REBUILD_SECRETS ?= 1
+REBUILD_BACKUP_DIR ?= backup/vaults
+REBUILD_VAULT_KEYS := vault_pve_exporter_token_secret
 KNOWN_HOSTS ?= $(HOME)/.ssh/known_hosts
 
 STATE_BACKEND ?= local
@@ -347,11 +350,39 @@ lint: vault-init validate-knobs install
 	python3 scripts/check_script_modes.py
 
 .PHONY: rebuild-reset
-rebuild-reset:
-	@if [ -n "$(REBUILD)" ]; then \
+rebuild-reset: vault-init
+	@set -e; if [ -n "$(REBUILD)" ]; then \
 		echo "REBUILD=1: a changed host key will be accepted, cached facts and generated state are dropped"; \
-		echo "           delete host-returned secrets from vault.yml (tokens, setup keys) before the first run"; \
 		rm -rf .cache/facts; \
+		if [ "$(PRUNE_REBUILD_SECRETS)" != "1" ]; then \
+			echo "           PRUNE_REBUILD_SECRETS=$(PRUNE_REBUILD_SECRETS): leaving host-returned vault secrets untouched"; \
+		else \
+			host="$(HOST)"; \
+			if [ -z "$$host" ]; then \
+				hosts="$$(ansible-inventory -i $(INV) --list 2>/dev/null | python3 -c 'import json,sys; h=sorted(json.load(sys.stdin).get("_meta",{}).get("hostvars",{})); print("\n".join(h))')"; \
+				set -- $$hosts; \
+				if [ "$$#" -eq 1 ]; then host="$$1"; else \
+					echo "ERROR: REBUILD=1 needs HOST=<name> to prune host-returned vault secrets (the inventory has $$# hosts)." >&2; \
+					exit 1; \
+				fi; \
+			else \
+				matches="$$(ansible-inventory -i $(INV) --list 2>/dev/null | H="$$host" python3 -c 'import json,os,fnmatch,sys; h=sorted(json.load(sys.stdin).get("_meta",{}).get("hostvars",{})); print("\n".join(x for x in h if fnmatch.fnmatch(x, os.environ["H"])))')"; \
+				set -- $$matches; \
+				if [ "$$#" -ne 1 ]; then \
+					echo "ERROR: REBUILD=1 needs HOST to match exactly one host for the vault prune (matched: $$*)." >&2; \
+					exit 1; \
+				fi; \
+				host="$$1"; \
+			fi; \
+			vault="$(ANS_DIR)/inventory/host_vars/$$host/vault.yml"; \
+			if [ -f "$$vault" ]; then \
+				python3 scripts/prune_rebuild_secrets.py "$$vault" \
+					--backup-dir "$(REBUILD_BACKUP_DIR)/$$host" \
+					$(foreach key,$(REBUILD_VAULT_KEYS),--key $(key)); \
+			else \
+				echo "           no vault at $$vault; nothing to prune"; \
+			fi; \
+		fi; \
 	fi
 
 .PHONY: hostkey-init
