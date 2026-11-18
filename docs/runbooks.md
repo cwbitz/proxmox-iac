@@ -145,7 +145,7 @@ Two **independent** settings:
   (cloud-init, default `UTC`), applied at first boot. Unrelated to the host value.
 
 ```bash
-make pve ANSIBLE_ARGS='--skip-tags upgrade,nut,pbs'   # applies the host tz
+make pve SKIP_TAGS=upgrade,nut,pbs   # applies the host tz
 # host value: host_vars/<host>/main.yml -> timezone: UTC | Europe/Berlin
 ```
 
@@ -1073,7 +1073,7 @@ registers PVE resource mappings; VMs then reference a device by mapping
 `host_vars/example/main.yml`.
 
 ```bash
-make pve ANSIBLE_ARGS='--skip-tags upgrade,nut,pbs'   # base + passthrough
+make pve SKIP_TAGS=upgrade,nut,pbs   # base + passthrough
 # NOTE: do NOT use `--tags passthrough` — the site preflight is untagged and
 # would be skipped. --skip-tags keeps the preflight + base + passthrough.
 ```
@@ -1431,7 +1431,7 @@ the host loses the disks behind it, so verify before you flip it.
    ```
 6. **Apply + reboot**, then verify the card moved to vfio:
    ```bash
-   make pve ANSIBLE_ARGS='--skip-tags upgrade,nut,pbs'
+   make pve SKIP_TAGS=upgrade,nut,pbs
    ssh <pve> 'lspci -nnk -s 02:00.0 | grep -i "driver in use"'   # expect vfio-pci
    ```
 7. **Attach in Terraform**: `passthrough = [{ name = "hba" }]` on the storage VM (`storage-1`).

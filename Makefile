@@ -9,7 +9,8 @@ ENV        ?= pve_cluster_1
 UNIT_DIR   := $(ENVS_DIR)/$(ENV)
 export TG_TF_PATH := $(ENGINE)
 
-ANSIBLE_ARGS ?=
+TAGS ?=
+SKIP_TAGS ?=
 
 REFRESH ?=
 REBUILD ?=
@@ -45,6 +46,8 @@ HOST_IP ?=
 $(foreach v,HOST UNIT HOST_IP,$(if $(filter environment,$(origin $(v))),$(warning $(v) is inherited from the environment; pass $(v)=... explicitly if unintended)))
 
 VAULT_PASSWORD_HINT := ERROR: Ansible Vault cannot decrypt this file - the password in $(ANSIBLE_VAULT_PASSWORD_FILE) is missing or incorrect. Restore the original password, or re-encrypt the vault file with the current one.
+
+ANSIBLE_FLAGS = $(if $(HOST),--limit $(HOST),) $(if $(TAGS),--tags $(TAGS),) $(if $(SKIP_TAGS),--skip-tags $(SKIP_TAGS),)
 
 KEYCHAIN_PIN     := $(CURDIR)/keychain.pin
 KEYCHAIN_VERSION := $(shell awk '!/^#/ && NF {print $$1; exit}' $(KEYCHAIN_PIN))
@@ -147,18 +150,18 @@ apply: agent-ensure init ## Apply the unit (creates VMs + backup jobs)
 destroy: agent-ensure init ## Destroy all resources of the unit
 	@$(SSH_AGENT_RUN) $(TERRAGRUNT) --working-dir $(UNIT_DIR) run -- destroy
 
-bootstrap: vault-init rebuild-reset validate-knobs install hostkey-init agent-fallback ## Bootstrap: probe root/iac and create the iac automation account; ANSIBLE_ARGS=<extra ansible args>
+bootstrap: vault-init rebuild-reset validate-knobs install hostkey-init agent-fallback ## Bootstrap: probe root/iac and create the iac automation account; HOST=<pattern>, TAGS=<tags>, SKIP_TAGS=<tags>
 	@echo ""
 	@echo "!! Bootstrap probes each PVE host: root password -> root agent key -> iac password -> iac agent key"
 	@echo "!! Root PASSWORD (fresh host): vault_host_root_password in host_vars/<host>/vault.yml"
 	@echo "!! KEY auth uses the Keychain ssh-agent (started automatically when needed)"
 	@echo ""
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/bootstrap.yml $(ANSIBLE_ARGS)
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/bootstrap.yml $(ANSIBLE_FLAGS)
 
-pve: bootstrap ## PVE host (iac bootstrap + base, upgrade, NUT, PBS-local + storage); ANSIBLE_ARGS=<extra ansible args>
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml $(ANSIBLE_ARGS)
+pve: bootstrap ## PVE host (iac bootstrap + base, upgrade, NUT, PBS-local + storage); HOST=<pattern>, TAGS=<tags>, SKIP_TAGS=<tags>
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml $(ANSIBLE_FLAGS)
 
-host-bootstrap: rebuild-reset pve ## Path A: PVE host bootstrap + full host baseline; ANSIBLE_ARGS=<extra ansible args>; REFRESH=1 refreshes host keys first; REBUILD=1 after a host rebuild
+host-bootstrap: rebuild-reset pve ## Path A: PVE host bootstrap + full host baseline; HOST=<pattern>, TAGS=<tags>, SKIP_TAGS=<tags>; REFRESH=1 refreshes host keys first; REBUILD=1 after a host rebuild
 
 
 vms: ## VM runtime config (optional Ansible layer; hosts.yml + inventory/vms.yml)
@@ -393,7 +396,7 @@ upgrade: bootstrap ## PVE online dist-upgrade (forced; reboots interrupt running
 	@echo "!!          Recommended: run on a fresh install BEFORE creating VMs."
 	@echo "!!          For production, target one node at a time: --limit <host>"
 	@echo ""
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml -e require_fresh_install=false --tags upgrade $(ANSIBLE_ARGS)
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml -e require_fresh_install=false --tags upgrade $(if $(HOST),--limit $(HOST),) $(if $(SKIP_TAGS),--skip-tags $(SKIP_TAGS),)
 
 nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignored; see AGENTS.md -> Conventions)
 	@python3 $(ANS_DIR)/nix-flake/scripts/gen_vms.py \
@@ -401,7 +404,7 @@ nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignore
 		--out $(ANS_DIR)/nix-flake/generated/vms.json
 
 nixos-images: vault-init install nixos-sync agent-fallback ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos_templates.yml $(ANSIBLE_ARGS)
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos_templates.yml $(ANSIBLE_FLAGS)
 
 host-init: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster policy + the inventory entry (HOST default pve-node-1, UNIT default pve_cluster_1, HOST_IP default CHANGE_ME_HOST_IP), FORCE=1 replaces an existing entry
 	@host="$(HOST)"; host="$${host:-pve-node-1}"; \
