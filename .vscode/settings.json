@@ -1,4 +1,5 @@
 {
+  "yaml.format.bracketSpacing": true,
   "files.associations": {
     "*.tftpl": "plaintext"
   },
