@@ -3,8 +3,10 @@ pcie_passthrough_defaults:
   enabled: false
   devices: []
   strict: false
+  ignore_msrs: false
 
 pcie_passthrough_cfg: "{{ pcie_passthrough_defaults | combine(pcie_passthrough | default({}, true), recursive=True) }}"
 pcie_passthrough_enabled: "{{ pcie_passthrough_cfg.enabled }}"
 pcie_passthrough_devices: "{{ pcie_passthrough_cfg.devices }}"
 pcie_passthrough_strict: "{{ pcie_passthrough_cfg.strict }}"
+ignore_pcie_msrs: "{{ pcie_passthrough_cfg.ignore_msrs }}"

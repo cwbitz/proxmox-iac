@@ -116,6 +116,7 @@
           - (pcie_passthrough | default({}, true)).devices | default([], true) is not string
           - (pcie_passthrough | default({}, true)).devices | default([], true) is not mapping
           - (pcie_passthrough | default({}, true)).strict | default(false) is boolean
+          - (pcie_passthrough | default({}, true)).ignore_msrs | default(false) is boolean
         fail_msg: "{{ inventory_hostname }}: invalid pcie_passthrough mapping"
         quiet: true
 

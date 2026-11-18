@@ -67,7 +67,7 @@ DOMAIN_DERIVED = {
     "pbs_datastore_device_id", "pbs_datastore_path", "pbs_datastore_fs",
     "pbs_datastore_format", "pbs_datastore_format_force",
     "pcie_passthrough_enabled", "pcie_passthrough_devices",
-    "pcie_passthrough_strict",
+    "pcie_passthrough_strict", "ignore_pcie_msrs",
     "iommu_passthrough_enabled", "iommu_unsafe_interrupts_enabled",
     "sshd_hardening_enabled", "permit_root_login",
     "package_mirror_provider", "package_mirror_base_url",

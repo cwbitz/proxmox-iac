@@ -181,6 +181,8 @@ pcie_passthrough:
       pci_address: "<BDF>"
   # [OPTIONAL] true = IOMMU-group and built-in-driver warnings become fatal.
   strict: false
+  # [OPTIONAL] Windows guests: kvm ignore_msrs=1.
+  ignore_msrs: false
 # Add one `- name:` entry per further device (HBA, NVMe, NIC port, USB card, ...).
 # Do NOT set `vfio_blacklist_drivers` yourself: the role auto-detects the safe set
 # and fails on a driver that also owns a host device (boot disk, console GPU,
@@ -191,8 +193,6 @@ iommu:
   passthrough: true
   # [OPTIONAL] Some boards need allow_unsafe_interrupts=1.
   unsafe_interrupts: false
-# [OPTIONAL] Windows guests: kvm ignore_msrs=1.
-ignore_pcie_msrs: false
 
 # --- NixOS images (opt-in; the only images built by Ansible) -------------------
 # `make nixos-images` compiles them with nixos-generators inside a disposable
