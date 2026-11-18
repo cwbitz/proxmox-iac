@@ -287,7 +287,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   so they can be introduced later without restructuring. ZFS is NOT managed on
   the PVE host in this operator's default setup (the storage VM `storage-1`
   owns it via HBA passthrough); the only supported PVE-host ZFS usage is the
-  opt-in ZFS-backed PBS datastore (`pbs_datastore_fs: zfs`).
+  opt-in ZFS-backed PBS datastore (`pbs_datastore.fs: zfs`).
 
 ## NUT (UPS power) — master only
 
@@ -342,20 +342,20 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 
 - **PBS (backup)**: Proxmox Backup Server runs **locally on the PVE host**
   (pve role pbs slice). PBS runs **only** when a datastore is configured.
-  Default datastore path is `/mnt/pbs_datastore`; `pbs_datastore_fs` (default
+  Default datastore path is `/mnt/pbs_datastore`; `pbs_datastore.fs` (default
   `ext4`, allowed `ext4`/`xfs`/`zfs` — asserted) selects the backing model:
-  `ext4`/`xfs` are block-device filesystems enabled by `pbs_datastore_device_id`
+  `ext4`/`xfs` are block-device filesystems enabled by `pbs_datastore.device_id`
   (the stable `/dev/disk/by-id` name — never the filesystem UUID, which changes
   on `mkfs`) and mounted by that by-id path via fstab
   (`defaults,noatime,nofail`); `zfs` instead
-  requires a **pre-mounted ZFS dataset** at `pbs_datastore_path` (create the
-  zpool/dataset yourself, `pbs_datastore_device_id` stays empty, no fstab
+  requires a **pre-mounted ZFS dataset** at `pbs_datastore.path` (create the
+  zpool/dataset yourself, `pbs_datastore.device_id` stays empty, no fstab
   mount — the role asserts the path is a mounted ZFS dataset). Repositories
   should live on a dedicated internal disk or external PSSD — never on the
   system disk by default. The role never formats by default; the idempotent
-  opt-in `pbs_datastore_format` runs `mkfs` via `community.general.filesystem`
+  opt-in `pbs_datastore.format` runs `mkfs` via `community.general.filesystem`
   when the device is unformatted or holds a different filesystem, and
-  `pbs_datastore_format_force` extends it to wipe an already-correct device.
+  `pbs_datastore.format_force` extends it to wipe an already-correct device.
   It refuses to format a mounted device and is meant as a one-shot `-e` flag
   rather than a persisted host var.
   - The dedicated **`backup@pbs`** user (`pbs_user`, `DatastorePowerUser`

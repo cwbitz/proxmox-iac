@@ -1,0 +1,14 @@
+---
+pbs_datastore_defaults:
+  device_id: ""
+  path: /mnt/pbs_datastore
+  fs: ext4
+  format: false
+  format_force: false
+
+pbs_datastore_cfg: "{{ pbs_datastore_defaults | combine(pbs_datastore | default({}, true), recursive=True) }}"
+pbs_datastore_device_id: "{{ pbs_datastore_cfg.device_id }}"
+pbs_datastore_path: "{{ pbs_datastore_cfg.path }}"
+pbs_datastore_fs: "{{ pbs_datastore_cfg.fs }}"
+pbs_datastore_format: "{{ pbs_datastore_cfg.format }}"
+pbs_datastore_format_force: "{{ pbs_datastore_cfg.format_force }}"

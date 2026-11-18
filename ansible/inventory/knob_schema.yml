@@ -47,11 +47,7 @@ operator_knob_schema:
   vm_storage_id: >-
     (vm_storage_id is not defined or vm_storage_id is string) and (vm_storage_id is defined) and ((vm_storage_id | default('', true) | string |
     trim | length) > 0)
-  pbs_datastore_device_id: "pbs_datastore_device_id is not defined or pbs_datastore_device_id is string"
-  pbs_datastore_path: "pbs_datastore_path is not defined or pbs_datastore_path is string"
-  pbs_datastore_fs: "pbs_datastore_fs is not defined or (pbs_datastore_fs | string) in [\"ext4\", \"xfs\", \"zfs\"]"
-  pbs_datastore_format: "pbs_datastore_format is not defined or pbs_datastore_format is boolean"
-  pbs_datastore_format_force: "pbs_datastore_format_force is not defined or pbs_datastore_format_force is boolean"
+  pbs_datastore: "pbs_datastore is not defined or pbs_datastore is mapping"
   pcie_passthrough_enabled: "pcie_passthrough_enabled is not defined or pcie_passthrough_enabled is boolean"
   pcie_passthrough_devices: >-
     pcie_passthrough_devices is not defined or ((pcie_passthrough_devices is sequence) and not (pcie_passthrough_devices is string) and not

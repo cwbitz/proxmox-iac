@@ -268,7 +268,7 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   flow must be solved FIRST** (extract a shared secret generation layer) before
   any Terraform-side PBS resource that needs `vault_pbs_backup_password`. Adopt only
   after the NetBox two-pass Terraform flow works.
-- **ZFS-backed PBS datastore**: opt-in via `pbs_datastore_fs: zfs` (see the PBS
+- **ZFS-backed PBS datastore**: opt-in via `pbs_datastore.fs: zfs` (see the PBS
   convention bullet); the datastore path must be an operator-created,
   **pre-mounted ZFS dataset**.
 - **PVE HA (future, design doc only)**: goal = real failure self-healing across

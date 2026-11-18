@@ -1223,7 +1223,7 @@ for the same BDF.
 
 Targets for this homelab: the **storage VM (`storage-1`) gets the HBA
 mapping** (it runs ZFS and manages all ZFS/data disks — the PVE host runs NO
-ZFS/ZED by default; the only opt-in PVE-host ZFS is a `pbs_datastore_fs: zfs`
+ZFS/ZED by default; the only opt-in PVE-host ZFS is a `pbs_datastore.fs: zfs`
 datastore) and the **docker host VM gets the GPU** (`gpu` + `gpu-audio`).
 
 ### `vfio_blacklist_drivers` — auto-detected, with a safety guard
@@ -1502,32 +1502,32 @@ Role: `ansible/roles/host` (nut slice; `--tags nut` for a solo run).
 
 Proxmox Backup Server runs **locally on the PVE host** (pve role pbs slice).
 Datastore path defaults to `/mnt/pbs_datastore`; the filesystem
-`pbs_datastore_fs` (default `ext4`, allowed: `ext4` / `xfs` / `zfs`) selects the
+`pbs_datastore.fs` (default `ext4`, allowed: `ext4` / `xfs` / `zfs`) selects the
 backing model:
 
-- **`ext4` / `xfs`** — block-device filesystem. Set `pbs_datastore_device_id`
+- **`ext4` / `xfs`** — block-device filesystem. Set `pbs_datastore.device_id`
   (the enable switch) to the disk's stable `/dev/disk/by-id` name; the role
   resolves it and mounts that path via fstab with `defaults,noatime,nofail`.
-- **`zfs`** — pre-mounted dataset. Leave `pbs_datastore_device_id` empty and
-  point `pbs_datastore_path` at an already-mounted ZFS dataset (create the
+- **`zfs`** — pre-mounted dataset. Leave `pbs_datastore.device_id` empty and
+  point `pbs_datastore.path` at an already-mounted ZFS dataset (create the
   zpool/dataset yourself); the role skips the fstab mount and asserts the path
   is really a mounted ZFS dataset.
 
 - **Recommended repository**: a dedicated internal disk or an external PSSD,
   **never the system disk** (system-disk failure would destroy the backups).
   Manual one-time prep: attach disk → `lsblk -f` → `mkfs.ext4` (or `mkfs.xfs`
-  matching `pbs_datastore_fs`) → `ls -l /dev/disk/by-id/` → set
-  `pbs_datastore_device_id` in `host_vars/<host>/main.yml` to that disk's stable
+  matching `pbs_datastore.fs`) → `ls -l /dev/disk/by-id/` → set
+  `pbs_datastore.device_id` in `host_vars/<host>/main.yml` to that disk's stable
   by-id name (prefer the `wwn-*` link; `ata-*` / `nvme-*` / `usb-*` are the
   fallback; for a partition use the `-partN` link). The filesystem UUID is NOT
   used — it changes on every `mkfs`, so the by-id name is the durable locator.
   For `zfs`: create the pool/dataset first and make sure it is mounted at
-  `pbs_datastore_path` instead.
+  `pbs_datastore.path` instead.
 - **Formatting is opt-in and destructive; by default the role never writes to
   the disk.** On every run the pbs slice **detects** the current state and
   reacts:
   - the by-id device is missing → fails with `ls -l /dev/disk/by-id/` guidance;
-  - the device exists but its filesystem differs from `pbs_datastore_fs` → by
+  - the device exists but its filesystem differs from `pbs_datastore.fs` → by
     default fails with the detected vs configured type (no silent reformat);
   - the device exists and the filesystem matches → skips and mounts it
     idempotently by the by-id path.
@@ -1538,8 +1538,8 @@ backing model:
 
   | Knob | Default | Effect |
   |------|---------|--------|
-  | `pbs_datastore_format` | `false` | Allow the role to create the filesystem (`mkfs.<pbs_datastore_fs>`) when the device is unformatted or holds a different one; an already-correct filesystem is skipped (idempotent). |
-  | `pbs_datastore_format_force` | `false` | Also **re**format a device that already holds `pbs_datastore_fs` (unconditional wipe). Requires `pbs_datastore_format` too. |
+  | `pbs_datastore.format` | `false` | Allow the role to create the filesystem (`mkfs.<pbs_datastore.fs>`) when the device is unformatted or holds a different one; an already-correct filesystem is skipped (idempotent). |
+  | `pbs_datastore.format_force` | `false` | Also **re**format a device that already holds `pbs_datastore.fs` (unconditional wipe). Requires `pbs_datastore.format` too. |
 
   Examples (both destroy data on the datastore device):
 
@@ -1547,6 +1547,11 @@ backing model:
   make pve -e pbs_datastore_format=true                            # format if not already correct
   make pve -e pbs_datastore_format=true -e pbs_datastore_format_force=true  # force rebuild
   ```
+
+  One-shot extra-vars target the **flat role aliases** (`pbs_datastore_format`,
+  `pbs_datastore_format_force`): a nested
+  `-e '{"pbs_datastore":{"format":true}}'` would replace the whole mapping and
+  drop `device_id`, so the slice would skip PBS instead of formatting.
 
   The slice always **refuses to format a mounted device** and prints a warning
   before writing. There is deliberately **no interactive "format this disk?"
@@ -1562,9 +1567,9 @@ backing model:
   password is auto-generated into
   `host_vars/<host>/vault.yml` (`vault_pbs_backup_password`) and printed at run end.
 
-### Finding `pbs_datastore_device_id` (hardware names are error-prone)
+### Finding `pbs_datastore.device_id` (hardware names are error-prone)
 
-`pbs_datastore_device_id` is the **name under `/dev/disk/by-id/`** — never
+`pbs_datastore.device_id` is the **name under `/dev/disk/by-id/`** — never
 `/dev/sdX` (its letters are assigned in kernel probe order and change), never
 `/dev/dm-N` (device-mapper/LVM node numbered at creation), and never a
 filesystem UUID (changes on every `mkfs`). Derive it on the PVE host, starting
@@ -1601,7 +1606,7 @@ udevadm info --query=property --name /dev/sdX1 | grep -E 'ID_(SERIAL|WWN|MODEL|P
 | NVMe | Two aliases exist: `nvme-eui.<hex>` (most hardware-stable) and `nvme-<MODEL>_<SERIAL>` (with an `_1` variant); any works. |
 | Partition vs whole disk | If the filesystem is on `sdX1`, use the `-part1` link; use the whole-disk link only when the FS was created on the raw disk. A wrong pick fails the role's block-device / filesystem assertion (no data is touched). |
 | LVM / device-mapper | `/dev/dm-N`, `/dev/mapper/*` and `/dev/sdX` are unstable identifiers; do not use them for the datastore locator. Use the physical disk's by-id. |
-| Disk replaced | Update `pbs_datastore_device_id` to the new disk's by-id. Re-formatting changes the UUID anyway, so the by-id name is the durable locator. |
+| Disk replaced | Update `pbs_datastore.device_id` to the new disk's by-id. Re-formatting changes the UUID anyway, so the by-id name is the durable locator. |
 
 After the PBS side is ready:
 

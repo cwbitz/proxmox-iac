@@ -57,5 +57,5 @@ hardware menu and troubleshooting: `runbooks.md` -> PCIe / USB passthrough.
   Debian 13 guest running ZFS 2.4 (trixie-backports) + 45Drives Houston UI on
   Cockpit; the PVE host does NOT run ZFS/ZED by default, and no ZFS module is
   added (the only opt-in PVE-host ZFS usage is a ZFS-backed PBS datastore,
-  `pbs_datastore_fs: zfs`); the **docker host VM gets the GPU** (separate `gpu` +
+  `pbs_datastore.fs: zfs`); the **docker host VM gets the GPU** (separate `gpu` +
   `gpu-audio` mappings, since one PVE mapping resolves to a single device).

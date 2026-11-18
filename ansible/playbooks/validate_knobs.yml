@@ -71,6 +71,22 @@
         fail_msg: "{{ inventory_hostname }}: invalid nut mapping"
         quiet: true
 
+    - name: Validate the PBS datastore knobs
+      ansible.builtin.assert:
+        that:
+          - (pbs_datastore | default({}, true)).device_id | default('', true) is string
+          - (pbs_datastore | default({}, true)).path | default('/mnt/pbs_datastore', true) is string
+          - ((pbs_datastore | default({}, true)).path | default('/mnt/pbs_datastore', true) | string | length) > 0
+          - (pbs_datastore | default({}, true)).fs | default('ext4', true) in ['ext4', 'xfs', 'zfs']
+          - (pbs_datastore | default({}, true)).format | default(false) is boolean
+          - (pbs_datastore | default({}, true)).format_force | default(false) is boolean
+          - not ((pbs_datastore | default({}, true)).format_force | default(false) | bool)
+            or ((pbs_datastore | default({}, true)).format | default(false) | bool)
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid pbs_datastore mapping — fs must be
+          ext4|xfs|zfs, path must be non-empty, and format_force requires format.
+        quiet: true
+
     - name: Validate passthrough devices
       ansible.builtin.assert:
         that:

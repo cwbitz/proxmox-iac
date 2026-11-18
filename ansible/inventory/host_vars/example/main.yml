@@ -131,19 +131,21 @@ vm_tag_style:
 vm_storage_id: local-lvm
 
 # --- PBS backup (optional) ----------------------------------------------------
-# PBS runs on this host only when pbs_datastore_device_id is set. Use the STABLE
+# PBS runs on this host only when pbs_datastore.device_id is set. Use the STABLE
 # /dev/disk/by-id name (prefer the wwn-* link), never the filesystem UUID: a UUID
 # changes on every mkfs. See docs/runbooks.md -> PBS.
-pbs_datastore_device_id: "wwn-0xXXXXXXXXXXXXXXXX"
-# [OPTIONAL] Datastore mount point.
-pbs_datastore_path: /mnt/pbs_datastore
-# [OPTIONAL] ext4 | xfs (block device) | zfs (pre-mounted dataset).
-pbs_datastore_fs: ext4
-# [OPTIONAL] DESTRUCTIVE: let the role mkfs the datastore device (it refuses a
-# mounted device). Prefer the one-shot `-e pbs_datastore_format=true` over
-# persisting it. `_force` also wipes a device that already holds the target fs.
-pbs_datastore_format: false
-pbs_datastore_format_force: false
+pbs_datastore:
+  device_id: "wwn-0xXXXXXXXXXXXXXXXX"
+  # [OPTIONAL] Datastore mount point.
+  path: /mnt/pbs_datastore
+  # [OPTIONAL] ext4 | xfs (block device) | zfs (pre-mounted dataset).
+  fs: ext4
+  # [OPTIONAL] DESTRUCTIVE: let the role mkfs the datastore device (it refuses a
+  # mounted device). Prefer the one-shot
+  # `-e pbs_datastore_format=true` over persisting it. `format_force`
+  # also wipes a device that already holds the target fs.
+  format: false
+  format_force: false
 
 # --- PBS datastore maintenance (GC + verification) ----------------------------
 # GC reclaims the chunks of pruned snapshots; verification checks chunk/snapshot

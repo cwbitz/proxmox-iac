@@ -14,10 +14,10 @@
 - name: Skip PBS (no datastore configured)
   ansible.builtin.debug:
     msg: >-
-      PBS skipped: set pbs_datastore_device_id (the stable /dev/disk/by-id name
+      PBS skipped: set pbs_datastore.device_id (the stable /dev/disk/by-id name
       of the dedicated disk, e.g. wwn-0x... or ata-<MODEL>_<SERIAL>) to enable,
-      or set pbs_datastore_fs: zfs with a pre-mounted ZFS dataset at
-      pbs_datastore_path. Prefer a dedicated internal disk or external PSSD
+      or set pbs_datastore.fs: zfs with a pre-mounted ZFS dataset at
+      pbs_datastore.path. Prefer a dedicated internal disk or external PSSD
       over the system disk.
   when: not pbs_configured
 
@@ -45,7 +45,7 @@
           - pbs_device_stat.stat.exists
           - pbs_device_stat.stat.isblk | default(false)
         fail_msg: >-
-          pbs_datastore_device_id '{{ pbs_datastore_device_id }}' (resolved to
+          pbs_datastore.device_id '{{ pbs_datastore_device_id }}' (resolved to
           {{ pbs_datastore_device_path }}) is not a present block device. List
           the stable candidates on this host and prefer the 'wwn-*' link:
             ls -l /dev/disk/by-id/
@@ -120,8 +120,8 @@
         fail_msg: >-
           Datastore device {{ pbs_datastore_device_path }} currently holds
           filesystem '{{ pbs_device_fstype_recheck.stdout | default('') | trim }}'
-          but pbs_datastore_fs is '{{ pbs_datastore_fs }}'. Either set
-          pbs_datastore_fs to the existing filesystem, format the disk once,
+          but pbs_datastore.fs is '{{ pbs_datastore_fs }}'. Either set
+          pbs_datastore.fs to the existing filesystem, format the disk once,
           manually:
             mkfs.{{ pbs_datastore_fs }} {{ pbs_datastore_device_path }}
           or opt in to let this role format it:
@@ -135,7 +135,7 @@
       - pbs_datastore_fs in pbs_supported_fs
     fail_msg: >-
       pbs_datastore_name must match ^[a-zA-Z0-9_-]+$, pbs_user
-      must be a valid PBS identity (user@realm), and pbs_datastore_fs
+      must be a valid PBS identity (user@realm), and pbs_datastore.fs
       must be one of: {{ pbs_supported_fs | join(', ') }}.
 
 - name: Configure the Proxmox Backup Server no-subscription repository
@@ -189,9 +189,9 @@
               - pbs_zfs_check.rc == 0
               - pbs_datastore_device_id | default('', true) | trim | length == 0
             fail_msg: >-
-              pbs_datastore_fs is 'zfs': {{ pbs_datastore_path }} must be an
+              pbs_datastore.fs is 'zfs': {{ pbs_datastore_path }} must be an
               already-mounted ZFS dataset (create the zpool/dataset first) and
-              pbs_datastore_device_id must stay empty.
+              pbs_datastore.device_id must stay empty.
 
     - name: Create datastore mount point
       when: pbs_datastore_fs != 'zfs'
