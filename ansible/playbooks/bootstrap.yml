@@ -20,7 +20,7 @@
           '{ hostvars[item].ansible_host | default('<unset>', true) }', which is not a
           usable management address. Set the real address in the gitignored
           ansible/inventory/hosts.yml, or re-scaffold the host:
-            make host-init HOST={{ item }} HOST_IP=<management-ip>
+            make prep HOST={{ item }} IP=<management-ip>
         quiet: true
       loop: "{{ groups['all_clusters'] | default([]) }}"
       loop_control:
@@ -94,7 +94,7 @@
           'root' (password, then SSH-agent key) and the 'iac' user (password,
           then SSH-agent key). Load the keys into the SSH agent (`ssh-add`) or set
           vault_host_root_password in host_vars/<host>/vault.yml
-          (`make vault-edit`), then re-run.
+          (`make edit`), then re-run.
         success_msg: "{{ probe_result.probe_host }}: connecting as {{ probe_result.stdout | trim }}"
       loop: "{{ pve_probe.results }}"
       loop_control:

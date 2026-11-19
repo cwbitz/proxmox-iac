@@ -7,7 +7,7 @@
 #
 # Env knobs (exported before `terragrunt`):
 #   STATE_BACKEND  local (default) | s3   -- selects the state backend
-#   ENCRYPTION  pbkdf2 (default) | openbao | <transition>  -- OpenTofu key provider
+#   STATE_ENC   pbkdf2 (default) | openbao | <transition>  -- OpenTofu key provider
 
 locals {
   backend = get_env("STATE_BACKEND", "local")
@@ -44,5 +44,5 @@ generate "backend" {
 generate "encryption" {
   path      = "encryption.auto.tofu"
   if_exists = "overwrite_terragrunt"
-  contents  = file(find_in_parent_folders("templates/encryption.${get_env("ENCRYPTION", "pbkdf2")}.tofu.tpl"))
+  contents  = file(find_in_parent_folders("templates/encryption.${get_env("STATE_ENC", "pbkdf2")}.tofu.tpl"))
 }

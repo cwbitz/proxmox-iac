@@ -44,9 +44,9 @@ contract for the Ansible side live here; procedures are in `runbooks.md`.
   Password auth is non-interactive via `sshpass`; `deploy` is idempotent and
   re-runnable. `hosts.yml` is local-only (gitignored, like `host_vars/`); the
   committed template is `inventory/hosts.yml.example` (the group skeleton, with no
-  host entry); `make host-init HOST=<host> HOST_IP=<address>` scaffolds the
+  host entry); `make prep HOST=<host> IP=<address>` scaffolds the
   inventory entry, `host_vars/<host>/` and the encrypted vault in one step (an
-  omitted HOST_IP writes the `CHANGE_ME_HOST_IP` placeholder, which the PVE
+  omitted IP writes the `CHANGE_ME_HOST_IP` placeholder, which the PVE
   preflight rejects until replaced).
   The **control-node toolchain is pinned in `.tool-versions`** (standard asdf
   format, read natively by BOTH asdf and mise — the SINGLE source of truth for

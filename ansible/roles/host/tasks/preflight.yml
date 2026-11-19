@@ -26,7 +26,7 @@
       Host '{{ item }}' resolves no Terraform unit ('terraform_env' is empty). Put
       the host in a cluster group in ansible/inventory/hosts.yml (a child group of
       'all_clusters', e.g. pve_cluster_1) and make sure that group's
-      group_vars/pve_cluster_<N>/main.yml exists (`make host-init` copies it).
+      group_vars/pve_cluster_<N>/main.yml exists (`make prep` copies it).
   loop: "{{ groups['all_clusters'] }}"
   run_once: true
 

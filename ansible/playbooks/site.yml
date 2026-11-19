@@ -20,7 +20,7 @@
           '{ hostvars[item].ansible_host | default('<unset>', true) }', which is not a
           usable management address. Set the real address in the gitignored
           ansible/inventory/hosts.yml, or re-scaffold the host:
-            make host-init HOST={{ item }} HOST_IP=<management-ip>
+            make prep HOST={{ item }} IP=<management-ip>
         quiet: true
       loop: "{{ groups['all_clusters'] | default([]) }}"
       loop_control:
@@ -45,7 +45,7 @@
           - ssh_user == 'iac'
         fail_msg: >-
           site.yml requires the static iac connection from group_vars/all.
-          Bootstrap the host first with `make host-bootstrap` (or `make bootstrap`).
+          Bootstrap the host first with `make deploy` (or `make bootstrap`).
         quiet: true
 
 - name: "PVE hypervisor (base + upgrade + NUT + PBS + templates)"

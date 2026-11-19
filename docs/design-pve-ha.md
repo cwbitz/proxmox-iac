@@ -191,7 +191,7 @@ documented fallback only.
 - **Gates default-off**: `cluster_mode_enabled`, and later HA/ceph toggles,
   mirror the existing `pbs_datastore.device_id` pattern (skip unless set).
 - **Day-0 before VMs**: cluster + upgrade + templates all precede
-  `vm-fleet`; keep the runbook ordering.
+  `create`; keep the runbook ordering.
 - **Terraform is cluster-wide post-join**: one API token (created by the
   `rbac` slice) covers all nodes; VM `node_name` still controls
   placement. In the env-per-unit model a clustered unit is simply one unit whose

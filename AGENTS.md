@@ -177,12 +177,19 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
 ## Commands (automation paths)
 
 - **Automation paths** are named end-to-end flows, one Make target each
-  (`host-bootstrap`, `vm-fleet`, `vms`, `deploy`), documented in
+  (`host-bootstrap`, `create`, `config`, `deploy`), documented in
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
   decoupled: `host-bootstrap` (Ansible: base + upgrade + NUT + PBS)
-  runs before `vm-fleet` (Terraform: create VMs + backup jobs; `vm-fleet` is an
-  alias of `apply`); `vms` then applies the guest runtime modules over SSH.
-  `deploy` = `host-bootstrap` + `apply`. `make install` is
+  runs before `create` (Terraform: create VMs + backup jobs; `create` is an
+  alias of `apply`); `config` then applies the guest runtime modules over SSH.
+  `deploy` = `host-bootstrap` + `apply`. The Ansible half (`bootstrap`, `pve`,
+  `host-bootstrap`, `nixos-templates`) accepts `HOST=<name>` (comma-separated for
+  several) and passes `--limit '<HOST>:localhost'`, so `make deploy HOST=pve-1`
+  reaches one PVE host while `apply` still runs the Terraform unit; `hostkey-init`
+  follows the same selection. `CLUSTER=<name>` (default `pve_cluster_1`) names the
+  cluster unit: it selects both `terraform/envs/<CLUSTER>/` and the Ansible
+  inventory group `group_vars/<CLUSTER>/`, and `host-init HOST=<host>
+  CLUSTER=<cluster>` scaffolds a host into that cluster. `make install` is
   the single control-node dependency entry point and calls the internal
   `ensure-*` targets (`ensure-python` / `ensure-sshpass` / `ensure-passlib` /
   `ensure-ansible-collections` / `ensure-keychain`), failing loudly if a
@@ -381,6 +388,7 @@ old machine. Run the first deploy with `REBUILD=1`: `bootstrap`, `host-bootstrap
 changed key (printing the fingerprint), drop `.cache/facts`, back the target
 host's `vault.yml` up under `backup/vaults/<host>/` and prune the PVE exporter
 token the old host created (`vault_pve_exporter_token_secret`).
-`PRUNE_REBUILD_SECRETS=0` keeps the vault untouched. `REBUILD` is not a
-replacement for `FORCE` (the single, fingerprint-verified override). The
+`dry-run` and `host-bootstrap` never prune; the backup under
+`backup/vaults/<host>/` is the recovery path. `REBUILD` is not a replacement for
+`FORCE` (the single, fingerprint-verified override). The
 convention is documented in `ansible-scaffold/docs/rebuild.md`.

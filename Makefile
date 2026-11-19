@@ -1,20 +1,17 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-ENGINE     ?= tofu
-TERRAGRUNT ?= terragrunt
+TF_BACKEND ?= tofu
 TF_DIR     := terraform
 ENVS_DIR   := $(TF_DIR)/envs
-ENV        ?= pve_cluster_1
-UNIT_DIR   := $(ENVS_DIR)/$(ENV)
-export TG_TF_PATH := $(ENGINE)
+CLUSTER    ?= pve_cluster_1
+UNIT_DIR   := $(ENVS_DIR)/$(CLUSTER)
+export TG_TF_PATH := $(TF_BACKEND)
 
 TAGS ?=
-SKIP_TAGS ?=
 
-REFRESH ?=
 REBUILD ?=
-PRUNE_REBUILD_SECRETS ?= 1
+REBUILD_PRUNE_SECRETS ?= 1
 REBUILD_BACKUP_DIR ?= backup/vaults
 REBUILD_VAULT_KEYS := vault_pve_exporter_token_secret
 KNOWN_HOSTS ?= $(HOME)/.ssh/known_hosts
@@ -24,8 +21,8 @@ export STATE_BACKEND
 
 STATE_KEY_FILE ?= $(HOME)/.config/projects/proxmox-iac/state_encryption_passphrase
 
-ENCRYPTION ?= pbkdf2
-export ENCRYPTION
+STATE_ENC ?= pbkdf2
+export STATE_ENC
 
 TF_TOOL       := $(notdir $(ENGINE))
 TF_LOCK       := $(UNIT_DIR)/.terraform.lock.hcl
@@ -41,16 +38,25 @@ ANS_PLAY := ansible-playbook
 INV      := $(ANS_DIR)/inventory/hosts.yml
 
 export ANSIBLE_VAULT_PASSWORD_FILE := $(HOME)/.config/projects/proxmox-iac/ansible_vault_password
-VAULT_FILE ?= $(shell ls -1d $(ANS_DIR)/inventory/host_vars/*/vault.yml 2>/dev/null | grep -v /example/ | head -1)
 
 HOST    ?=
-UNIT    ?=
-HOST_IP ?=
-$(foreach v,HOST UNIT HOST_IP,$(if $(filter environment,$(origin $(v))),$(warning $(v) is inherited from the environment; pass $(v)=... explicitly if unintended)))
+IP      ?=
+
+comma := ,
+HOST_LITERAL_BAD = $(strip $(findstring *,$(HOST))$(findstring ?,$(HOST))$(findstring [,$(HOST))$(findstring ],$(HOST))$(findstring !,$(HOST))$(findstring :,$(HOST)))
+$(if $(HOST_LITERAL_BAD),$(error HOST must be comma-separated literal host names (no Ansible pattern syntax); got '$(HOST)'))
+$(if $(word 2,$(HOST)),$(error HOST must be comma-separated literal host names (no spaces); got '$(HOST)'))
+HOST_LIST = $(strip $(subst $(comma), ,$(HOST)))
+HOST_ARG = $(if $(HOST),--limit '$(HOST):localhost',)
+HOST_SINGLE_GUARD = test "$$(printf '%s' '$(HOST_LIST)' | wc -w)" -le 1 || { echo "ERROR: this target needs exactly one HOST; got '$(HOST)'." >&2; exit 2; }
+EFFECTIVE_HOST = $(if $(HOST),$(HOST),$(shell ansible-inventory -i $(INV) --list 2>/dev/null | python3 -c 'import json,sys; h=list(json.load(sys.stdin).get("_meta",{}).get("hostvars",{}) or {}); print(h[0] if len(h)==1 else "")'))
+
+$(foreach v,HOST IP CLUSTER,$(if $(filter environment,$(origin $(v))),$(warning $(v) is inherited from the environment; pass $(v)=... explicitly if unintended)))
 
 VAULT_PASSWORD_HINT := ERROR: Ansible Vault cannot decrypt this file - the password in $(ANSIBLE_VAULT_PASSWORD_FILE) is missing or incorrect. Restore the original password, or re-encrypt the vault file with the current one.
 
-ANSIBLE_FLAGS = $(if $(HOST),--limit $(HOST),) $(if $(TAGS),--tags $(TAGS),) $(if $(SKIP_TAGS),--skip-tags $(SKIP_TAGS),)
+TAGS_ARG = $(if $(TAGS),--tags $(TAGS),)
+ANSIBLE_FLAGS = $(HOST_ARG) $(TAGS_ARG)
 
 KEYCHAIN_PIN     := $(CURDIR)/keychain.pin
 KEYCHAIN_VERSION := $(shell awk '!/^#/ && NF {print $$1; exit}' $(KEYCHAIN_PIN))
@@ -91,15 +97,15 @@ define SSH_AGENT_PREPARE
 	$(ANS_PLAY) -i $(INV) $(SSH_AGENT_LOAD_PLAYBOOK)
 endef
 
-HELP_TARGETS := install host-init bootstrap host-bootstrap hostkey-init vault-init vault-edit vault-view \
-                deploy init fmt plan apply destroy \
-                lock-restore lock-save state-key tf-lint tf-docs \
-                agent-setup ssh-agent-load vm-fleet pve upgrade nixos-sync nixos-images \
+HELP_TARGETS := install prep edit view \
+                pve create config deploy \
+                init plan apply destroy \
+                lock-restore lock-save state-key \
                 help
 
 .PHONY: help lock-restore lock-save state-key init fmt plan apply destroy tf-lint tf-docs \
-        agent-setup install host-init bootstrap host-bootstrap hostkey-init vm-fleet vms pve upgrade deploy \
-        nixos-images nixos-sync ssh-agent-load vault-init vault-edit vault-view
+        agent-setup install prep bootstrap hostkeys create config pve upgrade deploy \
+        nixos-images nixos-sync ssh-agent-load vault-init edit view
 
 .PHONY: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections \
         ensure-keychain keychain-fetch verify-keychain-pin lint \
@@ -113,11 +119,11 @@ help: ## Show this help
 		$(MAKEFILE_LIST)
 	@printf '\n'
 
-lock-restore: ## Restore the unit's provider lock (.terraform.lock.hcl.<tool>) (ENV=<unit>)
+lock-restore: ## Restore the unit's provider lock (.terraform.lock.hcl.<tool>) (cluster $(CLUSTER))
 	@mkdir -p "$(UNIT_DIR)"
 	@if [ -f "$(TF_LOCK_SAVED)" ]; then cp "$(TF_LOCK_SAVED)" "$(TF_LOCK)"; echo "lock: restored $(TF_LOCK_SAVED) -> $(TF_LOCK)"; else echo "lock: no saved lock for '$(TF_TOOL)' (init will create one)"; fi
 
-lock-save: ## Save the unit's active provider lock for the current tool (ENV=<unit>)
+lock-save: ## Save the unit's active provider lock for the current tool (cluster $(CLUSTER))
 	@if [ -f "$(TF_LOCK)" ]; then cp "$(TF_LOCK)" "$(TF_LOCK_SAVED)"; echo "lock: saved $(TF_LOCK) -> $(TF_LOCK_SAVED)"; else echo "lock: nothing to save at $(TF_LOCK)"; fi
 
 state-key: ## Generate the OpenTofu state encryption passphrase (outside the repo; never overwrites); STATE_KEY_FILE=<path>
@@ -130,13 +136,13 @@ state-key: ## Generate the OpenTofu state encryption passphrase (outside the rep
 		echo "state encryption passphrase exists: $(STATE_KEY_FILE)"; \
 	fi
 
-init: lock-restore ## Init the unit; ENV=pve_cluster_1, ENGINE=terraform|tofu, STATE_BACKEND=local|s3, ENCRYPTION=<provider>
+init: lock-restore ## Init the unit; TF_BACKEND=terraform|tofu, STATE_BACKEND=local|s3, STATE_ENC=<provider>
 	@$(STATE_KEY_GUARD)
-	$(TERRAGRUNT) --working-dir $(UNIT_DIR) run -- init
+	terragrunt --working-dir $(UNIT_DIR) run -- init
 
 fmt: ## Format all Terraform code + Terragrunt HCL
 	$(ENGINE) fmt -recursive $(TF_DIR)
-	cd $(TF_DIR) && $(TERRAGRUNT) hcl format
+	cd $(TF_DIR) && terragrunt hcl format
 
 tf-lint: ## Lint Terraform (tflint; offline language ruleset)
 	tflint --chdir=$(TF_DIR) --recursive --config "$(CURDIR)/.tflint.hcl"
@@ -145,15 +151,15 @@ tf-docs: ## Regenerate the node module README (terraform-docs)
 	terraform-docs --config .terraform-docs.yml $(TF_DIR)/stacks/cluster/modules/node
 
 plan: init ## Plan the unit (does not touch anything)
-	$(TERRAGRUNT) --working-dir $(UNIT_DIR) run -- plan
+	terragrunt --working-dir $(UNIT_DIR) run -- plan
 
 apply: agent-ensure init ## Apply the unit (creates VMs + backup jobs)
-	@$(SSH_AGENT_RUN) $(TERRAGRUNT) --working-dir $(UNIT_DIR) run -- apply -auto-approve
+	@$(SSH_AGENT_RUN) terragrunt --working-dir $(UNIT_DIR) run -- apply -auto-approve
 
 destroy: agent-ensure init ## Destroy all resources of the unit
-	@$(SSH_AGENT_RUN) $(TERRAGRUNT) --working-dir $(UNIT_DIR) run -- destroy
+	@$(SSH_AGENT_RUN) terragrunt --working-dir $(UNIT_DIR) run -- destroy
 
-bootstrap: vault-init rebuild-reset validate-knobs install hostkey-init agent-fallback ## Bootstrap: probe root/iac and create the iac automation account; HOST=<pattern>, TAGS=<tags>, SKIP_TAGS=<tags>
+bootstrap: vault-init rebuild-reset validate-knobs install hostkeys agent-fallback ## Bootstrap: probe root/iac and create the iac automation account; HOST=<name>, TAGS=<tags>
 	@echo ""
 	@echo "!! Bootstrap probes each PVE host: root password -> root agent key -> iac password -> iac agent key"
 	@echo "!! Root PASSWORD (fresh host): vault_host_root_password in host_vars/<host>/vault.yml"
@@ -161,17 +167,15 @@ bootstrap: vault-init rebuild-reset validate-knobs install hostkey-init agent-fa
 	@echo ""
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/bootstrap.yml $(ANSIBLE_FLAGS)
 
-pve: bootstrap ## PVE host (iac bootstrap + base, upgrade, NUT, PBS-local + storage); HOST=<pattern>, TAGS=<tags>, SKIP_TAGS=<tags>
+pve: bootstrap ## PVE host (iac bootstrap + base, upgrade, NUT, PBS-local + storage); HOST=<name>, TAGS=<tags>, SKIP_TAGS=<tags>
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml $(ANSIBLE_FLAGS)
 
-host-bootstrap: rebuild-reset pve ## Path A: PVE host bootstrap + full host baseline; HOST=<pattern>, TAGS=<tags>, SKIP_TAGS=<tags>; REFRESH=1 refreshes host keys first; REBUILD=1 after a host rebuild
 
-
-vms: ## VM runtime config (optional Ansible layer; hosts.yml + inventory/vms.yml)
+config: ## VM runtime config over SSH (optional guest layer; hosts.yml + inventory/vms.yml)
 	$(ANS_PLAY) -i $(INV) -i $(ANS_DIR)/inventory/vms.yml $(ANS_DIR)/playbooks/vms.yml
 
-vm-fleet: apply ## Path B: create VMs (equivalent to `apply`; Terraform cloud-init injects users/groups/keys/hardening)
-	@echo "vm-fleet done: VMs created; backup jobs + RBAC managed by Terraform"
+create: apply ## Create VMs + per-VM backup jobs (equivalent to `apply`; Terraform cloud-init injects users/groups/keys/hardening)
+	@echo "create done: VMs created; backup jobs + RBAC managed by Terraform"
 
 keychain-fetch:
 	@set -e; \
@@ -354,8 +358,8 @@ rebuild-reset: vault-init
 	@set -e; if [ -n "$(REBUILD)" ]; then \
 		echo "REBUILD=1: a changed host key will be accepted, cached facts and generated state are dropped"; \
 		rm -rf .cache/facts; \
-		if [ "$(PRUNE_REBUILD_SECRETS)" != "1" ]; then \
-			echo "           PRUNE_REBUILD_SECRETS=$(PRUNE_REBUILD_SECRETS): leaving host-returned vault secrets untouched"; \
+		if [ "$(REBUILD_PRUNE_SECRETS)" != "1" ]; then \
+			echo "           leaving host-returned vault secrets untouched"; \
 		else \
 			host="$(HOST)"; \
 			if [ -z "$$host" ]; then \
@@ -385,8 +389,8 @@ rebuild-reset: vault-init
 		fi; \
 	fi
 
-.PHONY: hostkey-init
-hostkey-init: vault-init ## Refresh every managed host's SSH host key in known_hosts (FORCE=1 or REBUILD=1 replaces a changed key)
+.PHONY: hostkeys
+hostkeys: vault-init
 	@set -e; \
 	nh="$(KNOWN_HOSTS)"; mkdir -p "$$(dirname "$$nh")"; tmp=$$(mktemp); targets=$$(mktemp); tsv=$$(mktemp); pub=$$(mktemp); failures=0; \
 	trap 'rm -f "$$tmp" "$$targets" "$$tsv" "$$pub"' EXIT; \
@@ -425,22 +429,22 @@ upgrade: bootstrap ## PVE online dist-upgrade (forced; reboots interrupt running
 	@echo "!! WARNING: 'make upgrade' FORCES dist-upgrade on the target nodes."
 	@echo "!!          Nodes with running VMs will be REBOOTED and those VMs interrupted."
 	@echo "!!          Recommended: run on a fresh install BEFORE creating VMs."
-	@echo "!!          For production, target one node at a time: --limit <host>"
+	@echo "!!          For production, target one node at a time: HOST=<name>"
 	@echo ""
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml -e require_fresh_install=false --tags upgrade $(if $(HOST),--limit $(HOST),) $(if $(SKIP_TAGS),--skip-tags $(SKIP_TAGS),)
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml -e require_fresh_install=false --tags upgrade $(HOST_ARG)
 
 nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignored; see AGENTS.md -> Conventions)
 	@python3 $(ANS_DIR)/nix-flake/scripts/gen_vms.py \
-		--tg $(TERRAGRUNT) --unit-dir $(UNIT_DIR) \
+		--tg terragrunt --unit-dir $(UNIT_DIR) \
 		--out $(ANS_DIR)/nix-flake/generated/vms.json
 
 nixos-images: vault-init install nixos-sync agent-fallback ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos_templates.yml $(ANSIBLE_FLAGS)
 
-host-init: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster policy + the inventory entry (HOST default pve-node-1, UNIT default pve_cluster_1, HOST_IP default CHANGE_ME_HOST_IP), FORCE=1 replaces an existing entry
-	@host="$(HOST)"; host="$${host:-pve-node-1}"; \
-	unit="$(UNIT)"; unit="$${unit:-pve_cluster_1}"; \
-	ip="$(HOST_IP)"; [ -n "$$ip" ] || ip="CHANGE_ME_HOST_IP"; \
+prep: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster policy + the inventory entry (HOST default pve-node-1, IP default CHANGE_ME_HOST_IP, CLUSTER default pve_cluster_1), FORCE=1 replaces an existing entry
+	@$(HOST_SINGLE_GUARD); host="$(HOST)"; host="$${host:-pve-node-1}"; \
+	unit="$(CLUSTER)"; \
+	ip="$(IP)"; [ -n "$$ip" ] || ip="CHANGE_ME_HOST_IP"; \
 	[ -e $(INV) ] || { python3 $(CURDIR)/scripts/render_clean_template.py $(INV).example $(INV); echo "created $(INV) from example (comments stripped)"; }; \
 	g="$(ANS_DIR)/inventory/group_vars/$$unit"; mkdir -p "$$g"; \
 	if [ ! -s "$$g/main.yml" ]; then \
@@ -468,11 +472,11 @@ host-init: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster p
 		"" \
 		"Scaffold ready: $(INV) (host $$host in cluster $$unit, ansible_host: $$ip)" \
 		"                $$d/main.yml + $$d/vault.yml (encrypted) + $$g/main.yml (cluster policy)" \
-		"next: fill in your real values — make vault-edit VAULT_FILE=$$d/vault.yml" \
+		"next: fill in your real values — make edit HOST=$$host" \
 		"      and the cluster policy ($$g/main.yml: terraform_env / api_endpoint_*)" \
-		"      then: make host-bootstrap / make pve"
+		"      then: make deploy"
 
-vault-init: ## One-time: generate the vault password (idempotent)
+vault-init:
 	@mkdir -p $(dir $(ANSIBLE_VAULT_PASSWORD_FILE))
 	@if [ ! -s $(ANSIBLE_VAULT_PASSWORD_FILE) ]; then \
 		openssl rand -base64 32 > $(ANSIBLE_VAULT_PASSWORD_FILE); \
@@ -489,8 +493,9 @@ vault-init: ## One-time: generate the vault password (idempotent)
 			|| { printf '%s\n' "$(VAULT_PASSWORD_HINT)" >&2; exit 1; }; \
 	fi
 
-vault-edit: vault-init ## Edit a per-host vault (keys re-sorted alphabetically; refuses a save when the vault changed during the edit; VAULT_FILE=<path>)
-	@f="$(VAULT_FILE)"; \
+edit: vault-init ## Edit a per-host vault (keys re-sorted alphabetically; refuses a save when the vault changed during the edit; HOST=, auto when a single host)
+	@$(HOST_SINGLE_GUARD); f="$(ANS_DIR)/inventory/host_vars/$(EFFECTIVE_HOST)/vault.yml"; \
+	test -n "$(EFFECTIVE_HOST)" || { echo "ERROR: cannot determine the host (several hosts in the inventory); pass HOST=<name>." >&2; exit 1; }; \
 	test -f "$$f" || { echo "No such vault file: $$f" >&2; exit 1; }; \
 	if grep -q 'ANSIBLE_VAULT' "$$f"; then :; else \
 		echo "Encrypting plaintext $$f before editing..."; \
@@ -498,15 +503,17 @@ vault-edit: vault-init ## Edit a per-host vault (keys re-sorted alphabetically; 
 	fi; \
 	python3 $(CURDIR)/scripts/edit_vault.py "$$f"
 
-vault-view: vault-init ## View a per-host vault (read-only; VAULT_FILE=<path>)
-	@test -f $(VAULT_FILE) || { echo "No such vault file: $(VAULT_FILE)" >&2; exit 1; }
-	@printf '\n\033[1m== %s ==\033[0m\n' "$(VAULT_FILE)"
-	@if grep -q 'ANSIBLE_VAULT' $(VAULT_FILE); then \
-		ansible-vault view $(VAULT_FILE) 2>/dev/null \
+view: vault-init ## View a per-host vault (read-only; HOST=, auto when a single host)
+	@$(HOST_SINGLE_GUARD); f="$(ANS_DIR)/inventory/host_vars/$(EFFECTIVE_HOST)/vault.yml"; \
+	test -n "$(EFFECTIVE_HOST)" || { echo "ERROR: cannot determine the host (several hosts in the inventory); pass HOST=<name>." >&2; exit 1; }; \
+	test -f "$$f" || { echo "No such vault file: $$f" >&2; exit 1; }; \
+	printf '\n\033[1m== %s ==\033[0m\n' "$$f"; \
+	if grep -q 'ANSIBLE_VAULT' "$$f"; then \
+		ansible-vault view "$$f" 2>/dev/null \
 			|| { printf '%s\n' "$(VAULT_PASSWORD_HINT)" >&2; exit 1; }; \
-	else cat $(VAULT_FILE); fi
+	else cat "$$f"; fi
 
-deploy: host-bootstrap apply ## End-to-end: PVE host bootstrap -> Terraform apply; REFRESH=1 refreshes host keys first; REBUILD=1 after a host rebuild
+deploy: pve apply ## End-to-end: PVE host baseline -> Terraform apply; REBUILD=1 after a host rebuild
 	@echo "deploy done: PVE host + VM fleet provisioned"
 
 .PHONY: validate-knobs

@@ -151,6 +151,6 @@
   ansible.builtin.debug:
     msg: >-
       The NVIDIA driver is installed but not active yet. Reboot this guest once
-      (`make vms` does not reboot); containers can then use
+      (`make config` does not reboot); containers can then use
       `--runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all`.
   when: vm_gpu_active.rc | default(1) != 0

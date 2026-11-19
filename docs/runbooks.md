@@ -6,8 +6,9 @@ Terraform is organised as **units** (see `docs/design-terraform-env-terragrunt.m
 each independent PVE unit (a cluster, or a single node) is a directory
 `terraform/envs/<unit>/` with its **own state**; the shared code lives once in
 `terraform/stacks/cluster/`. Operator vars live in
-`terraform/envs/<unit>/terraform.tfvars`. Make targets take `ENV=<unit>`
-(default `pve_cluster_1`), e.g. `make plan ENV=pve_cluster_1`, `make apply ENV=pve_cluster_1`.
+`terraform/envs/<CLUSTER>/terraform.tfvars`. `CLUSTER` (default
+`pve_cluster_1`) selects both the Terraform unit and its Ansible inventory group,
+e.g. `make plan CLUSTER=pve_cluster_1`, `make apply CLUSTER=pve_cluster_1`.
 Adding a cluster = add its inventory cluster group + `group_vars/<group>/main.yml`
 + copy the unit dir, all under the same unit name.
 
@@ -23,17 +24,16 @@ mise install           # or: asdf install; `mise current` shows the active tools
 #    - ~/.ssh/id_ed25519.pub      (operator admin user, host + VMs)
 #    Create the local inventory and the per-host scaffold (hosts.yml, host_vars
 #    and the host vault are gitignored — only the *.example templates are committed):
-make host-init HOST=pve-node-1 HOST_IP=<pve-management-ip>
-#   HOST defaults to pve-node-1; without HOST_IP the entry is written as
+make prep HOST=pve-node-1 IP=<pve-management-ip>
+#   HOST defaults to pve-node-1; without IP the entry is written as
 #   CHANGE_ME_HOST_IP and the PVE preflight rejects it until it is set.
 #   then fill in your real values — the host vault holds the SSH key paths and the
-#   fresh-run root password (vault-edit auto-detects it; pass VAULT_FILE= when
-#   several hosts exist):
-#     make vault-edit VAULT_FILE=ansible/inventory/host_vars/pve-node-1/vault.yml
+#   fresh-run root password (HOST selects the vault when several hosts exist):
+#     make edit HOST=pve-node-1
 
 # 2) Control-node prerequisites + vault password (once)
 make install         # collections + sshpass + passlib + Keychain 3 (passlib installed into the Ansible interpreter: mise/pipx venv or user site)
-make vault-init
+make prep
 #    The control node's long-running ssh-agent is provided by Keychain 3
 #    (auto-installed to ~/.local/bin/keychain; version+sha256 pinned in
 #    keychain.pin). It is the ONLY ssh-agent solution this project uses.
@@ -63,9 +63,9 @@ make vault-init
 #    reachable, otherwise the 'iac' user (password then agent key). After
 #    hardening, root PASSWORD login stops working — subsequent runs use the
 #    'iac' user (or a root key loaded in the Keychain ssh-agent).
-make vault-edit      # add vault_host_root_password to host_vars/<host>/vault.yml
+make edit      # add vault_host_root_password to host_vars/<host>/vault.yml
 #    Keychain provides the agent; `make ssh-agent-load` loads the PVE keys.
-make host-bootstrap
+make deploy
 
 # 4) The run creates the iac@pve API token and persists it to
 #    terraform/envs/<unit>/ansible.auto.tfvars (gitignored, auto-loaded by Terraform).
@@ -84,7 +84,7 @@ make host-bootstrap
 
 ## Operator configuration
 
-An inventory is three layers (all created by `make host-init UNIT=<cluster>`):
+An inventory is three layers (all created by `make prep HOST=<host> CLUSTER=<cluster>`):
 
 - `ansible/inventory/hosts.yml` — the hosts, grouped `all_clusters` (parent) →
   `pve_cluster_<N>` (one child group per cluster = one Terraform unit).
@@ -121,7 +121,7 @@ The PVE host keeps its user-facing variables in TWO files:
 **The PVE host uses `host_vars/<host>/main.yml`.** Terraform-managed VMs are
 configured at creation via cloud-init user-data using the top-level `admin_user`
 / `admin_password` shared defaults + the `vm_defaults` object + per-VM overrides
-in the `vms` map. The optional guest layer (`make vms`) adds per-VM runtime
+in the `vms` map. The optional guest layer (`make config`) adds per-VM runtime
 config in `host_vars/<pve-host>/vms/<guest>/main.yml` — never in a
 `host_vars/<vm>/main.yml`. Its connection identity is shared in
 `inventory/group_vars/vms/main.yml` (user `iac`), with the private key path
@@ -129,7 +129,7 @@ reused from the PVE host's `host_iac_ssh_privkey_file`; `inventory/vms.yml`
 stays address-only. The `iac` account itself is created by cloud-init on the
 Debian-family templates (uid/gid 6000, NOPASSWD sudo) when
 `vm_defaults.iac_ssh_pubkey_file` (or a per-VM `iac_ssh_pubkey_file`) is set,
-so `make vms` works immediately after a rebuild.
+so `make config` works immediately after a rebuild.
 
 Create `host_vars/<host>/main.yml` BEFORE the first bootstrap so the standard
 users are provisioned with the right keys.
@@ -146,7 +146,7 @@ Two **independent** settings:
   (cloud-init, default `UTC`), applied at first boot. Unrelated to the host value.
 
 ```bash
-make pve SKIP_TAGS=upgrade,nut,pbs   # applies the host tz
+make pve TAGS=timezone              # applies only the host tz
 # host value: host_vars/<host>/main.yml -> timezone: UTC | Europe/Berlin
 ```
 
@@ -205,9 +205,9 @@ cloud-init (per-OS family; empty => official sources):
 
 The optional guest layer converges the verified NVIDIA recipe for a passthrough
 VM with the `gpu` module: set `modules: [gpu]` in
-`host_vars/<pve-host>/vms/<guest>/main.yml` and run `make vms`. Pass the device
+`host_vars/<pve-host>/vms/<guest>/main.yml` and run `make config`. Pass the device
 through in Terraform with `vms.<name>.passthrough = [{ name = "gpu" }, ...]`.
-The module is idempotent (a second `make vms` reports `changed=0`); it installs
+The module is idempotent (a second `make config` reports `changed=0`); it installs
 the driver and toolkit, blacklists nouveau, and registers the Docker runtime.
 
 AMD / Intel and other OS/vendor combinations remain operator-managed (driver
@@ -224,7 +224,7 @@ version is pinned** — `nvidia-open` tracks the newest branch the GPU supports
 (RTX 3050 = Ampere, supported by the open modules from Turing onward). The
 module also blacklists nouveau **inside the guest** (the PVE host's blacklist
 does not apply to the VM kernel) and rebuilds the initramfs. A **reboot is
-required** before the driver is active; `make vms` reports the pending
+required** before the driver is active; `make config` reports the pending
 activation.
 Containers then use:
 
@@ -311,7 +311,7 @@ and path unit:
 
 Because the path unit watches the file, the runtime is restored automatically
 after a deployer rewrite without waiting for a reboot. The script and units are
-role files (`ansible/roles/vm/files/gpu/`), so `make vms` manages them
+role files (`ansible/roles/vm/files/gpu/`), so `make config` manages them
 idempotently.
 
 ### Illustrative only
@@ -411,13 +411,13 @@ ansible-playbook -i ansible/inventory/hosts.yml \
 ## Automation Paths
 
 Named end-to-end flows (one Make target each). PVE-host and VM lifecycles are
-decoupled: `host-bootstrap` (Ansible, the PVE host) runs before `vm-fleet`
-(Terraform VM creation; `vm-fleet` is an alias of `apply`), and the optional
-`vms` target then applies the guest runtime modules over SSH.
+decoupled: `host-bootstrap` (Ansible, the PVE host) runs before `create`
+(Terraform VM creation; `create` is an alias of `apply`), and the optional
+`config` target then applies the guest runtime modules over SSH.
 
 **Path A — PVE host bootstrap** (bare metal, BEFORE creating VMs)
 ```bash
-make host-bootstrap    # bootstrap.yml (iac) + site.yml: base, guarded upgrade,
+make deploy    # bootstrap.yml (iac) + site.yml: base, guarded upgrade,
                  # NUT, PBS-local + PBS storage registration
 ```
 - The bootstrap play selects the connection user PER HOST by a localhost probe,
@@ -432,15 +432,15 @@ make host-bootstrap    # bootstrap.yml (iac) + site.yml: base, guarded upgrade,
 
 **Path B — VM lifecycle + guest runtime** (Terraform + optional Ansible)
 ```bash
-make vm-fleet    # apply: create VMs + per-VM backup jobs
-make vms         # optional guest runtime modules (storage, gpu) over SSH
+make create      # apply: create VMs + per-VM backup jobs
+make config       # optional guest runtime modules (storage, gpu) over SSH
 ```
 - Per-VM backup is declared in tfvars (`backup = { storage = "pbs-local" }`)
   and created by Terraform (`proxmox_backup_job`) — one job per VM.
 - Users/groups/password/keys/sshd-hardening are injected at creation by the
   cloud-init user-data snippet (see below), including the `iac` automation
   account on Debian-family VMs when `iac_ssh_pubkey_file` is configured.
-- `make vms` uses the PVE inventory plus `ansible/inventory/vms.yml`; the module
+- `make config` uses the PVE inventory plus `ansible/inventory/vms.yml`; the module
   list lives in `host_vars/<pve-host>/vms/<guest>/main.yml` and the guest
   connection identity in `inventory/group_vars/vms/main.yml` (the private key
   path is reused from the PVE host). It is idempotent; a second run is
@@ -795,7 +795,7 @@ tools as follows:
   committed `terraform/templates/encryption.pbkdf2.tofu.tpl` template. It enables AES-GCM
   state/plan encryption with a PBKDF2 key. Because it is a `.tofu` file,
   OpenTofu loads it while **Terraform ignores it entirely** — same config tree,
-  no conditional logic. Select another key provider with `ENCRYPTION=<name>`;
+  no conditional logic. Select another key provider with `STATE_ENC=<name>`;
   the default is `pbkdf2` (local passphrase). The **opt-in, non-default**
   `openbao` provider is available too (see below).
 - Create the passphrase once (kept OUTSIDE the repo, like the Ansible vault
@@ -807,24 +807,24 @@ tools as follows:
 
   Override the path with `TF_VAR_state_encryption_passphrase_file`. **Back it
   up**: without the passphrase the state cannot be decrypted.
-- Run everything with `ENGINE=tofu`:
+- Run everything with `TF_BACKEND=tofu`:
 
   ```bash
-  make plan ENGINE=tofu
-  make apply ENGINE=tofu
+  make plan TF_BACKEND=tofu
+  make apply TF_BACKEND=tofu
   ```
 - **Migrating an existing plaintext state** (one-time): use the dedicated
   fallback template, then switch back to the enforced one. `make` regenerates
   `encryption.auto.tofu` from the selected template, so a hand-edit would be
-  clobbered — always select a template via `ENCRYPTION`:
+  clobbered — always select a template via `STATE_ENC`:
 
   ```bash
-  make init ENGINE=tofu ENCRYPTION=pbkdf2-migrate
-  make apply ENGINE=tofu ENCRYPTION=pbkdf2-migrate   # writes the state encrypted
-  make init ENGINE=tofu                              # back to enforced pbkdf2
+  make init TF_BACKEND=tofu STATE_ENC=pbkdf2-migrate
+  make apply TF_BACKEND=tofu STATE_ENC=pbkdf2-migrate   # writes the state encrypted
+  make init TF_BACKEND=tofu                              # back to enforced pbkdf2
   ```
 
-  Teardown is the reverse: `ENCRYPTION=pbkdf2-rollback` writes the state back to
+  Teardown is the reverse: `STATE_ENC=pbkdf2-rollback` writes the state back to
   plaintext (then run Terraform, or re-migrate later). See the OpenTofu
   "Initial setup" docs for the method/fallback semantics.
 
@@ -849,9 +849,9 @@ Then export the connection and select the provider:
 export BAO_ADDR=https://bao.example.lan:8200
 export BAO_TOKEN=<token with datakey + decrypt on the key>
 # first time over an existing plaintext state:
-make init  ENGINE=tofu ENCRYPTION=openbao-migrate
-make apply ENGINE=tofu ENCRYPTION=openbao-migrate
-make init  ENGINE=tofu ENCRYPTION=openbao
+make init  TF_BACKEND=tofu STATE_ENC=openbao-migrate
+make apply TF_BACKEND=tofu STATE_ENC=openbao-migrate
+make init  TF_BACKEND=tofu STATE_ENC=openbao
 ```
 
 The key name defaults to `proxmox-iac-state` (override with
@@ -864,16 +864,16 @@ as a `fallback`, so nothing is lost; all verified end-to-end):
 
 | From → To | one-time transition | then enforce |
 |---|---|---|
-| plaintext → PBKDF2 | `ENCRYPTION=pbkdf2-migrate` | `ENCRYPTION=pbkdf2` |
-| PBKDF2 → plaintext (Terraform) | `ENCRYPTION=pbkdf2-rollback` | — |
-| plaintext → OpenBao | `ENCRYPTION=openbao-migrate` | `ENCRYPTION=openbao` |
-| OpenBao → plaintext (Terraform) | `ENCRYPTION=openbao-rollback` | — |
-| PBKDF2 → OpenBao | `ENCRYPTION=pbkdf2-to-openbao` | `ENCRYPTION=openbao` |
-| OpenBao → PBKDF2 | `ENCRYPTION=openbao-to-pbkdf2` | `ENCRYPTION=pbkdf2` |
+| plaintext → PBKDF2 | `STATE_ENC=pbkdf2-migrate` | `STATE_ENC=pbkdf2` |
+| PBKDF2 → plaintext (Terraform) | `STATE_ENC=pbkdf2-rollback` | — |
+| plaintext → OpenBao | `STATE_ENC=openbao-migrate` | `STATE_ENC=openbao` |
+| OpenBao → plaintext (Terraform) | `STATE_ENC=openbao-rollback` | — |
+| PBKDF2 → OpenBao | `STATE_ENC=pbkdf2-to-openbao` | `STATE_ENC=openbao` |
+| OpenBao → PBKDF2 | `STATE_ENC=openbao-to-pbkdf2` | `STATE_ENC=pbkdf2` |
 
-Run `make init ENGINE=tofu ENCRYPTION=<transition>` then
-`make apply ENGINE=tofu ENCRYPTION=<transition>` for the transition, then
-`make init ENGINE=tofu ENCRYPTION=<target>` to enforce the target. A mismatch
+Run `make init TF_BACKEND=tofu STATE_ENC=<transition>` then
+`make apply TF_BACKEND=tofu STATE_ENC=<transition>` for the transition, then
+`make init TF_BACKEND=tofu STATE_ENC=<target>` to enforce the target. A mismatch
 (e.g. the enforced PBKDF2 config against an OpenBao-encrypted state) fails
 decryption by design — use the transition template. Terraform can only consume
 a **plaintext** state, hence the rollback templates.
@@ -887,8 +887,8 @@ state is protected only by a backend with encryption at rest (e.g. S3 `encrypt`
 
 ```bash
 cp terraform/backends/s3.tfbackend.example terraform/backends/s3.tfbackend  # fill in
-make init  ENV=pve_cluster_1 STATE_BACKEND=s3   # root.hcl generates the unit backend, then init
-make apply ENV=pve_cluster_1 STATE_BACKEND=s3
+make init  CLUSTER=pve_cluster_1 STATE_BACKEND=s3   # root.hcl generates the unit backend, then init
+make apply CLUSTER=pve_cluster_1 STATE_BACKEND=s3
 ```
 
 `STATE_BACKEND=s3` covers AWS S3 **and** any S3-compatible store (MinIO, Ceph RGW,
@@ -897,7 +897,7 @@ the `.tfbackend`. Migrate with `init -migrate-state`. Set `STATE_BACKEND=local` 
 go back. `gcs` / `azurerm` are future additions.
 
 **Provider lock files are per tool.** The active `terraform/.terraform.lock.hcl`
-is gitignored; `make lock-restore` restores the correct one for `ENGINE`
+is gitignored; `make lock-restore` restores the correct one for `TF_BACKEND`
 (`.terraform.lock.hcl.terraform` / `.terraform.lock.hcl.opentofu`) and
 `make lock-save` records the active one after `init`.
 
@@ -913,7 +913,7 @@ is gitignored; `make lock-restore` restores the correct one for `ENGINE`
 >   registry.opentofu.org/bpg/proxmox registry.terraform.io/bpg/proxmox
 > terraform state replace-provider \
 >   registry.opentofu.org/hashicorp/external registry.terraform.io/hashicorp/external
-> make lock-restore ENGINE=terraform   # active lock == .terraform.lock.hcl.terraform
+> make lock-restore TF_BACKEND=terraform   # active lock == .terraform.lock.hcl.terraform
 > ```
 
 ### Terraform state & drift
@@ -965,7 +965,7 @@ This is part of the pve playbook (upgrade slice):
 Recommended timing — **fresh install, before creating any VM**:
 
 ```bash
-make host-bootstrap    # bootstrap -> base -> upgrade -> NUT -> PBS -> templates
+make deploy    # bootstrap -> base -> upgrade -> NUT -> PBS -> templates
 ```
 
 The upgrade step is gated by a **fresh-install guard** (default on): if the
@@ -1076,9 +1076,9 @@ registers PVE resource mappings; VMs then reference a device by mapping
 `host_vars/example/main.yml`.
 
 ```bash
-make pve SKIP_TAGS=upgrade,nut,pbs   # base + passthrough
-# NOTE: do NOT use `--tags passthrough` — the site preflight is untagged and
-# would be skipped. --skip-tags keeps the preflight + base + passthrough.
+make pve TAGS=base,passthrough       # base + passthrough
+# NOTE: the site preflight is untagged, so it always runs; list only the
+# task slices you need.
 ```
 
 A **reboot is required** (kernel cmdline + vfio early load); the slice does not
@@ -1434,7 +1434,7 @@ the host loses the disks behind it, so verify before you flip it.
    ```
 6. **Apply + reboot**, then verify the card moved to vfio:
    ```bash
-   make pve SKIP_TAGS=upgrade,nut,pbs
+   make pve TAGS=base,passthrough
    ssh <pve> 'lspci -nnk -s 02:00.0 | grep -i "driver in use"'   # expect vfio-pci
    ```
 7. **Attach in Terraform**: `passthrough = [{ name = "hba" }]` on the storage VM (`storage-1`).
@@ -1658,9 +1658,9 @@ they are configured by the `pve` role.
   (e.g. `host_vars/example/vault.yml.example`).
 
 ```bash
-make vault-init   # generate the 256-bit vault password (once)
+make prep   # generate the 256-bit vault password (once)
 # BACK UP the password: cat ~/.config/projects/proxmox-iac/ansible_vault_password
-make vault-view VAULT_FILE=ansible/inventory/host_vars/<host>/vault.yml
+make view HOST=<host>
 ```
 
 Safety notes:
@@ -1702,7 +1702,7 @@ is the contract — a deviation is a defect to record, not a reason to skip.
 
 ### PVE host
 
-- [ ] `make host-bootstrap`: `iac` created with passwordless sudo and the configured
+- [ ] `make deploy`: `iac` created with passwordless sudo and the configured
       keys; the `iac@pve` user and token exist with the documented privileges; a
       second run changes nothing.
 - [ ] `make pve` converges the host (packages, subscription nag, networking, NUT,
@@ -1712,11 +1712,11 @@ is the contract — a deviation is a defect to record, not a reason to skip.
 
 ### VM fleet
 
-- [ ] `make vm-fleet` converges the declared fleet; every VM is visible in PVE and
+- [ ] `make create` converges the declared fleet; every VM is visible in PVE and
       reachable over SSH, and a second run reports no change.
 - [ ] Cloud-init runs (user, keys, network) and a resized VM picks up the new
       memory/cores after the documented restart.
-- [ ] `make vms` converges the guest runtime modules (storage, network, gpu) and
+- [ ] `make config` converges the guest runtime modules (storage, network, gpu) and
       a second run is `changed=0`.
 - [ ] A GPU passthrough VM's `gpu` module converges and `nvidia-smi` works after
       the documented reboot.

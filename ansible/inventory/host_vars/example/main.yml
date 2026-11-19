@@ -4,7 +4,7 @@
 # mode) in `group_vars/pve_cluster_<N>/main.yml`. Every NON-SECRET value belongs
 # here with its real value (SSH account names, key paths, hostnames, URLs,
 # paths, toggles); only credentials belong in the encrypted `vault.yml` next to
-# it (copy `vault.yml.example`, then `make vault-edit`).
+# it (copy `vault.yml.example`, then `make edit`).
 
 # --- SSH connection identities (non-secret; passwords live in vault.yml) ------
 # Account names and key paths are configuration, not secrets. `iac` and `root`

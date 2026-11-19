@@ -201,7 +201,7 @@ Terraform's control.
     Cloud-init families only (debian/rhel/suse/arch/kali/nixos); `none` /
     `freebsd` (nuageinit) / `windows` (cloudbase-init) are rejected by a
     plan-time validation. **Idempotent guest runtime configuration belongs in
-    the optional guest layer** (`make vms`, `ansible/roles/vm`, modules selected
+    the optional guest layer** (`make config`, `ansible/roles/vm`, modules selected
     per VM in `host_vars/<pve-host>/vms/<guest>/main.yml`), not in
     `extra_runcmd`. The `gpu` module owns the verified NVIDIA RTX 3050
     [10de:2582] recipe on Debian (driver + nvidia-smi + nvidia-container-toolkit
@@ -213,13 +213,13 @@ Terraform's control.
 ## Secrets & state protection (Terraform / OpenTofu)
 
 - **Secrets & state protection (Terraform / OpenTofu)**: the repo runs the same
-  `terraform/` tree under either tool (`make … ENGINE=terraform|tofu`).
+  `terraform/` tree under either tool (`make … TF_BACKEND=terraform|tofu`).
   - **OpenTofu** gets client-side state/plan encryption from the generated
     `encryption.auto.tofu`. Because it is a `.tofu` file, OpenTofu
     loads it and **Terraform ignores it** — no conditional HCL. `terraform/root.hcl`
     generates it (in the unit's Terragrunt working copy) from the committed
     `terraform/templates/encryption.<provider>.tofu.tpl` (selected with
-    `ENCRYPTION=<name>`, default `pbkdf2`); the generated file is gitignored.
+    `STATE_ENC=<name>`, default `pbkdf2`); the generated file is gitignored.
     The **default** provider is `pbkdf2` (local passphrase + AES-GCM,
     `enforced`); `pbkdf2-migrate` / `pbkdf2-rollback` convert state to/from
     plaintext. The passphrase lives OUTSIDE the repo
@@ -228,7 +228,7 @@ Terraform's control.
     self-hosted KMS via the Transit engine) is an **available but opt-in,
     non-default** alternative — `templates/encryption.openbao.tofu.tpl` plus transition
     templates (`openbao-migrate` / `openbao-rollback` /
-    `pbkdf2-to-openbao` / `openbao-to-pbkdf2`), selected with `ENCRYPTION=<name>`
+    `pbkdf2-to-openbao` / `openbao-to-pbkdf2`), selected with `STATE_ENC=<name>`
     (`BAO_ADDR` / `BAO_TOKEN`; the OpenBao server itself is OUTSIDE this repo).
     All plaintext/PBKDF2/OpenBao transitions are verified (see
     `docs/runbooks.md`).

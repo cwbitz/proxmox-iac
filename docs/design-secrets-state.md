@@ -125,7 +125,7 @@ encryption block.
 
 Commit `terraform/templates/encryption.pbkdf2.tofu.tpl` (a template) and let
 `terraform/root.hcl` render `encryption.auto.tofu` into the unit's Terragrunt
-working copy (gitignored) (`ENCRYPTION=<name>`, default `pbkdf2`):
+working copy (gitignored) (`STATE_ENC=<name>`, default `pbkdf2`):
 
 ```hcl
 variable "state_encryption_passphrase_file" {
@@ -158,7 +158,7 @@ terraform {
   variable, and two `terraform { encryption { state {} } }` blocks would
   conflict. A template + Terragrunt `generate` (root.hcl) mirrors the repo's
   generated-bridge pattern (`terraform/envs/<unit>/backend.tf`,
-  `encryption.auto.tofu`): `ENCRYPTION=<name>` selects
+  `encryption.auto.tofu`): `STATE_ENC=<name>` selects
   `encryption.<name>.tofu.tpl`. The generated file is gitignored; Terraform
   ignores `.tofu` entirely.
 - **Passphrase file**: `~/.config/projects/proxmox-iac/state_encryption_passphrase`
@@ -171,7 +171,7 @@ terraform {
 - **Key provider is swappable**: `openbao` (recommended self-hosted KMS) and
   the cloud KMS options are documented; the default stays `pbkdf2` (zero new
   services). To add a provider, drop `encryption.<name>.tofu.tpl` and set
-  `ENCRYPTION=<name>`; switching an already-encrypted state
+  `STATE_ENC=<name>`; switching an already-encrypted state
   requires a `fallback {}` block (see §6).
 - **Terraform users**: the file is ignored; state stays unencrypted. Document
   the guidance to use a remote backend with encryption at rest instead.
@@ -221,7 +221,7 @@ land in state (data sources are persisted), so it only removes them from
 
 - **OpenTofu client-side encryption** (default): `terraform/templates/encryption.pbkdf2.tofu.tpl`
   (PBKDF2 + AES-GCM, `enforced`) rendered by `terraform/root.hcl` (at
-  `make init`, `ENCRYPTION=pbkdf2`) into the unit's gitignored `encryption.auto.tofu`;
+  `make init`, `STATE_ENC=pbkdf2`) into the unit's gitignored `encryption.auto.tofu`;
   `make state-key` creates the passphrase at
   `~/.config/projects/proxmox-iac/state_encryption_passphrase` (outside the repo).
 - **Optional S3-compatible backend**: `STATE_BACKEND=local|s3`;
