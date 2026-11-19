@@ -97,9 +97,9 @@ define SSH_AGENT_PREPARE
 	$(ANS_PLAY) -i $(INV) $(SSH_AGENT_LOAD_PLAYBOOK)
 endef
 
-HELP_TARGETS := install prep edit view \
+HELP_TARGETS := install prep key edit view \
                 pve create config deploy \
-                init plan apply destroy restore save key \
+                init plan apply destroy restore save \
                 help
 
 .PHONY: help restore save key init fmt plan apply destroy tf-lint tf-docs \
