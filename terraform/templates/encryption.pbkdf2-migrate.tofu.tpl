@@ -15,7 +15,7 @@
 # project" guide); the enforced `encryption.pbkdf2.tofu.tpl` is used afterwards.
 #
 # The passphrase is read from a file OUTSIDE the repo (same convention as the
-# Ansible vault password), created once by `make state-key`:
+# Ansible vault password), created once by `make key`:
 #   ~/.config/projects/proxmox-iac/state_encryption_passphrase
 
 variable "state_encryption_passphrase_file" {

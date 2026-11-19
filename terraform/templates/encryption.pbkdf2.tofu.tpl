@@ -13,7 +13,7 @@
 # self-hosted KMS) option is available as `encryption.openbao.tofu.tpl`.
 #
 # The passphrase is read from a file OUTSIDE the repo (same convention as the
-# Ansible vault password). Create it with `make state-key` (never overwrites an
+# Ansible vault password). Create it with `make key` (never overwrites an
 # existing key):
 #   ~/.config/projects/proxmox-iac/state_encryption_passphrase
 # Override the path with TF_VAR_state_encryption_passphrase_file.

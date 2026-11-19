@@ -802,7 +802,7 @@ tools as follows:
   password; never overwrites):
 
   ```bash
-  make state-key        # ~/.config/projects/proxmox-iac/state_encryption_passphrase
+  make key              # ~/.config/projects/proxmox-iac/state_encryption_passphrase
   ```
 
   Override the path with `TF_VAR_state_encryption_passphrase_file`. **Back it

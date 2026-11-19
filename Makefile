@@ -28,7 +28,7 @@ TF_TOOL       := $(notdir $(ENGINE))
 TF_LOCK       := $(UNIT_DIR)/.terraform.lock.hcl
 TF_LOCK_SAVED := $(TF_DIR)/.terraform.lock.hcl.$(if $(filter tofu,$(TF_TOOL)),opentofu,terraform)
 ifeq ($(TF_TOOL),tofu)
-STATE_KEY_GUARD := test -s "$(STATE_KEY_FILE)" || { echo "ERROR: OpenTofu state encryption passphrase missing: $(STATE_KEY_FILE)"; echo "Run 'make state-key' first (and back it up)."; exit 1; }
+STATE_KEY_GUARD := test -s "$(STATE_KEY_FILE)" || { echo "ERROR: OpenTofu state encryption passphrase missing: $(STATE_KEY_FILE)"; echo "Run 'make key' first (and back it up)."; exit 1; }
 else
 STATE_KEY_GUARD := true
 endif
@@ -99,10 +99,10 @@ endef
 
 HELP_TARGETS := install prep edit view \
                 pve create config deploy \
-                init plan apply destroy restore save state-key \
+                init plan apply destroy restore save key \
                 help
 
-.PHONY: help restore save state-key init fmt plan apply destroy tf-lint tf-docs \
+.PHONY: help restore save key init fmt plan apply destroy tf-lint tf-docs \
         agent-setup install prep bootstrap hostkeys create config pve upgrade deploy \
         nixos-images nixos-sync ssh-agent-load vault-init edit view
 
@@ -125,7 +125,7 @@ restore: ## Restore the unit's provider lock (.terraform.lock.hcl.<tool>) (clust
 save: ## Save the unit's active provider lock for the current tool (cluster $(CLUSTER))
 	@if [ -f "$(TF_LOCK)" ]; then cp "$(TF_LOCK)" "$(TF_LOCK_SAVED)"; echo "lock: saved $(TF_LOCK) -> $(TF_LOCK_SAVED)"; else echo "lock: nothing to save at $(TF_LOCK)"; fi
 
-state-key: ## Generate the OpenTofu state encryption passphrase (outside the repo; never overwrites); STATE_KEY_FILE=<path>
+key: ## Generate the state encryption passphrase (outside the repo; never overwrites); STATE_KEY_FILE=<path>
 	@mkdir -p $(dir $(STATE_KEY_FILE))
 	@if [ ! -s "$(STATE_KEY_FILE)" ]; then \
 		openssl rand -base64 48 > "$(STATE_KEY_FILE)"; \

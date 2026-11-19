@@ -224,7 +224,7 @@ Terraform's control.
     `enforced`); `pbkdf2-migrate` / `pbkdf2-rollback` convert state to/from
     plaintext. The passphrase lives OUTSIDE the repo
     (`~/.config/projects/proxmox-iac/state_encryption_passphrase`), created once
-    by `make state-key` (never overwritten; back it up). **`openbao`** (remote
+    by `make key` (never overwritten; back it up). **`openbao`** (remote
     self-hosted KMS via the Transit engine) is an **available but opt-in,
     non-default** alternative — `templates/encryption.openbao.tofu.tpl` plus transition
     templates (`openbao-migrate` / `openbao-rollback` /

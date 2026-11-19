@@ -165,7 +165,7 @@ terraform {
   (mode `0600`, outside the repo, same location convention as the Ansible vault
   password). Read via `pathexpand` + `file()` at `tofu init`; can be overridden
   with `TF_VAR_state_encryption_passphrase_file` (CI/secret manager).
-- A `make state-key` helper will generate the file if missing (openssl) and
+- A `make key` helper will generate the file if missing (openssl) and
   never overwrite; mirrors the reusable `ansible/roles/helpers` secret tasks
   (`generate_shared_secrets` / `dispatch_secrets` / `store_secret`).
 - **Key provider is swappable**: `openbao` (recommended self-hosted KMS) and
@@ -222,7 +222,7 @@ land in state (data sources are persisted), so it only removes them from
 - **OpenTofu client-side encryption** (default): `terraform/templates/encryption.pbkdf2.tofu.tpl`
   (PBKDF2 + AES-GCM, `enforced`) rendered by `terraform/root.hcl` (at
   `make init`, `STATE_ENC=pbkdf2`) into the unit's gitignored `encryption.auto.tofu`;
-  `make state-key` creates the passphrase at
+  `make key` creates the passphrase at
   `~/.config/projects/proxmox-iac/state_encryption_passphrase` (outside the repo).
 - **Optional S3-compatible backend**: `STATE_BACKEND=local|s3`;
   `terraform/root.hcl` generates `terraform/envs/<unit>/backend.tf`,
