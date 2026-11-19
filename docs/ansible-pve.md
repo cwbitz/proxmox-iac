@@ -82,8 +82,10 @@ contract for the Ansible side live here; procedures are in `runbooks.md`.
   and the precheck `ssh` also uses the agent. The key is the one matching
   `host_iac_ssh_pubkey_file`. Key loading stays in the Ansible
   playbook (NOT in Keychain) because Keychain cannot bypass OpenSSH's permission
-  check for the `0700/0755` keys on the WSL `/mnt/c` mount; the playbook falls
-  back to `ssh-add - < key`. `make ssh-agent-load` / `make agent-setup` remain as
+  check for the `0700/0755` keys on the WSL `/mnt/c` mount; its stdin fallback
+  (`ssh-add - < key`) is a gated escape hatch: `AGENT_ALLOW_INSECURE=1` plus a
+  passphrase-protected key, an expiry after `agent_key_lifetime` (default `8h`),
+  and a warning on every use. `make ssh-agent-load` / `make agent-setup` remain as
   explicit operator conveniences. Keychain is installed from the upstream release
   (pin + SHA256; not vendored; GPLv3).
   The NixOS image flow builds inside a disposable builder LXC on the PVE host:

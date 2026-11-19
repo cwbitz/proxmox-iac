@@ -51,9 +51,10 @@ make vault-init
 #    download step fails loudly if the release asset is unreachable; see the
 #    "SSH agent" section below for the manual fallback).
 #    NOTE (WSL /mnt/c keys): ssh-add rejects a private key readable by others;
-#    /mnt/c is mode 755 by default and Keychain cannot bypass this. The
-#    ssh-agent-load playbook loads such keys via stdin (`ssh-add - < key`), so
-#    no copy/chmod is needed.
+#    Keychain cannot bypass this. The ssh-agent-load playbook loads such a key
+#    via stdin (`ssh-add - < key`) only as an explicit escape hatch: set
+#    AGENT_ALLOW_INSECURE=1 and use a passphrase-protected key; identities
+#    expire after agent_key_lifetime (default 8h). Prefer `chmod 600`.
 #    NixOS templates (make nixos-images) build inside a disposable LXC
 #    on the PVE host; no Nix toolchain is needed on the control node.
 
@@ -523,8 +524,10 @@ PVE host or VMs.
   automatically on the next shell.
 - **WSL `/mnt/c` keys:** Keychain calls `ssh-add <path>` and cannot bypass
   OpenSSH's permission check, so it cannot load a `0700/0755` key on `/mnt/c`.
-  That is why key loading stays in the `ssh-agent-load` playbook, which falls
-  back to `ssh-add - < key` (stdin). No key copy/chmod is required.
+  That is why key loading stays in the `ssh-agent-load` playbook, whose stdin
+  fallback (`ssh-add - < key`) is a gated escape hatch: it needs
+  `AGENT_ALLOW_INSECURE=1` and a passphrase-protected key, warns on every use,
+  and expires after `agent_key_lifetime` (default `8h`). Prefer `chmod 600`.
 - **Troubleshoot:** `keychain list` (loaded identities), `keychain inspect`
   (state snapshot), `keychain agent stop --all` (stop), `keychain wipe` (evict
   identities).
