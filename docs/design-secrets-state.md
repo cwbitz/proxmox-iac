@@ -227,7 +227,7 @@ land in state (data sources are persisted), so it only removes them from
 - **Optional S3-compatible backend**: `STATE_BACKEND=local|s3`;
   `terraform/root.hcl` generates `terraform/envs/<unit>/backend.tf`,
   `backends/s3.tfbackend.example`
-  (S3 + MinIO), per-tool lock files (`make lock-restore` / `lock-save`),
+  (S3 + MinIO), per-tool lock files (`make restore` / `make save`),
   `init -migrate-state` documented in `docs/runbooks.md`.
 - **`openbao` key provider** as an opt-in, non-default template
   (`terraform/templates/encryption.openbao.tofu.tpl`: Transit `key_name` +

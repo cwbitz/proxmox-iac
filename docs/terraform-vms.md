@@ -249,7 +249,7 @@ Terraform's control.
     `docs/design-secrets-state.md`.
   - **Provider locks are per tool** (`.terraform.lock.hcl.terraform` /
     `.opentofu`); the active `.terraform.lock.hcl` is gitignored and restored by
-    `make lock-restore` (`make lock-save` records after `init`).
+    `make restore` (`make save` records after `init`).
 
 ## Per-VM backup jobs
 

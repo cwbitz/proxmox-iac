@@ -99,11 +99,10 @@ endef
 
 HELP_TARGETS := install prep edit view \
                 pve create config deploy \
-                init plan apply destroy \
-                lock-restore lock-save state-key \
+                init plan apply destroy restore save state-key \
                 help
 
-.PHONY: help lock-restore lock-save state-key init fmt plan apply destroy tf-lint tf-docs \
+.PHONY: help restore save state-key init fmt plan apply destroy tf-lint tf-docs \
         agent-setup install prep bootstrap hostkeys create config pve upgrade deploy \
         nixos-images nixos-sync ssh-agent-load vault-init edit view
 
@@ -119,11 +118,11 @@ help: ## Show this help
 		$(MAKEFILE_LIST)
 	@printf '\n'
 
-lock-restore: ## Restore the unit's provider lock (.terraform.lock.hcl.<tool>) (cluster $(CLUSTER))
+restore: ## Restore the unit's provider lock (.terraform.lock.hcl.<tool>) (cluster $(CLUSTER))
 	@mkdir -p "$(UNIT_DIR)"
 	@if [ -f "$(TF_LOCK_SAVED)" ]; then cp "$(TF_LOCK_SAVED)" "$(TF_LOCK)"; echo "lock: restored $(TF_LOCK_SAVED) -> $(TF_LOCK)"; else echo "lock: no saved lock for '$(TF_TOOL)' (init will create one)"; fi
 
-lock-save: ## Save the unit's active provider lock for the current tool (cluster $(CLUSTER))
+save: ## Save the unit's active provider lock for the current tool (cluster $(CLUSTER))
 	@if [ -f "$(TF_LOCK)" ]; then cp "$(TF_LOCK)" "$(TF_LOCK_SAVED)"; echo "lock: saved $(TF_LOCK) -> $(TF_LOCK_SAVED)"; else echo "lock: nothing to save at $(TF_LOCK)"; fi
 
 state-key: ## Generate the OpenTofu state encryption passphrase (outside the repo; never overwrites); STATE_KEY_FILE=<path>
@@ -136,7 +135,7 @@ state-key: ## Generate the OpenTofu state encryption passphrase (outside the rep
 		echo "state encryption passphrase exists: $(STATE_KEY_FILE)"; \
 	fi
 
-init: lock-restore ## Init the unit; TF_BACKEND=terraform|tofu, STATE_BACKEND=local|s3, STATE_ENC=<provider>
+init: restore ## Init the unit; TF_BACKEND=terraform|tofu, STATE_BACKEND=local|s3, STATE_ENC=<provider>
 	@$(STATE_KEY_GUARD)
 	terragrunt --working-dir $(UNIT_DIR) run -- init
 

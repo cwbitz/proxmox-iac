@@ -897,9 +897,9 @@ the `.tfbackend`. Migrate with `init -migrate-state`. Set `STATE_BACKEND=local` 
 go back. `gcs` / `azurerm` are future additions.
 
 **Provider lock files are per tool.** The active `terraform/.terraform.lock.hcl`
-is gitignored; `make lock-restore` restores the correct one for `TF_BACKEND`
+is gitignored; `make restore` restores the correct one for `TF_BACKEND`
 (`.terraform.lock.hcl.terraform` / `.terraform.lock.hcl.opentofu`) and
-`make lock-save` records the active one after `init`.
+`make save` records the active one after `init`.
 
 > **Tool switch rewrites state provider addresses.** OpenTofu rewrites the
 > provider addresses **stored in the state** to `registry.opentofu.org/*`.
@@ -913,7 +913,7 @@ is gitignored; `make lock-restore` restores the correct one for `TF_BACKEND`
 >   registry.opentofu.org/bpg/proxmox registry.terraform.io/bpg/proxmox
 > terraform state replace-provider \
 >   registry.opentofu.org/hashicorp/external registry.terraform.io/hashicorp/external
-> make lock-restore TF_BACKEND=terraform   # active lock == .terraform.lock.hcl.terraform
+> make restore TF_BACKEND=terraform   # active lock == .terraform.lock.hcl.terraform
 > ```
 
 ### Terraform state & drift
@@ -1694,8 +1694,8 @@ is the contract — a deviation is a defect to record, not a reason to skip.
 - [ ] `terraform.tfvars.example` covers every operator variable (`make lint` runs
       `audit_tfvars.py`); the real `terraform.tfvars` and the bootstrap
       `*.auto.tfvars` stay gitignored.
-- [ ] State is encrypted and locked as documented; `make lock-save` / `make
-      lock-restore` round-trip without touching the resources.
+- [ ] State is encrypted and locked as documented; `make save` / `make
+      restore` round-trip without touching the resources.
 - [ ] A `destroy` of the test unit removes every resource it created (no orphaned
       disks, bridges or tokens) and leaves the rest of the cluster alone.
 - [ ] `make fmt` and `terraform validate` are clean after a documented knob change.

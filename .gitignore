@@ -26,7 +26,7 @@ terraform/**/*.auto.tofu
 # Terragrunt download/working cache.
 **/.terragrunt-cache/
 
-# Active provider lock is per-tool and per-unit; restored by `make lock-restore`.
+# Active provider lock is per-tool and per-unit; restored by `make restore`.
 # The per-tool copies (terraform/.terraform.lock.hcl.terraform|opentofu) are
 # committed.
 terraform/**/.terraform.lock.hcl
