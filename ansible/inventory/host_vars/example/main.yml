@@ -224,3 +224,16 @@ nixos_templates: []
 #   nixos_builder_ip: dhcp            # or a static IP (also set cidr/gateway/nameservers)
 #   nixos_builder_template_pattern: 'debian-13-standard_.*_amd64\.tar\.zst'
 #   nixos_builder_keep: false         # true = keep the builder warm between runs
+
+# [OPTIONAL] Managed PVE host networking. Empty = keep the current file and
+# only add bridge_vlan_aware to existing vmbr stanzas. When set, the role
+# renders /etc/network/interfaces from these entries and applies it with a
+# dead-man switch (restores the previous file unless the run confirms).
+# host_network:
+#   uplinks:
+#     - { name: eno1 }
+#   bridges:
+#     - { name: vmbr0, ports: [eno1], vlan_aware: true, vids: "2-4094" }
+#   vlans:
+#     - { id: 40, parent: vmbr0, address: "198.18.40.10/24", gateway: "198.18.40.1" }
+host_network: {}

@@ -1,0 +1,29 @@
+auto lo
+iface lo inet loopback
+
+{% for uplink in host_network.uplinks | default([]) %}
+auto {{ uplink.name }}
+iface {{ uplink.name }} inet manual
+{% endfor %}
+
+{% for bridge in host_network.bridges | default([]) %}
+auto {{ bridge.name }}
+iface {{ bridge.name }} inet manual
+    bridge-ports {{ bridge.ports | join(' ') }}
+    bridge-stp off
+    bridge-fd 0
+{% if bridge.vlan_aware | default(true) | bool %}
+    bridge-vlan-aware yes
+    bridge-vids {{ bridge.vids | default('2-4094') }}
+{% endif %}
+
+{% endfor %}
+{% for vlan in host_network.vlans | default([]) %}
+auto {{ vlan.parent }}.{{ vlan.id }}
+iface {{ vlan.parent }}.{{ vlan.id }} inet static
+    address {{ vlan.address }}
+{% if vlan.gateway | default('') | length > 0 %}
+    gateway {{ vlan.gateway }}
+{% endif %}
+
+{% endfor %}

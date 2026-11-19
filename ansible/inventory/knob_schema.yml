@@ -48,3 +48,4 @@ operator_knob_schema:
   iommu: "iommu is not defined or iommu is mapping"
   nixos_templates: >-
     nixos_templates is not defined or ((nixos_templates is sequence) and not (nixos_templates is string) and not (nixos_templates is mapping))
+  host_network: "host_network is not defined or host_network is mapping"

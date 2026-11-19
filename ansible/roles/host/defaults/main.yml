@@ -27,3 +27,5 @@ nut_listen_ips: >-
      | select | list }}
 
 nut_config_group: nut
+
+host_network: {}
