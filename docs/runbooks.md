@@ -1,16 +1,16 @@
 # Runbooks
 
-## Terraform layout: env-per-unit (Terragrunt)
+## Terraform layout: env-per-cluster (Terragrunt)
 
-Terraform is organised as **units** (see `docs/design-terraform-env-terragrunt.md`):
-each independent PVE unit (a cluster, or a single node) is a directory
-`terraform/envs/<unit>/` with its **own state**; the shared code lives once in
-`terraform/stacks/cluster/`. Operator vars live in
-`terraform/envs/<CLUSTER>/terraform.tfvars`. `CLUSTER` (default
-`pve_cluster_1`) selects both the Terraform unit and its Ansible inventory group,
-e.g. `make plan CLUSTER=pve_cluster_1`, `make apply CLUSTER=pve_cluster_1`.
-Adding a cluster = add its inventory cluster group + `group_vars/<group>/main.yml`
-+ copy the unit dir, all under the same unit name.
+Terraform is organised per cluster (see `docs/design-terraform-env-terragrunt.md`):
+each cluster (or single node) is a directory `terraform/envs/<CLUSTER>/` with its
+**own state**; the shared code lives once in `terraform/stacks/cluster/`.
+Operator vars live in `terraform/envs/<CLUSTER>/terraform.tfvars`. `CLUSTER`
+(default `pve_cluster_1`) selects both the Terraform directory and its Ansible
+inventory group, e.g. `make plan CLUSTER=pve_cluster_1`,
+`make create CLUSTER=pve_cluster_1`. Adding a cluster = add its inventory cluster
+group + `group_vars/<group>/main.yml` + copy the cluster dir, all under the same
+cluster name.
 
 ## 0. First-Time Bootstrap (Day 0)
 
@@ -25,15 +25,16 @@ mise install           # or: asdf install; `mise current` shows the active tools
 #    Create the local inventory and the per-host scaffold (hosts.yml, host_vars
 #    and the host vault are gitignored — only the *.example templates are committed):
 make prep HOST=pve-node-1 IP=<pve-management-ip>
-#   HOST defaults to pve-node-1; without IP the entry is written as
-#   CHANGE_ME_HOST_IP and the PVE preflight rejects it until it is set.
+#   HOST defaults to the single inventory host, else pve-node-1; without IP the
+#   entry is written as CHANGE_ME_HOST_IP and the PVE preflight rejects it until
+#   it is set.
 #   then fill in your real values — the host vault holds the SSH key paths and the
 #   fresh-run root password (HOST selects the vault when several hosts exist):
 #     make edit HOST=pve-node-1
 
-# 2) Control-node prerequisites + vault password (once)
+# 2) Control-node prerequisites (the vault password is created by the first
+#    prep/edit/view and kept outside the repo — back it up)
 make install         # collections + sshpass + passlib + Keychain 3 (passlib installed into the Ansible interpreter: mise/pipx venv or user site)
-make prep
 #    The control node's long-running ssh-agent is provided by Keychain 3
 #    (auto-installed to ~/.local/bin/keychain; version+sha256 pinned in
 #    keychain.pin). It is the ONLY ssh-agent solution this project uses.
@@ -42,9 +43,9 @@ make prep
 #      exec bash               # or: source ~/.bashrc
 #      make ssh-agent-load     # loads the PVE keys (vault pubkey paths) into the agent
 #    These are conveniences only: every SSH-consuming target is wrapped by the
-#    shared scripts/run-with-ssh-agent.sh. Terraform (`apply`/`destroy`) forces a
+#    shared scripts/run-with-ssh-agent.sh. Terraform (`create`/`destroy`) forces a
 #    proactive agent prepare (the bpg provider uses `agent = true`); Ansible
-#    targets (`host-bootstrap`/`pve`/`upgrade`/`nixos-images`) start the agent
+#    targets (`pve`/`upgrade`/`nixos-images`) start the agent
 #    only when a configured key's permissions would be refused. The wrapper then
 #    retries once on a refused-key failure, so no manual `eval` is needed.
 #    Keychain is installed by `make install` (the
@@ -68,7 +69,7 @@ make edit      # add vault_host_root_password to host_vars/<host>/vault.yml
 make deploy
 
 # 4) The run creates the iac@pve API token and persists it to
-#    terraform/envs/<unit>/ansible.auto.tfvars (gitignored, auto-loaded by Terraform).
+#    terraform/envs/<CLUSTER>/ansible.auto.tfvars (gitignored, auto-loaded by Terraform).
 #    Optionally export PROXMOX_VE_API_TOKEN to override it.
 #    Terraform only CONSUMES the token (no import / RBAC management).
 ```
@@ -87,10 +88,10 @@ make deploy
 An inventory is three layers (all created by `make prep HOST=<host> CLUSTER=<cluster>`):
 
 - `ansible/inventory/hosts.yml` — the hosts, grouped `all_clusters` (parent) →
-  `pve_cluster_<N>` (one child group per cluster = one Terraform unit).
+  `pve_cluster_<N>` (one child group per cluster = one Terraform state).
 - `group_vars/pve_cluster_<N>/main.yml` — that cluster's policy: `terraform_env`
   (must equal the group name), `api_endpoint_*`, `cluster_mode_enabled` /
-  `cluster_mode_leader`. Read once per unit, never per host.
+  `cluster_mode_leader`. Read once per cluster, never per host.
 - `host_vars/<host>/main.yml` — the per-host knobs (below).
 
 The shared identity wiring lives in the committed
@@ -121,7 +122,7 @@ The PVE host keeps its user-facing variables in TWO files:
 **The PVE host uses `host_vars/<host>/main.yml`.** Terraform-managed VMs are
 configured at creation via cloud-init user-data using the top-level `admin_user`
 / `admin_password` shared defaults + the `vm_defaults` object + per-VM overrides
-in the `vms` map. The optional guest layer (`make config`) adds per-VM runtime
+in the `vms` map. The optional guest layer (`make configure`) adds per-VM runtime
 config in `host_vars/<pve-host>/vms/<guest>/main.yml` — never in a
 `host_vars/<vm>/main.yml`. Its connection identity is shared in
 `inventory/group_vars/vms/main.yml` (user `iac`), with the private key path
@@ -129,7 +130,7 @@ reused from the PVE host's `host_iac_ssh_privkey_file`; `inventory/vms.yml`
 stays address-only. The `iac` account itself is created by cloud-init on the
 Debian-family templates (uid/gid 6000, NOPASSWD sudo) when
 `vm_defaults.iac_ssh_pubkey_file` (or a per-VM `iac_ssh_pubkey_file`) is set,
-so `make config` works immediately after a rebuild.
+so `make configure` works immediately after a rebuild.
 
 Create `host_vars/<host>/main.yml` BEFORE the first bootstrap so the standard
 users are provisioned with the right keys.
@@ -142,7 +143,7 @@ Two **independent** settings:
   to **`UTC`** when unset). Applied by the base slice's `time` task
   (`community.general.timezone` → `timedatectl` / `/etc/localtime`). An unknown
   IANA name is **warned about and skipped** (the current host timezone is kept).
-- **VM guests** — the Terraform `timezone` variable in `terraform/envs/<unit>/terraform.tfvars`
+- **VM guests** — the Terraform `timezone` variable in `terraform/envs/<CLUSTER>/terraform.tfvars`
   (cloud-init, default `UTC`), applied at first boot. Unrelated to the host value.
 
 ```bash
@@ -152,7 +153,7 @@ make pve TAGS=timezone              # applies only the host tz
 
 ## Mirrors (global, all VM guests)
 
-Global Terraform variables in `terraform/envs/<unit>/terraform.tfvars` exposed to every VM's first-boot
+Global Terraform variables in `terraform/envs/<CLUSTER>/terraform.tfvars` exposed to every VM's first-boot
 cloud-init (per-OS family; empty => official sources):
 
 - **`vm_mirrors.package`** — one entry per PACKAGE MANAGER; each value is that
@@ -205,9 +206,9 @@ cloud-init (per-OS family; empty => official sources):
 
 The optional guest layer converges the verified NVIDIA recipe for a passthrough
 VM with the `gpu` module: set `modules: [gpu]` in
-`host_vars/<pve-host>/vms/<guest>/main.yml` and run `make config`. Pass the device
+`host_vars/<pve-host>/vms/<guest>/main.yml` and run `make configure`. Pass the device
 through in Terraform with `vms.<name>.passthrough = [{ name = "gpu" }, ...]`.
-The module is idempotent (a second `make config` reports `changed=0`); it installs
+The module is idempotent (a second `make configure` reports `changed=0`); it installs
 the driver and toolkit, blacklists nouveau, and registers the Docker runtime.
 
 AMD / Intel and other OS/vendor combinations remain operator-managed (driver
@@ -224,7 +225,7 @@ version is pinned** — `nvidia-open` tracks the newest branch the GPU supports
 (RTX 3050 = Ampere, supported by the open modules from Turing onward). The
 module also blacklists nouveau **inside the guest** (the PVE host's blacklist
 does not apply to the VM kernel) and rebuilds the initramfs. A **reboot is
-required** before the driver is active; `make config` reports the pending
+required** before the driver is active; `make configure` reports the pending
 activation.
 Containers then use:
 
@@ -311,7 +312,7 @@ and path unit:
 
 Because the path unit watches the file, the runtime is restored automatically
 after a deployer rewrite without waiting for a reboot. The script and units are
-role files (`ansible/roles/vm/files/gpu/`), so `make config` manages them
+role files (`ansible/roles/vm/files/gpu/`), so `make configure` manages them
 idempotently.
 
 ### Illustrative only
@@ -326,11 +327,11 @@ repo**, NOT here.
 ## Add a New VM
 
 1. Pick a free IP / VMID and record it in your own IPAM
-2. Add an entry to the `vms` map in `terraform/envs/<unit>/terraform.tfvars`
+2. Add an entry to the `vms` map in `terraform/envs/<CLUSTER>/terraform.tfvars`
    (set EXACTLY ONE of `image` = a key of the `vm_images` catalog in
    `terraform/stacks/cluster/images.tf`, or `nixos` = a per-VM NixOS block, plus optional
    per-VM `admin_*` overrides and a `backup` block)
-3. `make apply` (runs the image precheck + on-host preparation, then creates the VM).
+3. `make create` (runs the image precheck + on-host preparation, then creates the VM).
    For a per-VM `nixos` entry, first `make nixos-images` (builds the
    dedicated `<name>.img`; it also refreshes the generated bridge)
 
@@ -361,7 +362,7 @@ compatible with each other:
 Two booleans, configurable per VM (Terraform) with a fleet default:
 
 ```hcl
-# terraform/envs/<unit>/terraform.tfvars
+# terraform/envs/<CLUSTER>/terraform.tfvars
 vm_defaults = { console = { xtermjs = true, spice = false } }  # fleet default
 vms = {
   desktop = { ..., console = { spice = true } }  # per-VM override (SPICE)
@@ -411,8 +412,8 @@ ansible-playbook -i ansible/inventory/hosts.yml \
 ## Automation Paths
 
 Named end-to-end flows (one Make target each). PVE-host and VM lifecycles are
-decoupled: `host-bootstrap` (Ansible, the PVE host) runs before `create`
-(Terraform VM creation; `create` is an alias of `apply`), and the optional
+decoupled: `pve` (Ansible, the PVE host) runs before `create`
+(Terraform VM creation), and the optional
 `config` target then applies the guest runtime modules over SSH.
 
 **Path A — PVE host bootstrap** (bare metal, BEFORE creating VMs)
@@ -428,19 +429,19 @@ make deploy    # bootstrap.yml (iac) + site.yml: base, guarded upgrade,
   ssh-agent (keys loaded by `make ssh-agent-load`). After bootstrap, `site.yml`
   uses the static `iac` account from `group_vars/all`.
 - Prints the `iac@pve` API token secret once and persists it to
-  `terraform/envs/<unit>/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
+  `terraform/envs/<CLUSTER>/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
 
 **Path B — VM lifecycle + guest runtime** (Terraform + optional Ansible)
 ```bash
-make create      # apply: create VMs + per-VM backup jobs
-make config       # optional guest runtime modules (storage, gpu) over SSH
+make create      # create VMs + per-VM backup jobs
+make configure       # optional guest runtime modules (storage, gpu) over SSH
 ```
 - Per-VM backup is declared in tfvars (`backup = { storage = "pbs-local" }`)
   and created by Terraform (`proxmox_backup_job`) — one job per VM.
 - Users/groups/password/keys/sshd-hardening are injected at creation by the
   cloud-init user-data snippet (see below), including the `iac` automation
   account on Debian-family VMs when `iac_ssh_pubkey_file` is configured.
-- `make config` uses the PVE inventory plus `ansible/inventory/vms.yml`; the module
+- `make configure` uses the PVE inventory plus `ansible/inventory/vms.yml`; the module
   list lives in `host_vars/<pve-host>/vms/<guest>/main.yml` and the guest
   connection identity in `inventory/group_vars/vms/main.yml` (the private key
   path is reused from the PVE host). It is idempotent; a second run is
@@ -454,7 +455,7 @@ make nixos-images  # NixOS images only (control-node Nix builder)
 
 **Path D — full converge**
 ```bash
-make deploy    # host-bootstrap (PVE host) + apply (Terraform VMs)
+make deploy    # pve (PVE host baseline) + create (Terraform VMs)
 ```
 
 ## CI & Releases
@@ -511,7 +512,7 @@ PVE host or VMs.
   every new shell reconnects to the one long-running agent. Without the block,
   the relevant Make targets still prepare the agent themselves.
 - **Proactive prepare + retry:** every SSH-consuming target runs the shared
-  `scripts/run-with-ssh-agent.sh` wrapper. Terraform (`apply`/`destroy`) forces
+  `scripts/run-with-ssh-agent.sh` wrapper. Terraform (`create`/`destroy`) forces
   the prepare; Ansible targets gate it on the internal `agent-needed` probe
   (start the agent only when a configured key's permissions would be refused).
   The wrapper retries once on a refused-key failure as a safety net.
@@ -531,7 +532,7 @@ PVE host or VMs.
 - **Troubleshoot:** `keychain list` (loaded identities), `keychain inspect`
   (state snapshot), `keychain agent stop --all` (stop), `keychain wipe` (evict
   identities).
-- **Interop:** `make apply` / `destroy` / `pve` / `host-bootstrap` /
+- **Interop:** `make create` / `destroy` / `pve` /
   `nixos-images` prepare the agent through the shared wrapper, so they work even
   if your shell has not yet run the `.bashrc` block.
 
@@ -583,7 +584,7 @@ snippet as plaintext. Terraform hashes them at plan time (SHA-512 crypt, `$6$…
 via `modules/node/scripts/hash_password.py` (needs `python3` + `openssl` on the
 control node) with a deterministic per-VM salt, and the user-data uses
 `hashed_passwd` (cloud-init) / `passwd` (FreeBSD nuageinit). The plaintext still
-lives in `terraform/envs/<unit>/terraform.tfvars` and in the Terraform **state** — protect those with
+lives in `terraform/envs/<CLUSTER>/terraform.tfvars` and in the Terraform **state** — protect those with
 state encryption (see "Secrets & State") and prefer SSH keys over passwords.
 
 ## VM base images (Terraform image catalog)
@@ -594,7 +595,7 @@ nixos-images` builds it, see below). The catalog is `vm_images` in
 `terraform/stacks/cluster/images.tf`; each VM picks one with `vms.<name>.image`.
 
 ```hcl
-# terraform/envs/<unit>/terraform.tfvars
+# terraform/envs/<CLUSTER>/terraform.tfvars
 vms = {
   web-01 = { vm_id = 401, node_name = "pve-a", image = "debian-13-generic", cores = 2, memory_mb = 2048 }
   db-01  = { vm_id = 402, node_name = "pve-a", image = "debian-13-generic", cores = 4, memory_mb = 8192 }
@@ -744,10 +745,11 @@ Two modes (each VM sets EXACTLY ONE of `vms.<name>.image` / `vms.<name>.nixos`):
 
 ## Terraform: choosing an image per VM + precheck
 
-Terraform never builds templates — it imports cloud images directly. The per-unit
-topology is NOT hand-written: the pve role's base slice generates, per unit, the
-gitignored `terraform/envs/<unit>/inventory.auto.tfvars` (auto-loaded by
-Terraform/Terragrunt) with the unit's single `endpoint` + its `nodes` map, from
+Terraform never builds templates — it imports cloud images directly. The
+per-cluster topology is NOT hand-written: the pve role's base slice generates,
+per cluster, the gitignored `terraform/envs/<CLUSTER>/inventory.auto.tfvars`
+(auto-loaded by Terraform/Terragrunt) with the cluster's single `endpoint` + its
+`nodes` map, from
 the PVE inventory (`ansible_host`, `vm_storage_id`, host/group var
 `terraform_env`).
 
@@ -761,10 +763,10 @@ the PVE inventory (`ansible_host`, `vm_storage_id`, host/group var
   exist (for prepared images). `terraform_data.image_prepare` then prepares
   archives on the host before the VM imports them.
 
-The generated `terraform/envs/<unit>/inventory.auto.tfvars` (do not edit) looks like:
+The generated `terraform/envs/<CLUSTER>/inventory.auto.tfvars` (do not edit) looks like:
 
 ```hcl
-# One unit has exactly one endpoint (the cluster leader, or the single node).
+# One cluster has exactly one endpoint (the cluster leader, or the single node).
 endpoint = "https://192.0.2.10:8006/"
 
 nodes = {
@@ -775,13 +777,13 @@ nodes = {
 }
 ```
 
-And `terraform/envs/<unit>/terraform.tfvars` only keeps the per-VM business data (see "VM base images"
+And `terraform/envs/<CLUSTER>/terraform.tfvars` only keeps the per-VM business data (see "VM base images"
 above for the full example).
 
 ## Secrets & State (Terraform / OpenTofu)
 
 The `admin_user` / `admin_password` / `root_password` variables are `sensitive` (display
-redaction **only**): they stay plaintext in the gitignored `terraform/envs/<unit>/terraform.tfvars` and
+redaction **only**): they stay plaintext in the gitignored `terraform/envs/<CLUSTER>/terraform.tfvars` and
 in the local state. `ephemeral` + write-only cannot be used here because
 bpg/proxmox has no write-only attribute for the cloud-init snippet / VM user
 fields. See
@@ -791,7 +793,7 @@ tools as follows:
 **OpenTofu — client-side state/plan encryption (recommended).**
 
 - `terraform/root.hcl` renders `encryption.auto.tofu` (at `make init`) into the
-  unit's Terragrunt working copy (`.terragrunt-cache/…`, gitignored) from the
+  cluster's Terragrunt working copy (`.terragrunt-cache/…`, gitignored) from the
   committed `terraform/templates/encryption.pbkdf2.tofu.tpl` template. It enables AES-GCM
   state/plan encryption with a PBKDF2 key. Because it is a `.tofu` file,
   OpenTofu loads it while **Terraform ignores it entirely** — same config tree,
@@ -811,7 +813,7 @@ tools as follows:
 
   ```bash
   make plan TF_BACKEND=tofu
-  make apply TF_BACKEND=tofu
+  make create TF_BACKEND=tofu
   ```
 - **Migrating an existing plaintext state** (one-time): use the dedicated
   fallback template, then switch back to the enforced one. `make` regenerates
@@ -820,7 +822,7 @@ tools as follows:
 
   ```bash
   make init TF_BACKEND=tofu STATE_ENC=pbkdf2-migrate
-  make apply TF_BACKEND=tofu STATE_ENC=pbkdf2-migrate   # writes the state encrypted
+  make create TF_BACKEND=tofu STATE_ENC=pbkdf2-migrate   # writes the state encrypted
   make init TF_BACKEND=tofu                              # back to enforced pbkdf2
   ```
 
@@ -850,7 +852,7 @@ export BAO_ADDR=https://bao.example.lan:8200
 export BAO_TOKEN=<token with datakey + decrypt on the key>
 # first time over an existing plaintext state:
 make init  TF_BACKEND=tofu STATE_ENC=openbao-migrate
-make apply TF_BACKEND=tofu STATE_ENC=openbao-migrate
+make create TF_BACKEND=tofu STATE_ENC=openbao-migrate
 make init  TF_BACKEND=tofu STATE_ENC=openbao
 ```
 
@@ -872,7 +874,7 @@ as a `fallback`, so nothing is lost; all verified end-to-end):
 | OpenBao → PBKDF2 | `STATE_ENC=openbao-to-pbkdf2` | `STATE_ENC=pbkdf2` |
 
 Run `make init TF_BACKEND=tofu STATE_ENC=<transition>` then
-`make apply TF_BACKEND=tofu STATE_ENC=<transition>` for the transition, then
+`make create TF_BACKEND=tofu STATE_ENC=<transition>` for the transition, then
 `make init TF_BACKEND=tofu STATE_ENC=<target>` to enforce the target. A mismatch
 (e.g. the enforced PBKDF2 config against an OpenBao-encrypted state) fails
 decryption by design — use the transition template. Terraform can only consume
@@ -883,12 +885,12 @@ state is protected only by a backend with encryption at rest (e.g. S3 `encrypt`
 + access control). Keep secrets out of Git and prefer a remote backend.
 
 **State backend (optional).** Default is `local` (state under
-`terraform/envs/<unit>/state/`); remote is opt-in:
+`terraform/envs/<CLUSTER>/state/`); remote is opt-in:
 
 ```bash
 cp terraform/backends/s3.tfbackend.example terraform/backends/s3.tfbackend  # fill in
-make init  CLUSTER=pve_cluster_1 STATE_BACKEND=s3   # root.hcl generates the unit backend, then init
-make apply CLUSTER=pve_cluster_1 STATE_BACKEND=s3
+make init  CLUSTER=pve_cluster_1 STATE_BACKEND=s3   # root.hcl generates the cluster backend, then init
+make create CLUSTER=pve_cluster_1 STATE_BACKEND=s3
 ```
 
 `STATE_BACKEND=s3` covers AWS S3 **and** any S3-compatible store (MinIO, Ceph RGW,
@@ -940,7 +942,7 @@ is gitignored; `make restore` restores the correct one for `TF_BACKEND`
     ignore is a no-op for them.
   - `started` is operator-owned: `vms.<name>.started` (`"true"` | `"false"` |
     `"ignored"`) only selects the power state at **creation**. Afterwards a
-    manual start/shutdown is never reverted by `make apply`; autostart on host
+    manual start/shutdown is never reverted by `make create`; autostart on host
     boot is `on_boot`. See `docs/terraform-vms.md` -> Power state.
 - **Scope**: Terraform manages the PVE-level VM definition (hardware, cloud-init
   payload). It does **not** manage anything inside the guest (packages, services,
@@ -1058,7 +1060,7 @@ The pve role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:
 - the **`iac@pve` bootstrap API token**, granted a least-privilege
   **custom role** (`TerraformProvisioner`: all VM.* + Datastore.* + `Sys.Audit`;
   the provider manages no RBAC, so no `Permissions.Modify`), persisting the
-  secret to the gitignored `terraform/envs/<unit>/ansible.auto.tfvars` (auto-loaded by
+  secret to the gitignored `terraform/envs/<CLUSTER>/ansible.auto.tfvars` (auto-loaded by
   Terraform) and printing it once. Terraform only consumes it.
 - the operator **`<ssh_identities.admin.user>@pam`** identity -> Administrator
   (ACL at `/`), created only when `create_admin_account` is set (the admin
@@ -1165,7 +1167,7 @@ pvesh get /cluster/mapping/{pci,usb} --output-format json
         ▼  stdin {"pci":[...], "usb":[...]}
 roles/host/files/mapping_bridge.py   (control node, stdlib only)
         ▼
-terraform/envs/<unit>/passthrough.auto.tfvars.json   { "pci_mappings": {...}, "usb_mappings": {...} }
+terraform/envs/<CLUSTER>/passthrough.auto.tfvars.json   { "pci_mappings": {...}, "usb_mappings": {...} }
         ▼  Terraform auto-loads *.auto.tfvars.json
 var.pci_mappings / var.usb_mappings -> modules/node
         ▼
@@ -1622,7 +1624,7 @@ After the PBS side is ready:
 
 2. **Per-VM backup jobs** (Terraform, `proxmox_backup_job`): declare a
    `backup = { storage = ..., schedule?, keep_daily?, keep_weekly?,
-   keep_monthly? }` block on the VM in `terraform/envs/<unit>/terraform.tfvars`
+   keep_monthly? }` block on the VM in `terraform/envs/<CLUSTER>/terraform.tfvars`
    (`vms` map). Use `pbs-local` for the local datastore. Defaults: snapshot/zstd,
    nightly `02:00` (PVE systemd-calendar event, NOT cron), GFS retention
    (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`). Omit the block → no
@@ -1658,8 +1660,8 @@ they are configured by the `pve` role.
   (e.g. `host_vars/example/vault.yml.example`).
 
 ```bash
-make prep   # generate the 256-bit vault password (once)
-# BACK UP the password: cat ~/.config/projects/proxmox-iac/ansible_vault_password
+# The 256-bit password is created by the first prep/edit/view; back it up:
+cat ~/.config/projects/proxmox-iac/ansible_vault_password
 make view HOST=<host>
 ```
 
@@ -1681,7 +1683,7 @@ Safety notes:
 ## Manual verification on a disposable host
 
 The cases `tests/` cannot cover: they need a real PVE host, the provider API and
-destructive steps. Run them on a disposable host (or throwaway cluster unit) with
+destructive steps. Run them on a disposable host (or a throwaway cluster) with
 its own Terraform state backend and a dedicated `iac@pve` token, read-only checks
 first, destructive ones last, and evidence under
 `/tmp/opencode/test-run-<stamp>/artifacts/<case>/`, redacted. The expected result
@@ -1689,14 +1691,14 @@ is the contract — a deviation is a defect to record, not a reason to skip.
 
 ### Terraform
 
-- [ ] `make init` + `make plan` on a fresh unit produce the expected resource set;
-      `make apply` creates it and a second `make plan` is empty.
+- [ ] `make init` + `make plan` on a fresh cluster produce the expected resource set;
+      `make create` creates it and a second `make plan` is empty.
 - [ ] `terraform.tfvars.example` covers every operator variable (`make lint` runs
       `audit_tfvars.py`); the real `terraform.tfvars` and the bootstrap
       `*.auto.tfvars` stay gitignored.
 - [ ] State is encrypted and locked as documented; `make save` / `make
       restore` round-trip without touching the resources.
-- [ ] A `destroy` of the test unit removes every resource it created (no orphaned
+- [ ] A `destroy` of the test cluster removes every resource it created (no orphaned
       disks, bridges or tokens) and leaves the rest of the cluster alone.
 - [ ] `make fmt` and `terraform validate` are clean after a documented knob change.
 
@@ -1716,12 +1718,12 @@ is the contract — a deviation is a defect to record, not a reason to skip.
       reachable over SSH, and a second run reports no change.
 - [ ] Cloud-init runs (user, keys, network) and a resized VM picks up the new
       memory/cores after the documented restart.
-- [ ] `make config` converges the guest runtime modules (storage, network, gpu) and
+- [ ] `make configure` converges the guest runtime modules (storage, network, gpu) and
       a second run is `changed=0`.
 - [ ] A GPU passthrough VM's `gpu` module converges and `nvidia-smi` works after
       the documented reboot.
 - [ ] The documented backup path produces a guest backup that can be restored into
-      the test unit.
+      the test cluster.
 - [ ] `make lint` and `make test` are green; `git ls-files` shows only `example/`
       under `ansible/inventory/host_vars`.
 - [ ] `AGENTS.md`, `docs/` and this runbook match observed behaviour; a

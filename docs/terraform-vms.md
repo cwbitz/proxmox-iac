@@ -91,7 +91,7 @@ creation. Two independent knobs:
 
 Because the resource ignores `started` after creation (a static
 `ignore_changes` entry, so it applies to every VM), a VM started or stopped by
-hand — in the UI or with `qm start/stop` — is left alone by `make apply`. A
+hand — in the UI or with `qm start/stop` — is left alone by `make create`. A
 rebuild (`vm_id`/image change) applies `started` again, as creation.
 
 Use `on_boot = false` + `started = "ignored"` for a VM the operator switches on
@@ -201,7 +201,7 @@ Terraform's control.
     Cloud-init families only (debian/rhel/suse/arch/kali/nixos); `none` /
     `freebsd` (nuageinit) / `windows` (cloudbase-init) are rejected by a
     plan-time validation. **Idempotent guest runtime configuration belongs in
-    the optional guest layer** (`make config`, `ansible/roles/vm`, modules selected
+    the optional guest layer** (`make configure`, `ansible/roles/vm`, modules selected
     per VM in `host_vars/<pve-host>/vms/<guest>/main.yml`), not in
     `extra_runcmd`. The `gpu` module owns the verified NVIDIA RTX 3050
     [10de:2582] recipe on Debian (driver + nvidia-smi + nvidia-container-toolkit

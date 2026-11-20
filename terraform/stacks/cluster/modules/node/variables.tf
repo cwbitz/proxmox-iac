@@ -155,7 +155,7 @@ variable "vms" {
     }))
     packages = optional(list(string))
     # Ad-hoc first-boot commands appended to the base runcmd (single document).
-    # Idempotent runtime configuration belongs in the guest layer (`make config`).
+    # Idempotent runtime configuration belongs in the guest layer (`make configure`).
     extra_runcmd           = optional(list(string), [])
     admin_user             = optional(string)
     admin_password         = optional(string)

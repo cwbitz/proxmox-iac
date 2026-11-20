@@ -72,9 +72,9 @@ contract for the Ansible side live here; procedures are in `runbooks.md`.
   solution (auto-installed to `~/.local/bin/keychain` by `make install`; version
   + SHA256 pinned in `keychain.pin`, tracked by Renovate; a failed download
   exits loudly so the operator can fetch the asset manually and re-run).
-  Terraform targets (`apply`/`destroy`) force a
+  Terraform targets (`create`/`destroy`) force a
   proactive agent prepare; Ansible targets
-  (`host-bootstrap`/`pve`/`upgrade`/`nixos-images`) probe the configured
+  (`pve`/`upgrade`/`nixos-images`) probe the configured
   private-key permissions and only start the agent when OpenSSH would refuse one
   (e.g. the WSL `/mnt/c` mount). Every SSH-consuming target is wrapped by the
   shared, project-agnostic `scripts/run-with-ssh-agent.sh`, which retries once on

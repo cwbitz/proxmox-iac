@@ -98,17 +98,17 @@ define SSH_AGENT_PREPARE
 endef
 
 HELP_TARGETS := install prep key edit view \
-                pve create config deploy \
-                init plan apply destroy restore save \
+                pve create configure deploy \
+                init plan destroy restore save \
                 help
 
-.PHONY: help restore save key init fmt plan apply destroy tf-lint tf-docs \
-        agent-setup install prep bootstrap hostkeys create config pve upgrade deploy \
+.PHONY: help restore save key init fmt plan destroy tf-lint tf-docs \
+        agent-setup install prep bootstrap hostkeys create configure pve upgrade deploy \
         nixos-images nixos-sync ssh-agent-load vault-init edit view
 
 .PHONY: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections \
         ensure-keychain keychain-fetch verify-keychain-pin lint \
-        agent-needed agent-fallback agent-ensure
+        agent-needed agent-prepare
 
 help: ## Show this help
 	@printf '\nUsage: make <target> [VAR=value ...]\n\n'
@@ -152,13 +152,14 @@ tf-docs: ## Regenerate the node module README (terraform-docs)
 plan: init ## Plan the unit (does not touch anything)
 	terragrunt --working-dir $(UNIT_DIR) run -- plan
 
-apply: agent-ensure init ## Apply the unit (creates VMs + backup jobs)
-	@$(SSH_AGENT_RUN) terragrunt --working-dir $(UNIT_DIR) run -- apply -auto-approve
-
-destroy: agent-ensure init ## Destroy all resources of the unit
+destroy: agent-prepare init ## Destroy all resources of the unit
 	@$(SSH_AGENT_RUN) terragrunt --working-dir $(UNIT_DIR) run -- destroy
 
-bootstrap: vault-init rebuild-reset validate-knobs install hostkeys agent-fallback ## Bootstrap: probe root/iac and create the iac automation account; HOST=<name>, TAGS=<tags>
+create: agent-prepare init ## Create the cluster's VMs and per-VM backup jobs
+	@$(SSH_AGENT_RUN) terragrunt --working-dir $(UNIT_DIR) run -- apply -auto-approve
+	@echo "create done: VMs and per-VM backup jobs applied"
+
+bootstrap: vault-init rebuild-reset validate-knobs install hostkeys agent-prepare ## Bootstrap: probe root/iac and create the iac automation account; HOST=<name>, TAGS=<tags>
 	@echo ""
 	@echo "!! Bootstrap probes each PVE host: root password -> root agent key -> iac password -> iac agent key"
 	@echo "!! Root PASSWORD (fresh host): vault_host_root_password in host_vars/<host>/vault.yml"
@@ -170,11 +171,15 @@ pve: bootstrap ## PVE host (iac bootstrap + base, upgrade, NUT, PBS-local + stor
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml $(ANSIBLE_FLAGS)
 
 
-config: ## VM runtime config over SSH (optional guest layer; hosts.yml + inventory/vms.yml)
-	$(ANS_PLAY) -i $(INV) -i $(ANS_DIR)/inventory/vms.yml $(ANS_DIR)/playbooks/vms.yml
-
-create: apply ## Create VMs + per-VM backup jobs (equivalent to `apply`; Terraform cloud-init injects users/groups/keys/hardening)
-	@echo "create done: VMs created; backup jobs + RBAC managed by Terraform"
+configure: ## VM runtime config over SSH (optional guest layer; hosts.yml + inventory/vms.yml)
+	@set -e; \
+	if [ -n "$(HOST)" ]; then \
+		guests="$$(ansible-inventory -i $(ANS_DIR)/inventory/vms.yml --list \
+			| HOSTS='$(HOST_LIST)' python3 -c 'import json,os,sys; sel=set(os.environ["HOSTS"].split()); hv=json.load(sys.stdin).get("_meta",{}).get("hostvars",{}); print(",".join(sorted(n for n,v in hv.items() if v.get("pve_host") in sel)))')"; \
+		test -n "$$guests" || { echo "ERROR: HOST='$(HOST)' owns no guest in $(ANS_DIR)/inventory/vms.yml (check the pve_host entries)." >&2; exit 1; }; \
+		limit="--limit $$guests"; \
+	else limit=""; fi; \
+	$(ANS_PLAY) -i $(INV) -i $(ANS_DIR)/inventory/vms.yml $(ANS_DIR)/playbooks/vms.yml $$limit
 
 keychain-fetch:
 	@set -e; \
@@ -234,12 +239,11 @@ ssh-agent-load: ensure-keychain ## Load the PVE OS-user private keys into the Ke
 agent-needed: vault-init
 	@$(SSH_AGENT_PROBE)
 
-agent-fallback: ensure-keychain
+agent-prepare: ensure-keychain
 	$(SSH_AGENT_PREPARE)
 
-agent-ensure: ensure-keychain
-	$(SSH_AGENT_PREPARE)
-agent-ensure: SSH_AGENT_FORCE := 1
+create: SSH_AGENT_FORCE := 1
+destroy: SSH_AGENT_FORCE := 1
 
 SSHPASS_BIN  ?= $(HOME)/.local/bin/sshpass
 
@@ -437,7 +441,7 @@ nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignore
 		--tg terragrunt --unit-dir $(UNIT_DIR) \
 		--out $(ANS_DIR)/nix-flake/generated/vms.json
 
-nixos-images: vault-init install nixos-sync agent-fallback ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import
+nixos-images: vault-init install nixos-sync agent-prepare ## Build NixOS images (shared + per-VM) in a disposable builder LXC and place them for Terraform import
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos_templates.yml $(ANSIBLE_FLAGS)
 
 prep: vault-init ## Scaffold one PVE host: host_vars/<HOST> + the cluster policy + the inventory entry (HOST default pve-node-1, IP default CHANGE_ME_HOST_IP, CLUSTER default pve_cluster_1), FORCE=1 replaces an existing entry
@@ -512,7 +516,7 @@ view: vault-init ## View a per-host vault (read-only; HOST=, auto when a single 
 			|| { printf '%s\n' "$(VAULT_PASSWORD_HINT)" >&2; exit 1; }; \
 	else cat "$$f"; fi
 
-deploy: pve apply ## End-to-end: PVE host baseline -> Terraform apply; REBUILD=1 after a host rebuild
+deploy: pve create ## End-to-end: PVE host baseline -> Terraform apply; REBUILD=1 after a host rebuild
 	@echo "deploy done: PVE host + VM fleet provisioned"
 
 .PHONY: validate-knobs

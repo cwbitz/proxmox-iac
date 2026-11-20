@@ -10,7 +10,7 @@
 # User-facing knobs live in `variables.tf`.
 
 variable "api_token" {
-  description = "Auto-filled by `make host-bootstrap` into the unit's gitignored ansible.auto.tfvars. DO NOT SET. Falls back to env PROXMOX_VE_API_TOKEN."
+  description = "Auto-filled by `make pve` into the unit's gitignored ansible.auto.tfvars. DO NOT SET. Falls back to env PROXMOX_VE_API_TOKEN."
   type        = string
   sensitive   = true
   default     = ""

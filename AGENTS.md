@@ -177,30 +177,28 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
 ## Commands (automation paths)
 
 - **Automation paths** are named end-to-end flows, one Make target each
-  (`host-bootstrap`, `create`, `config`, `deploy`), documented in
+  (`pve`, `create`, `configure`, `deploy`), documented in
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
-  decoupled: `host-bootstrap` (Ansible: base + upgrade + NUT + PBS)
-  runs before `create` (Terraform: create VMs + backup jobs; `create` is an
-  alias of `apply`); `config` then applies the guest runtime modules over SSH.
-  `deploy` = `host-bootstrap` + `apply`. The Ansible half (`bootstrap`, `pve`,
-  `host-bootstrap`, `nixos-templates`) accepts `HOST=<name>` (comma-separated for
-  several) and passes `--limit '<HOST>:localhost'`, so `make deploy HOST=pve-1`
-  reaches one PVE host while `apply` still runs the Terraform unit; `hostkey-init`
-  follows the same selection. `CLUSTER=<name>` (default `pve_cluster_1`) names the
-  cluster unit: it selects both `terraform/envs/<CLUSTER>/` and the Ansible
-  inventory group `group_vars/<CLUSTER>/`, and `host-init HOST=<host>
-  CLUSTER=<cluster>` scaffolds a host into that cluster. `make install` is
-  the single control-node dependency entry point and calls the internal
-  `ensure-*` targets (`ensure-python` / `ensure-sshpass` / `ensure-passlib` /
-  `ensure-ansible-collections` / `ensure-keychain`), failing loudly if a
-  dependency cannot be provisioned; the `check-*` / `keychain-fetch` /
-  `verify-keychain-pin` targets are internal helpers, not part of the public
-  API (`make help` lists only the public targets). Every SSH-consuming target is
-  wrapped by the shared `scripts/run-with-ssh-agent.sh`: it sources the prepared
-  agent (internal `agent-fallback`, forced for Terraform and gated on the
-  `agent-needed` permission probe for Ansible) and retries once on a refused-key
-  failure. The agent is started/reused by the Make targets themselves
-  (`keychain agent start --eval`), so no manual `eval` is needed.
+  decoupled: `pve` (Ansible: base + upgrade + NUT + PBS) runs before `create`
+  (Terraform: VMs + per-VM backup jobs); `configure` then applies the guest
+  runtime modules over SSH. `deploy` = `pve` + `create`. The Ansible half
+  (`bootstrap`, `pve`, `deploy`, `nixos-images`) accepts `HOST=<name>`
+  (comma-separated for several) and passes `--limit '<HOST>:localhost'`, so
+  `make deploy HOST=pve-1` reaches one PVE host while `create` still runs the
+  Terraform part; `hostkeys` follows the same selection. `CLUSTER=<name>`
+  (default `pve_cluster_1`) names the cluster: it selects both
+  `terraform/envs/<CLUSTER>/` and the Ansible inventory group
+  `group_vars/<CLUSTER>/`, and `prep HOST=<host> CLUSTER=<cluster>` scaffolds a
+  host into that cluster. `make install` is the single control-node dependency
+  entry point and calls the internal `ensure-*` targets (`ensure-python` /
+  `ensure-sshpass` / `ensure-passlib` / `ensure-ansible-collections` /
+  `ensure-keychain`), failing loudly if a dependency cannot be provisioned.
+- Every SSH-consuming target is wrapped by the shared
+  `scripts/run-with-ssh-agent.sh`: it sources the prepared agent (internal
+  `agent-prepare`, forced for Terraform and gated on the `agent-needed`
+  permission probe for Ansible) and retries once on a refused-key failure. The
+  agent is started/reused by the Make targets themselves (`keychain agent
+  start --eval`), so no manual `eval` is needed.
 
 ## Secrets & Local Files (Mandatory)
 
@@ -384,11 +382,11 @@ Two layers, and only one of them is executable:
 ## Rebuilt hosts
 
 A reinstalled host changes its SSH host key, and the cached facts belong to the
-old machine. Run the first deploy with `REBUILD=1`: `bootstrap`, `host-bootstrap` and `deploy` then accept the
+old machine. Run the first deploy with `REBUILD=1`: `bootstrap`, `pve` and `deploy` then accept the
 changed key (printing the fingerprint), drop `.cache/facts`, back the target
 host's `vault.yml` up under `backup/vaults/<host>/` and prune the PVE exporter
 token the old host created (`vault_pve_exporter_token_secret`).
-`dry-run` and `host-bootstrap` never prune; the backup under
+`REBUILD_PRUNE_SECRETS=0` keeps the vault untouched; the backup under
 `backup/vaults/<host>/` is the recovery path. `REBUILD` is not a replacement for
 `FORCE` (the single, fingerprint-verified override). The
 convention is documented in `ansible-scaffold/docs/rebuild.md`.
