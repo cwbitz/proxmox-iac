@@ -24,7 +24,7 @@ STATE_KEY_FILE ?= $(HOME)/.config/projects/proxmox-iac/state_encryption_passphra
 STATE_ENC ?= pbkdf2
 export STATE_ENC
 
-TF_TOOL       := $(notdir $(ENGINE))
+TF_TOOL       := $(notdir $(TF_BACKEND))
 TF_LOCK       := $(UNIT_DIR)/.terraform.lock.hcl
 TF_LOCK_SAVED := $(TF_DIR)/.terraform.lock.hcl.$(if $(filter tofu,$(TF_TOOL)),opentofu,terraform)
 ifeq ($(TF_TOOL),tofu)
@@ -140,7 +140,7 @@ init: restore ## Init the unit; TF_BACKEND=terraform|tofu, STATE_BACKEND=local|s
 	terragrunt --working-dir $(UNIT_DIR) run -- init
 
 fmt: ## Format all Terraform code + Terragrunt HCL
-	$(ENGINE) fmt -recursive $(TF_DIR)
+	$(TF_BACKEND) fmt -recursive $(TF_DIR)
 	cd $(TF_DIR) && terragrunt hcl format
 
 tf-lint: ## Lint Terraform (tflint; offline language ruleset)
