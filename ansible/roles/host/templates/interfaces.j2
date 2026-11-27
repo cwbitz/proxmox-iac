@@ -8,13 +8,19 @@ iface {{ uplink.name }} inet manual
 
 {% for bridge in host_network.bridges | default([]) %}
 auto {{ bridge.name }}
-iface {{ bridge.name }} inet manual
+iface {{ bridge.name }} inet {{ 'static' if (bridge.address | default('', true) | string | trim | length) > 0 else 'manual' }}
     bridge-ports {{ bridge.ports | join(' ') }}
     bridge-stp off
     bridge-fd 0
 {% if bridge.vlan_aware | default(true) | bool %}
     bridge-vlan-aware yes
     bridge-vids {{ bridge.vids | default('2-4094') }}
+{% endif %}
+{% if (bridge.address | default('', true) | string | trim | length) > 0 %}
+    address {{ bridge.address }}
+{% if (bridge.gateway | default('', true) | string | trim | length) > 0 %}
+    gateway {{ bridge.gateway }}
+{% endif %}
 {% endif %}
 
 {% endfor %}
@@ -27,3 +33,4 @@ iface {{ vlan.parent }}.{{ vlan.id }} inet static
 {% endif %}
 
 {% endfor %}
+source /etc/network/interfaces.d/*

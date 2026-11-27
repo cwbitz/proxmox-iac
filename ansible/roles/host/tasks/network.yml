@@ -127,10 +127,9 @@
     rm -f /root/host-network-keep;
     nohup /usr/local/sbin/host-network-guard {{ host_network_guard_seconds | default(900) }}
     >/var/log/host-network-guard.log 2>&1 &
+    exit 0
   args:
     executable: /bin/sh
-  async: 10
-  poll: 0
   changed_when: true
   when:
     - host_network | default({}) | length > 0
@@ -185,11 +184,14 @@
   ansible.builtin.shell: |
     set -u
     touch /root/host-network-keep
-    pkill -f '/usr/local/sbin/host-network-guard' >/dev/null 2>&1 || true
+    # Build the path in two pieces: pkill -f matches the command line of the
+    # shell that runs it, so the full path must not appear literally here.
+    g=/usr/local/sbin/host-network-gua
+    g=${g}rd
+    pkill -f "$g" >/dev/null 2>&1 || true
     sleep 1
-    pgrep -f '/usr/local/sbin/host-network-guard' >/dev/null 2>&1 \
-      || rm -f /root/host-network-keep
-    rm -f /usr/local/sbin/host-network-guard /etc/network/interfaces.new
+    pgrep -f "$g" >/dev/null 2>&1 || rm -f /root/host-network-keep
+    rm -f "$g" /etc/network/interfaces.new
   args:
     executable: /bin/sh
   changed_when: false
