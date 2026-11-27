@@ -49,14 +49,18 @@ $(if $(word 2,$(HOST)),$(error HOST must be comma-separated literal host names (
 HOST_LIST = $(strip $(subst $(comma), ,$(HOST)))
 HOST_ARG = $(if $(HOST),--limit '$(HOST):localhost',)
 HOST_SINGLE_GUARD = test "$$(printf '%s' '$(HOST_LIST)' | wc -w)" -le 1 || { echo "ERROR: this target needs exactly one HOST; got '$(HOST)'." >&2; exit 2; }
+DEPLOY_GROUP := all_clusters
+DEPLOY_HOSTS  = $(if $(HOST),$(HOST),$(shell python3 $(CURDIR)/scripts/deploy_hosts.py $(INV) $(DEPLOY_GROUP) 2>/dev/null))
+DEPLOY_ARG    = $(if $(DEPLOY_HOSTS),--limit '$(DEPLOY_HOSTS):localhost',)
 EFFECTIVE_HOST = $(if $(HOST),$(HOST),$(shell ansible-inventory -i $(INV) --list 2>/dev/null | python3 -c 'import json,sys; h=list(json.load(sys.stdin).get("_meta",{}).get("hostvars",{}) or {}); print(h[0] if len(h)==1 else "")'))
+INVENTORY_HOST_COUNT = $(or $(shell ansible-inventory -i $(INV) --list 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("_meta",{}).get("hostvars",{}) or {}))' 2>/dev/null),0)
 
 $(foreach v,HOST IP CLUSTER,$(if $(filter environment,$(origin $(v))),$(warning $(v) is inherited from the environment; pass $(v)=... explicitly if unintended)))
 
 VAULT_PASSWORD_HINT := ERROR: Ansible Vault cannot decrypt this file - the password in $(ANSIBLE_VAULT_PASSWORD_FILE) is missing or incorrect. Restore the original password, or re-encrypt the vault file with the current one.
 
 TAGS_ARG = $(if $(TAGS),--tags $(TAGS),)
-ANSIBLE_FLAGS = $(HOST_ARG) $(TAGS_ARG)
+ANSIBLE_FLAGS = $(DEPLOY_ARG) $(TAGS_ARG)
 
 KEYCHAIN_PIN     := $(CURDIR)/keychain.pin
 KEYCHAIN_VERSION := $(shell awk '!/^#/ && NF {print $$1; exit}' $(KEYCHAIN_PIN))
@@ -163,6 +167,7 @@ create: agent-prepare init ## Create the cluster's VMs and per-VM backup jobs
 	@echo "create done: VMs and per-VM backup jobs applied"
 
 bootstrap: vault-init rebuild-reset validate-knobs install hostkeys agent-prepare ## Bootstrap: probe root/iac and create the iac automation account; HOST=<name>, TAGS=<tags>
+	@test -n "$(DEPLOY_HOSTS)" || { echo "ERROR: every host is is_test_host: true; pass HOST=<name> to target a test host deliberately." >&2; exit 1; }
 	@echo ""
 	@echo "!! Bootstrap probes each PVE host: root password -> root agent key -> iac password -> iac agent key"
 	@echo "!! Root PASSWORD (fresh host): vault_host_root_password in host_vars/<host>/vault.yml"
@@ -401,7 +406,7 @@ hostkeys: vault-init
 	nh="$(KNOWN_HOSTS)"; mkdir -p "$$(dirname "$$nh")"; tmp=$$(mktemp); targets=$$(mktemp); tsv=$$(mktemp); pub=$$(mktemp); failures=0; \
 	trap 'rm -f "$$tmp" "$$targets" "$$tsv" "$$pub"' EXIT; \
 	if [ -f "$$nh" ]; then cp "$$nh" "$$tmp"; else : > "$$tmp"; fi; \
-	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/host_keys.yml -e host_keys_out="$$targets" -e host_keys_host='$(HOST)' >/dev/null; \
+	$(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/host_keys.yml -e host_keys_out="$$targets" -e host_keys_hosts='$(DEPLOY_HOSTS)' >/dev/null; \
 	python3 -c 'import json,sys; [print("{}\t{}\t{}".format(t["name"],t["host"],t["port"])) for t in json.load(open(sys.argv[1]))]' "$$targets" > "$$tsv"; \
 	mv "$$tsv" "$$targets"; \
 	test -s "$$targets" || { echo "ERROR: no hosts resolved from the inventory."; exit 1; }; \
@@ -448,7 +453,11 @@ nixos-images: vault-init install nixos-sync agent-prepare ## Build NixOS images 
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/nixos_templates.yml $(ANSIBLE_FLAGS)
 
 prep: vault-init ## Scaffold a PVE host: inventory entry, host_vars and cluster policy; HOST=<name> defaults to the single inventory host, else pve-node-1; FORCE=1 overwrites
-	@$(HOST_SINGLE_GUARD); host="$(HOST)"; host="$${host:-pve-node-1}"; \
+	@$(HOST_SINGLE_GUARD); host="$(EFFECTIVE_HOST)"; \
+	if [ -z "$$host" ] && [ "$(INVENTORY_HOST_COUNT)" -gt 1 ]; then \
+		echo "ERROR: $(INV) holds $(INVENTORY_HOST_COUNT) hosts; pass HOST=<name>." >&2; exit 1; \
+	fi; \
+	[ -n "$$host" ] || host="pve-node-1"; \
 	unit="$(CLUSTER)"; \
 	ip="$(IP)"; [ -n "$$ip" ] || ip="CHANGE_ME_HOST_IP"; \
 	[ -e $(INV) ] || { python3 $(CURDIR)/scripts/render_clean_template.py $(INV).example $(INV); echo "created $(INV) from example (comments stripped)"; }; \
@@ -519,7 +528,7 @@ view: vault-init ## Print one host's vault; HOST=<name> required when the invent
 			|| { printf '%s\n' "$(VAULT_PASSWORD_HINT)" >&2; exit 1; }; \
 	else cat "$$f"; fi
 
-deploy: pve create ## Converge the PVE host, then create the cluster's VMs; HOST=<name> narrows the Ansible half, REBUILD=1 after a rebuild
+deploy: pve create ## Converge the PVE host, then create the cluster's VMs; HOST=<name> narrows the Ansible half (test hosts are skipped unless named), REBUILD=1 after a rebuild
 	@echo "deploy done: PVE host + VM fleet provisioned"
 
 .PHONY: validate-knobs
