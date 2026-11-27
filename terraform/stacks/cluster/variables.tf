@@ -344,7 +344,6 @@ variable "vms" {
     # fallback image instead.
     nixos = optional(object({
       packages = optional(list(string), [])
-      docker   = optional(bool, true)
     }))
     # Optional package list override for the first-boot bootstrap (a per-family
     # default is used otherwise). Ignored by the nixos family (packages are

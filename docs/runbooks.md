@@ -193,10 +193,10 @@ cloud-init (per-OS family; empty => official sources):
   **package repos, not cloud images** (USTC returns `200` with 0 bytes for image
   paths), so every `vm_images` entry carries an explicit `url`. The `mirror_path`
   mechanism exists for a mirror that really hosts images.
-- **`vm_mirrors.docker_registry`** — Docker Hub registry mirrors for every VM
-  that runs a container engine. Docker families get
+- **`vm_mirrors.docker_registry`** — Docker Hub registry mirrors for
+  operator-installed container engines. If Docker is present, it reads
   `/etc/docker/daemon.json` (`registry-mirrors`); the **RHEL family** runs
-  **podman** (`podman-docker`, no Docker Engine), so it gets a podman drop-in
+  **podman**, so it gets a podman drop-in
   `/etc/containers/registries.conf.d/99-mirror.conf`
   (`[[registry]] location="docker.io"` + one `[[registry.mirror]]` per entry).
   Tested from a China-based guest (RTX host, Debian 13):
@@ -243,13 +243,12 @@ activation.
 Containers then use:
 
 ```bash
-docker run --runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
+docker run --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
 ```
 
-The `--gpus all` shorthand FAILS on this host with
-`nvidia-container-cli: initialization error: driver rpc error` (a toolkit +
-cgroup-v2 quirk of Debian's Docker 26.1.5; `no-cgroups = true` and CDI did not
-help).
+`--gpus all` works with the registered `nvidia` runtime on the host's Docker
+Engine (verified on the RTX 3050); `docker run --runtime=nvidia -e
+NVIDIA_VISIBLE_DEVICES=all ...` remains the explicit equivalent.
 
 #### Why the CUDA repo instead of Debian's `nvidia-detect`
 Debian's `nvidia-detect` only recommends among the branches packaged in the
@@ -299,8 +298,7 @@ A plain one-shot `nvidia-ctk runtime configure --runtime=docker` is **not**
 reliable on this host, for two independent reasons:
 
 - It can run before the base package install completes; an unrelated apt/dpkg
-  error (e.g. `docker-buildx` vs `docker-buildx-plugin`) aborts the block with
-  `set -e` before the registration line runs.
+  error aborts the block with `set -e` before the registration line runs.
 - `/etc/docker/daemon.json` is managed by the operator (outside this repo) and
   gets rewritten with `live-restore`, log-driver, metrics, ... which drops the
   `runtimes.nvidia` entry.
@@ -714,7 +712,7 @@ Two modes (each VM sets EXACTLY ONE of `vms.<name>.image` / `vms.<name>.nixos`):
 
 - **Shared fallback** — `vms.<name>.image = "nixos-generic"`: one image built
   from the `nixos_templates` shared flake output, used by every such VM.
-- **Dedicated per-VM image** — `vms.<name>.nixos = { packages, docker }`: its own
+- **Dedicated per-VM image** — `vms.<name>.nixos = { packages }`: its own
   image `<name>.img` containing the base tools + the listed nixpkgs packages,
   built from the flake's `nixosConfigurations.<name>` output.
 

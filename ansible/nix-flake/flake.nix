@@ -75,12 +75,7 @@
         '';
       };
 
-      # Container engine + CLI. nixpkgs' docker bundles the buildx/compose plugins
-      # and wires DOCKER_CLI_PLUGIN_DIRS, so `docker compose` / `docker buildx`
-      # work with no extra packages. `nixos.packages` adds extra nixpkgs
-      # attribute names (top-level attributes, e.g. "git", "jq").
       vmModule = vm: { pkgs, lib, ... }: {
-        virtualisation.docker.enable = vm.docker;
         # DHCP only when Terraform says the VM has no static IP+gateway (the
         # bridge's `dhcp`); a static VM must not get a second DHCP address on the
         # cloud-init-configured eth0. `or true` keeps a stale bridge working.
@@ -147,7 +142,6 @@
       };
 
       templateModule = { pkgs, ... }: {
-        virtualisation.docker.enable = true;
         # The shared fallback image always ships node_exporter (no per-VM toggle:
         # the image is shared). Use the first-class `nixos` block for per-VM
         # control. Its address is unknown at build time (one image serves every

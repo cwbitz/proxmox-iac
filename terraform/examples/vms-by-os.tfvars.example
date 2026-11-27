@@ -19,9 +19,8 @@
 #     stores only the SHA-512 crypt hash.
 #   * `packages` overrides the per-OS-family default bootstrap package list.
 #     The family default is the 8 base tools (wget/curl/sudo/vim/htop/rsync/
-#     qemu-guest-agent/ca-certificates) PLUS a container engine: `docker.io`
-#     (Debian/Ubuntu/Kali), `docker` (SUSE/Arch/FreeBSD), or `podman-docker`
-#     (RHEL family). The examples below list it explicitly.
+#     qemu-guest-agent/ca-certificates) only; container engines are
+#     operator-supplied and are not installed by this project.
 #   * prometheus-node-exporter is installed+enabled by default for every
 #     cloud-init VM (independent of `packages`), controlled by `node_exporter`
 #     (vm_defaults / per-VM). Set `node_exporter = false` to skip it. NixOS
@@ -123,7 +122,7 @@ vms = {
     # backup          = { storage = "pbs-local" }  # explicit job (overrides fleet default)
     # backup_enabled  = true   # use vm_backup_defaults (fleet storage/schedule/retention)
     # backup_enabled  = false  # opt OUT of the fleet-wide backup default
-    packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
+
   }
 
   # ==========================================================================
@@ -138,7 +137,7 @@ vms = {
     disk_size_gb = 12
     tags         = ["role-demo", "env-dev"]
     on_boot      = false
-    packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
+
   }
 
   # ==========================================================================
@@ -155,7 +154,7 @@ vms = {
     disk_size_gb = 26
     tags         = ["role-demo", "env-dev"]
     on_boot      = false
-    packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io"]
+
   }
 
   # ==========================================================================
@@ -170,7 +169,7 @@ vms = {
     disk_size_gb = 12
     tags         = ["role-demo", "env-dev"]
     on_boot      = false
-    packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
+
   }
 
   # ==========================================================================
@@ -185,7 +184,7 @@ vms = {
     disk_size_gb = 12
     tags         = ["role-demo", "env-dev"]
     on_boot      = false
-    packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
+
   }
 
   # ==========================================================================
@@ -201,7 +200,7 @@ vms = {
     disk_size_gb = 12
     tags         = ["role-demo", "env-dev"]
     on_boot      = false
-    packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker"]
+
   }
 
   # ==========================================================================
@@ -217,7 +216,7 @@ vms = {
     disk_size_gb = 12
     tags         = ["role-demo", "env-dev"]
     on_boot      = false
-    packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker"]
+
   }
 
   # ==========================================================================
@@ -233,7 +232,7 @@ vms = {
     disk_size_gb = 12
     tags         = ["role-demo", "env-dev"]
     on_boot      = false
-    packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker"]
+
   }
 
   # ==========================================================================
@@ -251,7 +250,7 @@ vms = {
     disk_size_gb = 12
     tags         = ["role-demo", "env-dev"]
     on_boot      = false
-    packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca_root_nss", "docker"]
+
   }
 
   # ==========================================================================

@@ -235,9 +235,9 @@ Terraform's control.
     per VM in `host_vars/<pve-host>/vms/<guest>/main.yml`), not in
     `extra_runcmd`. The `gpu` module owns the verified NVIDIA RTX 3050
     [10de:2582] recipe on Debian (driver + nvidia-smi + nvidia-container-toolkit
-    + a durable Docker runtime registration; reboot required; containers use
-    `--runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all`, as the `--gpus all`
-    shorthand hits a toolkit/cgroup-v2 quirk on Debian's Docker). AMD/Intel and
+    + a durable Docker runtime registration; reboot required; `--gpus all` works
+    with the current Docker Engine, and `--runtime=nvidia -e
+    NVIDIA_VISIBLE_DEVICES=all` remains the explicit equivalent). AMD/Intel and
     other OS/vendor examples are illustrative only.
 
 ## Secrets & state protection (Terraform / OpenTofu)
@@ -307,22 +307,14 @@ Terraform's control.
   (timezone / NTP / mirror / packages / qemu-guest-agent / a one-time machine-id) lives in
   the per-OS-family cloud-init user-data. The family default package list is the
   8 base tools (`wget` / `curl` / `sudo` / `vim` / `htop` / `rsync` /
-  `qemu-guest-agent` / `ca-certificates`) **plus a container engine and its
-  compose/builder CLI** chosen per family: `docker.io` + `docker-compose` +
-  `docker-buildx` (debian/ubuntu/kali; Debian-native `docker compose` / `docker
-  buildx` plugins, so a Docker host is usable without Docker CE), `docker` +
-  `docker-compose` + `docker-buildx` (suse/arch), `podman-docker` +
-  `podman-compose` + `buildah` (rhel — the RHEL repos ship no Docker engine, so
-  the docker CLI is a podman shim; podman has no buildx, `buildah` is the
-  builder), and `podman` + `buildah` + `sysutils/podman-compose` (freebsd —
-  installed by port origin because `podman-compose` ships as a Python-flavored
-  `py3XX-` package). NixOS is declarative: its image bakes
-  `virtualisation.docker.enable` (nixpkgs `docker` bundles the buildx/compose
-  plugins) + the base tools in `ansible/nix-flake`, so its Terraform-side
-  `packages` list is intentionally empty (ignored — NixOS packages come from the
-  image; use the first-class `vms.<name>.nixos` block (described above) for per-VM
-  packages). A per-VM `packages = [...]` overrides the family
-  list. FreeBSD 15.1 uses **nuageinit** (not
+  `qemu-guest-agent` / `ca-certificates`) only. Container engines (Docker or
+  podman) and their compose/builder CLIs are operator-supplied on the VM; this
+  project does not install or pin them, and the Debian cloud-init does not add a
+  Docker repository. NixOS is declarative: its image bakes the base tools in
+  `ansible/nix-flake`, so its Terraform-side `packages` list is intentionally
+  empty (ignored — NixOS packages come from the image; use the first-class
+  `vms.<name>.nixos` block (described above) for per-VM packages). A per-VM
+  `packages = [...]` overrides the family list. FreeBSD 15.1 uses **nuageinit** (not
   cloud-init): it needs a v2 network-config and writes the sshd hardening from
   `runcmd`; its base packages are installed with `pkg` and `qemu-guest-agent` is
   enabled (so `agent_enabled` is `true` like the other families). Never add a
@@ -339,7 +331,7 @@ Terraform's control.
   import. TWO modes: the **shared fallback**
   (`vms.<name>.image = "nixos-generic"`, one image from the `nixos_templates`
   shared flake output) and a **dedicated per-VM image** declared with the
-  first-class `vms.<name>.nixos = { packages, docker }` block (image
+  first-class `vms.<name>.nixos = { packages }` block (image
   `<name>.img`, built from the generated bridge
   `ansible/nix-flake/generated/vms.json`, which `make nixos-sync` writes
   from `terraform console`). Each VM MUST set EXACTLY ONE of

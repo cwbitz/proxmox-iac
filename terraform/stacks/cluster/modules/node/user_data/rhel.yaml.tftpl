@@ -35,9 +35,8 @@ write_files:
       PermitRootLogin ${permit_root_login}
 %{ endif }
 %{ if length(docker_registry_mirrors) > 0 }
-  # RHEL family runs the container engine via podman (the family installs
-  # `podman-docker`, NOT Docker Engine), so registry mirrors go to podman's
-  # registries.conf drop-in — a Docker daemon.json would be inert here.
+  # RHEL family runs the container engine via podman, so registry mirrors go to
+  # podman's registries.conf drop-in — a Docker daemon.json would be inert here.
   - path: /etc/containers/registries.conf.d/99-mirror.conf
     content: |
       # Managed by proxmox-iac (global vm_docker_registry_mirrors).

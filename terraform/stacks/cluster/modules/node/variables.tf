@@ -161,7 +161,6 @@ variable "vms" {
     # tools + these extra nixpkgs packages.
     nixos = optional(object({
       packages = optional(list(string), [])
-      docker   = optional(bool, true)
     }))
     packages = optional(list(string))
     # Ad-hoc first-boot commands appended to the base runcmd (single document).

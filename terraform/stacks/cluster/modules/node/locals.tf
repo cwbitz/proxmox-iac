@@ -89,27 +89,27 @@ locals {
     debian = {
       groups   = ["sudo"]
       shell    = "/bin/bash"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io", "docker-compose", "docker-buildx"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates"]
     }
     rhel = {
       groups   = ["wheel"]
       shell    = "/bin/bash"
-      packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman-docker", "podman-compose", "buildah"]
+      packages = ["epel-release", "sudo", "qemu-guest-agent", "wget", "curl", "vim-enhanced", "htop", "rsync", "ca-certificates", "podman", "podman-compose", "buildah"]
     }
     suse = {
       groups   = ["wheel"]
       shell    = "/bin/bash"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker", "docker-compose", "docker-buildx"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates"]
     }
     arch = {
       groups   = ["wheel"]
       shell    = "/bin/bash"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker", "docker-compose", "docker-buildx"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates"]
     }
     kali = {
       groups   = ["sudo"]
       shell    = "/bin/bash"
-      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates", "docker.io", "docker-compose", "docker-buildx"]
+      packages = ["sudo", "qemu-guest-agent", "wget", "curl", "vim", "htop", "rsync", "ca-certificates"]
     }
     freebsd = {
       groups = ["wheel"]
@@ -125,8 +125,8 @@ locals {
       # NixOS has no /bin/bash (only /bin/sh and /run/current-system/sw/bin/bash);
       # sshd refuses a user whose shell path does not exist.
       shell = "/run/current-system/sw/bin/bash"
-      # Declarative packages live in the flake (ansible/nix-flake): the image
-      # bakes virtualisation.docker (with buildx/compose) + the base tools.
+      # Declarative packages live in the flake (ansible/nix-flake); the image
+      # bakes the base tools.
       packages = []
     }
     windows = {

@@ -25,7 +25,7 @@ from pathlib import Path
 
 EXPR = (
     "jsonencode([for n, v in var.vms : "
-    "{ name = n, packages = v.nixos.packages, docker = v.nixos.docker, "
+    "{ name = n, packages = v.nixos.packages, "
     "node_exporter = coalesce(v.node_exporter, var.vm_defaults.node_exporter, true), "
     'ip = (v.ip_cidr == "" ? "" : split("/", v.ip_cidr)[0]), '
     'upgrade_policy = coalesce(v.upgrade_policy, var.vm_defaults.upgrade_policy, "off"), '
@@ -76,9 +76,6 @@ def normalize(vms: list) -> list:
         packages = vm.get("packages") or []
         if not isinstance(packages, list) or not all(isinstance(p, str) for p in packages):
             raise SystemExit(f"ERROR: {name}.nixos.packages must be a list of strings")
-        docker = vm.get("docker")
-        if not isinstance(docker, bool):
-            raise SystemExit(f"ERROR: {name}.nixos.docker must be a boolean")
         node_exporter = vm.get("node_exporter", True)
         if not isinstance(node_exporter, bool):
             raise SystemExit(f"ERROR: {name}.node_exporter must be a boolean")
@@ -103,7 +100,6 @@ def normalize(vms: list) -> list:
         out.append({
             "name": name,
             "packages": packages,
-            "docker": docker,
             "node_exporter": node_exporter,
             "ip": ip,
             "upgrade_policy": upgrade_policy,
