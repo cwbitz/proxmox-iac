@@ -3,6 +3,7 @@
   ansible.builtin.apt:
     name: sudo
     state: present
+    lock_timeout: "{{ package_lock_timeout }}"
 
 - name: Resolve which per-host user passwords to generate
   ansible.builtin.set_fact:

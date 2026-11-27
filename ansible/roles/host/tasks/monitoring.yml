@@ -3,6 +3,7 @@
   ansible.builtin.apt:
     name: prometheus-node-exporter
     state: present
+    lock_timeout: "{{ package_lock_timeout }}"
   when: install_node_exporter | default(true)
 
 - name: Create node_exporter textfile directory

@@ -3,6 +3,7 @@
   ansible.builtin.apt:
     name: python3-venv
     state: present
+    lock_timeout: "{{ package_lock_timeout }}"
 
 - name: Create the PVE exporter system group
   ansible.builtin.group:

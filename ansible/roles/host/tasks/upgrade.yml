@@ -51,11 +51,13 @@
         update_cache: true
         cache_valid_time: 0
         dpkg_options: force-confold,force-confdef
+        lock_timeout: "{{ package_lock_timeout }}"
       when: run_dist_upgrade
 
     - name: Autoremove orphaned packages
       ansible.builtin.apt:
         autoremove: true
+        lock_timeout: "{{ package_lock_timeout }}"
       when: upgrade_autoremove
 
     - name: Find newest installed kernel image
@@ -103,6 +105,7 @@
         name: "{{ stale_kernels }}"
         state: absent
         autoremove: true
+        lock_timeout: "{{ package_lock_timeout }}"
       when:
         - remove_old_kernels
         - stale_kernels is defined

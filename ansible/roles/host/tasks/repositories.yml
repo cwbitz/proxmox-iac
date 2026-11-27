@@ -60,6 +60,7 @@
 - name: Update apt cache (forced refresh after repo changes)
   ansible.builtin.apt:
     update_cache: true
+    lock_timeout: "{{ package_lock_timeout }}"
 
 - name: Install base host packages
   ansible.builtin.apt:
@@ -67,3 +68,4 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
+    lock_timeout: "{{ package_lock_timeout }}"

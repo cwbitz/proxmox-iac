@@ -99,6 +99,7 @@
             state: present
             update_cache: true
             cache_valid_time: 3600
+            lock_timeout: "{{ package_lock_timeout }}"
           when: pbs_datastore_fs in pbs_mkfs_tool_packages
 
         - name: Create the datastore filesystem
@@ -156,6 +157,7 @@
     state: present
     update_cache: true
     cache_valid_time: 0
+    lock_timeout: "{{ package_lock_timeout }}"
 
 - name: Configure PBS datastore and services
   when: pbs_configured
