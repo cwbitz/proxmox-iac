@@ -255,6 +255,16 @@ variable "vms" {
     disk_ssd      = optional(bool, false) # present the disk as an SSD to the guest
     bridge        = optional(string, "vmbr0")
     vlan_id       = optional(number)
+    # Extra trunk/access NICs beyond net0 (OPTIONAL). Each entry adds a
+    # network_device with its own VLAN tag, e.g. a second NIC on the dmz segment
+    # so the guest can run a macvlan network without re-tagging its primary
+    # interface.
+    extra_nics = optional(list(object({
+      bridge  = optional(string, "vmbr0")
+      vlan_id = optional(number)
+      mac     = optional(string)
+      model   = optional(string, "virtio")
+    })), [])
     # NIC model: virtio (best, needs guest drivers) | e1000e | e1000 | rtl8139 |
     # vmxnet3. Use e1000e for guests whose image lacks virtio-net drivers.
     nic_model = optional(string, "virtio")

@@ -144,6 +144,36 @@ Terraform's control.
   only a narrow mid-luminance band satisfies, while a chip carries its own
   explicit text color.
 
+## Network
+
+- **Primary NIC**: `vms.<name>.bridge` (default `vmbr0`), `vlan_id` and
+  `nic_model` (default `virtio`) define `net0`.
+- **Extra NICs**: `vms.<name>.extra_nics` adds `net1...` in order. Each entry
+  takes `bridge`, `vlan_id`, `mac` and `model`; `mac` is optional (PVE
+  generates one when omitted). Use a fixed MAC when the guest-side name must
+  be pinned:
+
+  ```hcl
+  vms = {
+    docker-01 = {
+      bridge = "vmbr0"
+      extra_nics = [
+        { bridge = "vmbr0", vlan_id = 70, mac = "02:00:00:00:00:01" },
+      ]
+    }
+  }
+  ```
+
+  The guest layer's `network` module pins the guest-side name and asserts the
+  link is up; keep its `name`/`mac` aligned with the Terraform entry:
+
+  ```yaml
+  modules: [network]
+  network:
+    extra_nics:
+      - { id: 70, name: eth1, mac: "02:00:00:00:00:01" }
+  ```
+
 ## Provider endpoint (Ansible -> Terraform bridge)
 
 - **Provider endpoint (bridge)**: the operator does NOT set the endpoint in

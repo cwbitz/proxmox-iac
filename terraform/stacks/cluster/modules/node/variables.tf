@@ -102,6 +102,16 @@ variable "vms" {
     bridge             = optional(string, "vmbr0")
     vlan_id            = optional(number)
     nic_model          = optional(string, "virtio")
+    # Extra trunk/access NICs beyond net0 (OPTIONAL). Each entry adds a
+    # network_device with its own VLAN tag, e.g. a second NIC on the dmz segment
+    # so the guest can run a macvlan network without re-tagging its primary
+    # interface.
+    extra_nics = optional(list(object({
+      bridge  = optional(string, "vmbr0")
+      vlan_id = optional(number)
+      mac     = optional(string)
+      model   = optional(string, "virtio")
+    })), [])
     # PVE guest tags (OPTIONAL). Validated structurally: PVE charset (lowercase
     # letters/digits plus '_', '-', '+', '.'; must not start with '-') and no
     # duplicates. See docs/terraform-vms.md -> Tags.

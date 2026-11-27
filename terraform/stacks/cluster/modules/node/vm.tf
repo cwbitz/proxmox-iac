@@ -159,10 +159,30 @@ resource "proxmox_virtual_environment_vm" "this" {
     }
   }
 
-  network_device {
-    bridge  = each.value.bridge
-    vlan_id = each.value.vlan_id
-    model   = each.value.nic_model
+  dynamic "network_device" {
+    for_each = concat(
+      [{
+        bridge  = each.value.bridge
+        vlan_id = each.value.vlan_id
+        model   = each.value.nic_model
+        mac     = null
+      }],
+      [
+        for n in each.value.extra_nics : {
+          bridge  = n.bridge
+          vlan_id = n.vlan_id
+          model   = n.model
+          mac     = n.mac
+        }
+      ]
+    )
+
+    content {
+      bridge  = network_device.value.bridge
+      vlan_id = network_device.value.vlan_id
+      model   = network_device.value.model
+      macaddr = network_device.value.mac
+    }
   }
 
   # No cloud-init at all for os="none" (TrueNAS/OpenWrt): no drive, no user-data.
