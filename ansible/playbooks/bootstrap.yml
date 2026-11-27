@@ -8,7 +8,7 @@
   gather_facts: false
   tags: [always]
   tasks:
-    - name: "[Preflight] Require a real management address for every host"
+    - name: "Preflight | Require a real management address for every host"
       ansible.builtin.assert:
         that:
           - (hostvars[item].ansible_host | default('', true) | string | trim | length) > 0
@@ -35,7 +35,7 @@
     ansible_become: false
     probe_ssh_opts: "-o StrictHostKeyChecking=accept-new -o ConnectTimeout=5"
   tasks:
-    - name: "[Preflight] Assert a supported ansible-core engine on the control node"
+    - name: "Preflight | Assert a supported ansible-core engine on the control node"
       ansible.builtin.assert:
         that:
           - ansible_version.full is version(ansible_core_min_version | default('2.19.0'), '>=')
@@ -48,7 +48,7 @@
           untested newer engine, set ansible_core_allow_untested=true.
         quiet: true
 
-    - name: "[Bootstrap] Probe every PVE host (root, then iac; password then key)"
+    - name: "Bootstrap | Probe every PVE host (root, then iac; password then key)"
       ansible.builtin.shell: |
         set -u
         addr="{{ hostvars[probe_host].ansible_host | default(probe_host) }}"
@@ -85,7 +85,7 @@
       register: pve_probe
       # noqa: command-instead-of-shell (sshpass needs an inline SSHPASS env var)
 
-    - name: "[Bootstrap] Fail when a PVE host has no usable credential"
+    - name: "Bootstrap | Fail when a PVE host has no usable credential"
       ansible.builtin.assert:
         that:
           - (probe_result.stdout | default('none') | trim) != 'none'
@@ -101,7 +101,7 @@
         loop_var: probe_result
         label: "{{ probe_result.probe_host }}"
 
-    - name: "[Bootstrap] Select the connection profile per host"
+    - name: "Bootstrap | Select the connection profile per host"
       ansible.builtin.add_host:
         name: "{{ probe_result.probe_host }}"
         ansible_user: >-
@@ -125,12 +125,12 @@
   gather_facts: true
   become: true
   tasks:
-    - name: "[Bootstrap] Preflight the PVE cluster inventory"
+    - name: "Bootstrap | Preflight the PVE cluster inventory"
       ansible.builtin.include_role:
         name: pve
         tasks_from: preflight
 
-    - name: "[Bootstrap] Provision the iac automation account"
+    - name: "Bootstrap | Provision the iac automation account"
       ansible.builtin.include_role:
         name: pve
         tasks_from: users

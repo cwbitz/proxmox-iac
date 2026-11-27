@@ -8,7 +8,7 @@
   gather_facts: false
   tags: [always]
   tasks:
-    - name: "[Preflight] Require a real management address for every host"
+    - name: "Preflight | Require a real management address for every host"
       ansible.builtin.assert:
         that:
           - (hostvars[item].ansible_host | default('', true) | string | trim | length) > 0
@@ -26,7 +26,7 @@
       loop_control:
         label: "{{ item }}"
 
-    - name: "[Preflight] Assert a supported ansible-core engine on the control node"
+    - name: "Preflight | Assert a supported ansible-core engine on the control node"
       ansible.builtin.assert:
         that:
           - ansible_version.full is version(ansible_core_min_version | default('2.19.0'), '>=')
@@ -39,7 +39,7 @@
           untested newer engine, set ansible_core_allow_untested=true.
         quiet: true
 
-    - name: "[Preflight] Require the static iac account for the site play"
+    - name: "Preflight | Require the static iac account for the site play"
       ansible.builtin.assert:
         that:
           - ssh_user == 'iac'
