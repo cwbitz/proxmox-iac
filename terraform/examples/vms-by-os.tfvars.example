@@ -19,8 +19,8 @@
 #     stores only the SHA-512 crypt hash.
 #   * `packages` overrides the per-OS-family default bootstrap package list.
 #     The family default is the 8 base tools (wget/curl/sudo/vim/htop/rsync/
-#     qemu-guest-agent/ca-certificates) only; container engines are
-#     operator-supplied and are not installed by this project.
+#     qemu-guest-agent/ca-certificates) only; Docker is operator-supplied and is
+#     not installed by this project, while RHEL/FreeBSD keep their podman packages.
 #   * prometheus-node-exporter is installed+enabled by default for every
 #     cloud-init VM (independent of `packages`), controlled by `node_exporter`
 #     (vm_defaults / per-VM). Set `node_exporter = false` to skip it. NixOS

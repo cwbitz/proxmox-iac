@@ -307,10 +307,11 @@ Terraform's control.
   (timezone / NTP / mirror / packages / qemu-guest-agent / a one-time machine-id) lives in
   the per-OS-family cloud-init user-data. The family default package list is the
   8 base tools (`wget` / `curl` / `sudo` / `vim` / `htop` / `rsync` /
-  `qemu-guest-agent` / `ca-certificates`) only. Container engines (Docker or
-  podman) and their compose/builder CLIs are operator-supplied on the VM; this
-  project does not install or pin them, and the Debian cloud-init does not add a
-  Docker repository. NixOS is declarative: its image bakes the base tools in
+  `qemu-guest-agent` / `ca-certificates`) only. Docker and its compose/builder
+  CLI are operator-supplied on the VM; this project does not install or pin
+  them, and the Debian cloud-init does not add a Docker repository. The RHEL and
+  FreeBSD families keep their podman packages. NixOS is declarative: its image
+  bakes the base tools in
   `ansible/nix-flake`, so its Terraform-side `packages` list is intentionally
   empty (ignored — NixOS packages come from the image; use the first-class
   `vms.<name>.nixos` block (described above) for per-VM packages). A per-VM
