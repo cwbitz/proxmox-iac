@@ -9,7 +9,7 @@
   ansible.builtin.set_fact:
     pve_user_secrets: >-
       {{ ([{'var': 'vault_host_admin_password', 'type': 'hex', 'length': 24}]
-          if (create_admin_account | default(false) | bool) else [])
+          if (create_admin_user | default(false) | bool) else [])
          + ([{'var': 'vault_host_iac_password', 'type': 'hex', 'length': 24}]
             if (ssh_identities.iac.pubkey | default('', true) | string | length == 0) else []) }}
 
@@ -133,7 +133,7 @@
           - ssh_identities.root.pubkey | default('', true) | string | length > 0
         fail_msg: >-
           Set ssh_identities.root.pubkey to the path of the root user's public key
-          on the control node (host_root_ssh_pubkey_file in the per-host
+          on the control node (ssh_keys.root.pubkey in the per-host
           main.yml), or set sshd.permit_root_login: no (host_vars/<host>/main.yml)
           to disable root SSH entirely.
 
@@ -155,7 +155,7 @@
     - ssh_identities.root.pubkey | default('', true) | string | length > 0
 
 - name: Provision the admin user
-  when: create_admin_account | default(false) | bool
+  when: create_admin_user | default(false) | bool
   block:
     - name: Assert the admin user name is set and valid
       ansible.builtin.assert:
@@ -163,7 +163,7 @@
           - ssh_identities.admin.user | default('', true) | string | trim | length > 0
           - ssh_identities.admin.user is match('^[a-z_][a-z0-9_-]*[$]?$')
         fail_msg: >-
-          create_admin_account is true, so ssh_identities.admin.user must be a valid Linux
+          create_admin_user is true, so ssh_identities.admin.user must be a valid Linux
           username (lowercase letters, digits, '-', '_', optional trailing '$');
           got '{{ ssh_identities.admin.user | default("") }}'.
 

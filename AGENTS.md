@@ -76,7 +76,7 @@ This project manages EXACTLY TWO layers:
    services, the verified NVIDIA GPU driver/container-toolkit recipe) over SSH as
    the `iac` account. The VM inventory `inventory/vms.yml` stays address-only;
    `inventory/group_vars/vms/main.yml` carries the shared guest identity and
-   reuses the PVE host's `host_iac_ssh_privkey_file`. cloud-init injects the
+   reuses the PVE host's `ssh_keys.iac.privkey`. cloud-init injects the
    operator user at creation; guest config that must change without a rebuild
    belongs in the guest layer, never in `extra_runcmd`.
 

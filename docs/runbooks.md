@@ -100,18 +100,20 @@ The shared identity wiring lives in the committed
 The PVE host keeps its user-facing variables in TWO files:
 
 - `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
-  operator maintains: every non-sensitive setting inline — `create_admin_account`,
+  operator maintains: every non-sensitive setting inline — `is_test_host`
+  (test hosts are skipped by `make deploy`/`dry-run` unless named with `HOST=`),
+  `create_admin_user`,
   `admin_groups`, the UID:GID scheme (admin 5000:5000, iac 6000:6000),
   `sshd.hardening`, and the SSH identity account
-  names/key paths (`host_admin_username`,
-  `host_{iac,admin,root}_ssh_{pub,priv}key_file`, which also feed
+  names/key paths (`admin_username`,
+  `ssh_keys.<id>.{pubkey,privkey}`, which also feed
   the shared `ssh_identities` wiring in the committed
   `group_vars/all/main.yml`). Root
   SSH policy is `sshd.permit_root_login` in `host_vars/<host>/main.yml`
   (`prohibit-password` default = key-only root |
   `no` = root SSH disabled, root key not installed); a configured root key under
   `no` is ignored with a warning.
-  `host_root_ssh_pubkey_file` is set to the same key as admin by
+  `ssh_keys.root.pubkey` is set to the same key as admin by
   convention.
 - `ansible/inventory/host_vars/<host>/vault.yml` — encrypted per-host
   vault (gitignored, NOT committed) holding the `vault_*` values
@@ -126,7 +128,7 @@ in the `vms` map. The optional guest layer (`make configure`) adds per-VM runtim
 config in `host_vars/<pve-host>/vms/<guest>/main.yml` — never in a
 `host_vars/<vm>/main.yml`. Its connection identity is shared in
 `inventory/group_vars/vms/main.yml` (user `iac`), with the private key path
-reused from the PVE host's `host_iac_ssh_privkey_file`; `inventory/vms.yml`
+reused from the PVE host's `ssh_keys.iac.privkey`; `inventory/vms.yml`
 stays address-only. The `iac` account itself is created by cloud-init on the
 Debian-family templates (uid/gid 6000, NOPASSWD sudo) when
 `vm_defaults.iac_ssh_pubkey_file` (or a per-VM `iac_ssh_pubkey_file`) is set,
@@ -1063,7 +1065,7 @@ The pve role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:
   secret to the gitignored `terraform/envs/<CLUSTER>/ansible.auto.tfvars` (auto-loaded by
   Terraform) and printing it once. Terraform only consumes it.
 - the operator **`<ssh_identities.admin.user>@pam`** identity -> Administrator
-  (ACL at `/`), created only when `create_admin_account` is set (the admin
+  (ACL at `/`), created only when `create_admin_user` is set (the admin
   identity's user required; its
   OS user is created by the `users` slice first). The `iac` OS user
   deliberately gets NO PVE identity.

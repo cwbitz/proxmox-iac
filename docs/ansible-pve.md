@@ -80,7 +80,7 @@ contract for the Ansible side live here; procedures are in `runbooks.md`.
   shared, project-agnostic `scripts/run-with-ssh-agent.sh`, which retries once on
   a refused-key failure as a safety net; the bpg provider uses `agent = true`,
   and the precheck `ssh` also uses the agent. The key is the one matching
-  `host_iac_ssh_pubkey_file`. Key loading stays in the Ansible
+  `ssh_keys.iac.pubkey`. Key loading stays in the Ansible
   playbook (NOT in Keychain) because Keychain cannot bypass OpenSSH's permission
   check for the `0700/0755` keys on the WSL `/mnt/c` mount; its stdin fallback
   (`ssh-add - < key`) is a gated escape hatch: `AGENT_ALLOW_INSECURE=1` plus a
@@ -133,7 +133,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   `iac` is the ONE automation account: Ansible (config management) and Terraform
   (bpg provider node access: exec/sftp for snippets, disk import and image
   preparation) both use it, so there is one UID, one key and one sudoers entry —
-  NEVER root. An `admin` user (password sudo) exists when `create_admin_account`
+  NEVER root. An `admin` user (password sudo) exists when `create_admin_user`
   is set (the admin identity's `user` required) — it ALWAYS gets a password
   (generated when empty) plus any configured key — and a **root SSH key**
   (`ssh_identities.root.pubkey`, key-only root). Root key login is
@@ -162,7 +162,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   group with the matching GID, so ownership stays stable across rebuilds/hosts and
   the human user never collides with the automation account (root is always UID 0).
   User-facing
-  per-host values (`create_admin_account`, `sshd.hardening`, the SSH
+  per-host values (`create_admin_user`, `sshd.hardening`, the SSH
   identity account names and key paths) are consolidated in
   `inventory/host_vars/<host>/main.yml` (operator-maintained; see the example).
   The shared SSH connection wiring (`ssh_identities`)
@@ -188,13 +188,13 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   auto-generated OS-user passwords. Vault keys are therefore
   `vault_host_admin_password` / `vault_host_iac_password` (per-host,
   auto-generated only when the account is provisioned AND uses password auth:
-  admin when `create_admin_account` is set, iac when no public key is set),
+  admin when `create_admin_user` is set, iac when no public key is set),
   `vault_host_root_password` (operator-set, per-host vault),
   `vault_pbs_backup_password` / `vault_nut_slave_password` /
   `vault_nut_admin_password` (the per-host vault, auto-generated). The `vault_*` name is
   echoed verbatim into the helper's `secrets_list` and all task/template
   references, so a secret's provenance is unambiguous. Non-secret connection
-  values are NOT vault keys: `host_admin_username` and
+  values are NOT vault keys: `admin_username` and
   `host_{iac,admin,root}_ssh_{pub,priv}key_file` live in the per-host
   `main.yml`.
 

@@ -147,7 +147,7 @@ make create
 > auth (root and iac) uses the Keychain ssh-agent. It
 > creates the standard users — `iac` (the single automation account: key-first,
 > NOPASSWD sudo, used by Ansible AND the provider) and an optional `admin` user
-> (`create_admin_account` + the admin identity's `user`, password sudo) — and hardens sshd
+> (`create_admin_user` + the admin identity's `user`, password sudo) — and hardens sshd
 > only when the effective value differs.
 > Both use the fixed UID:GID allocation scheme (defaults admin=5000:5000,
 > iac=6000:6000): 5000:5000 is the

@@ -26,7 +26,7 @@
     pveum user add {{ ssh_identities.admin.user }}@pam
   changed_when: true
   when:
-    - create_admin_account | default(false) | bool
+    - create_admin_user | default(false) | bool
     - ssh_identities.admin.user | default('', true) | string | trim | length > 0
     - (ssh_identities.admin.user ~ '@pam') not in (rbac_users.stdout | from_json | map(attribute='userid') | list)
 
@@ -35,7 +35,7 @@
     pveum acl modify / -user {{ ssh_identities.admin.user }}@pam -role Administrator
   changed_when: false
   when:
-    - create_admin_account | default(false) | bool
+    - create_admin_user | default(false) | bool
     - ssh_identities.admin.user | default('', true) | string | trim | length > 0
 
 - name: List existing PVE roles

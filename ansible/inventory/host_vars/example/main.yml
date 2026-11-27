@@ -6,6 +6,11 @@
 # paths, toggles); only credentials belong in the encrypted `vault.yml` next to
 # it (copy `vault.yml.example`, then `make edit`).
 
+# --- Deployment scope ---------------------------------------------------------
+# Test-purpose host: `make deploy` without HOST skips it; an explicit
+# HOST=<name> still deploys it.
+is_test_host: false
+
 # --- SSH connection identities (non-secret; passwords live in vault.yml) ------
 # Account names and key paths are configuration, not secrets. `iac` and `root`
 # are fixed account names; the optional human `admin` account may be renamed.
@@ -15,20 +20,24 @@
 # node's ssh-agent by `make ssh-agent-load` (each path is recorded explicitly,
 # never derived from its public counterpart, e.g. "~/.ssh/id_ed25519.pub" /
 # "~/.ssh/id_ed25519"). Empty paths are ignored; keys are never generated.
-host_admin_username: "admin"
-host_iac_ssh_pubkey_file: ""
-host_iac_ssh_privkey_file: ""
-host_admin_ssh_pubkey_file: ""
-host_admin_ssh_privkey_file: ""
-host_root_ssh_pubkey_file: ""
-host_root_ssh_privkey_file: ""
+admin_username: "admin"
+ssh_keys:
+  root:
+    pubkey: ""
+    privkey: ""
+  admin:
+    pubkey: ""
+    privkey: ""
+  iac:
+    pubkey: ""
+    privkey: ""
 
 # --- Standard users -----------------------------------------------------------
 # `iac` (automation) is always created: key-first, NOPASSWD sudo, and a password
-# only when no public key is set. `admin` exists only when create_admin_account
+# only when no public key is set. `admin` exists only when create_admin_user
 # is true (then it needs a user); it always gets a password plus any configured
 # key.
-create_admin_account: false
+create_admin_user: false
 # [OPTIONAL] Supplementary groups for the admin user.
 admin_groups: "sudo"
 # Fixed UID:GID scheme, kept explicit per host so ownership survives rebuilds.

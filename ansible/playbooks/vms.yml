@@ -7,7 +7,7 @@
   gather_facts: true
   vars:
     ansible_ssh_private_key_file: >-
-      {{ hostvars[pve_host].host_iac_ssh_privkey_file
+      {{ ((hostvars[pve_host].ssh_keys | default({}, true)).iac | default({}, true)).privkey
          | default('~/.ssh/id_ed25519_iac', true) }}
   vars_files:
     - "{{ playbook_dir }}/../inventory/host_vars/{{ hostvars[inventory_hostname].pve_host }}/vms/{{ inventory_hostname }}/main.yml"
