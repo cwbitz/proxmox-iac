@@ -1,0 +1,9 @@
+---
+samba_defaults:
+  users: []
+  shares: []
+  services:
+    - smbd
+    - winbind
+
+samba_cfg: "{{ samba_defaults | combine(samba | default({}, true), recursive=True) }}"

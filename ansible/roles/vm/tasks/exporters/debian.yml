@@ -1,0 +1,84 @@
+---
+- name: Install the smartmontools package
+  ansible.builtin.apt:
+    name: "{{ exporters_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    lock_timeout: "{{ package_lock_timeout }}"
+
+- name: Install the smartctl textfile collector
+  ansible.builtin.copy:
+    src: exporters/smartctl-textfile.sh
+    dest: /usr/local/sbin/smartctl-textfile
+    mode: "0755"
+
+- name: Install the smartctl textfile units
+  ansible.builtin.copy:
+    src: "exporters/{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - smartctl-textfile.service
+    - smartctl-textfile.timer
+
+- name: Enable the smartctl textfile timer
+  ansible.builtin.systemd:
+    name: smartctl-textfile.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Refresh the smartctl textfile metrics
+  ansible.builtin.systemd:
+    name: smartctl-textfile.service
+    state: started
+  changed_when: false
+
+- name: Install the ZFS exporter
+  when: "'zfs' in modules"
+  block:
+    - name: Download zfs_exporter
+      ansible.builtin.get_url:
+        url: "{{ zfs_exporter_url }}"
+        dest: "/usr/local/src/{{ zfs_exporter_archive }}"
+        checksum: "sha256:{{ zfs_exporter_checksum }}"
+        mode: "0644"
+
+    - name: Unpack zfs_exporter
+      ansible.builtin.unarchive:
+        src: "/usr/local/src/{{ zfs_exporter_archive }}"
+        dest: /usr/local/src
+        remote_src: true
+        creates: "/usr/local/src/{{ zfs_exporter_dir }}"
+
+    - name: Install the zfs_exporter binary
+      ansible.builtin.copy:
+        src: "/usr/local/src/{{ zfs_exporter_dir }}/zfs_exporter"
+        dest: /usr/local/bin/zfs_exporter
+        mode: "0755"
+        remote_src: true
+
+    - name: Install the zfs_exporter unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/zfs_exporter.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Prometheus ZFS exporter
+          After=zfs.target
+
+          [Service]
+          ExecStart=/usr/local/bin/zfs_exporter --web.listen-address={{ exporters_cfg.zfs_listen }}
+          Restart=always
+          User=root
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Enable and start zfs_exporter
+      ansible.builtin.systemd:
+        name: zfs_exporter
+        enabled: true
+        state: started
+        daemon_reload: true

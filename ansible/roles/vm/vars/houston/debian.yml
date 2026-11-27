@@ -1,0 +1,10 @@
+---
+houston_packages:
+  - cockpit
+  - python3-gi
+  - python3-gi-cairo
+  - cockpit-zfs
+  - cockpit-file-sharing
+  - cockpit-navigator
+  - cockpit-benchmark
+  - cockpit-scheduler

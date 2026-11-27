@@ -1,0 +1,11 @@
+---
+# Minimal guest-layer template, reference only: another guest opts into a
+# different module set. A real guest keeps its own file at
+# host_vars/<pve-host>/vms/<guest>/main.yml.
+modules:
+  - network
+  - gpu
+
+network:
+  extra_nics:
+    - { id: 70, name: eth1, mac: "02:00:00:00:00:01" }

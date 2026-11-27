@@ -1,0 +1,22 @@
+---
+# Minimal guest-layer template, reference only. A real guest keeps its own file
+# at host_vars/<pve-host>/vms/<guest>/main.yml.
+#
+# `modules` is required: it lists the idempotent modules applied over SSH by
+# `make configure`, in order (ansible/roles/vm/tasks/<module>/main.yml). Module
+# knobs live under a mapping named after the module; defaults are in
+# ansible/inventory/group_vars/vms/<module>.yml.
+modules:
+  - network
+  - zfs
+  - samba
+  - exporters
+  - houston
+
+zfs:
+  datasets:
+    - name: "tank/example"
+      properties: { sharenfs: "off", sharesmb: "off", sync: "standard" }
+
+exporters:
+  zfs_listen: "192.0.2.10:9134"

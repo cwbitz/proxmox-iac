@@ -1,13 +1,33 @@
 ---
-# Dispatch the enabled per-guest modules, in order. The list comes from
-# host_vars/<guest>/main.yml (`modules`), so a VM opts into only what it
-# needs; each module lives in tasks/<module>/main.yml.
+# Apply the internal base layer, then dispatch the enabled per-guest modules in
+# order. The list comes from host_vars/<guest>/main.yml (`modules`), so a VM opts
+# into only what it needs; each module lives in tasks/<module>/main.yml.
 - name: Validate the guest module list
   ansible.builtin.assert:
     that:
       - modules is iterable
+      - modules is not string
       - modules | length > 0
-    fail_msg: "modules must list at least one module (e.g. [storage]); see host_vars/<guest>/main.yml."
+      - modules | unique | length == modules | length
+      - modules | difference(vm_known_modules) | length == 0
+    fail_msg: >-
+      modules must be a non-empty list of known modules
+      ({{ vm_known_modules | join(', ') }}) without duplicates; see
+      host_vars/<guest>/main.yml.
+    quiet: true
+
+- name: Validate the module support matrix
+  ansible.builtin.assert:
+    that:
+      - vm_module_support is mapping
+      - vm_module_support.keys() | sort == (vm_known_modules + vm_internal_modules) | sort
+    fail_msg: >-
+      vm_module_support must define every known and internal module
+      ({{ (vm_known_modules + vm_internal_modules) | join(', ') }}).
+    quiet: true
+
+- name: Apply the base guest configuration
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/base/main.yml"
 
 - name: Apply the enabled guest modules
   ansible.builtin.include_tasks: "{{ module }}/main.yml"

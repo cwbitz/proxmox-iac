@@ -1,0 +1,45 @@
+---
+- name: Pin the extra-VLAN NIC names
+  ansible.builtin.template:
+    src: extra_nic.yaml.j2
+    dest: "/etc/netplan/60-{{ item.name }}.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: "{{ network_cfg.extra_nics }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: vm_network_extra_nic
+
+- name: Apply the extra-VLAN NIC netplan stanzas
+  ansible.builtin.command:
+    argv: [netplan, apply]
+  changed_when: false
+  when: vm_network_extra_nic.changed | default(false)
+  # noqa: no-handler (the apply must run before the interface assertion below)
+
+- name: Require the extra-VLAN NIC to be up
+  ansible.builtin.command:
+    argv: [ip, -o, link, show, "{{ item.name }}"]
+  loop: "{{ network_cfg.extra_nics }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: false
+  register: vm_network_extra_nic_link
+  failed_when: vm_network_extra_nic_link.rc | default(1) != 0
+
+- name: Check whether NetworkManager is installed
+  ansible.builtin.stat:
+    path: /etc/NetworkManager/conf.d
+  register: vm_networkmanager_conf_dir
+
+- name: Configure NetworkManager connectivity checking
+  when: vm_networkmanager_conf_dir.stat.exists
+  ansible.builtin.copy:
+    dest: /etc/NetworkManager/conf.d/20-connectivity.conf
+    content: |
+      [connectivity]
+      uri=http://fedoraproject.org/static/hotspot.txt
+      response=OK
+    mode: "0644"
+  notify: Restart NetworkManager

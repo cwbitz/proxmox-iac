@@ -1,0 +1,46 @@
+---
+- name: Ensure the datasets exist
+  community.general.zfs:
+    name: "{{ item.name }}"
+    state: present
+  loop: "{{ zfs_cfg.datasets }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Manage the dataset share / write properties
+  community.general.zfs:
+    name: "{{ item.name }}"
+    state: present
+    extra_zfs_properties: "{{ item.properties }}"
+  loop: "{{ zfs_cfg.datasets }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Ensure the NFS server is running when a dataset is exported
+  ansible.builtin.systemd:
+    name: "{{ zfs_nfs_service }}"
+    enabled: true
+    state: started
+  when: >-
+    zfs_cfg.datasets
+    | map(attribute='properties', default={})
+    | selectattr('sharenfs', 'defined')
+    | map(attribute='sharenfs')
+    | map('string')
+    | map('lower')
+    | reject('equalto', 'off')
+    | list | length > 0
+
+- name: Report the resulting share state
+  ansible.builtin.command: >-
+    zfs get -H -o name,property,value
+    {{ item.properties.keys() | join(',') }} {{ item.name }}
+  loop: "{{ zfs_cfg.datasets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: vm_share_state
+  changed_when: false
+
+- name: Show the share state
+  ansible.builtin.debug:
+    msg: "{{ vm_share_state.results | map(attribute='stdout_lines') | flatten }}"

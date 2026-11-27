@@ -1,0 +1,13 @@
+---
+- name: Validate the network knobs
+  ansible.builtin.assert:
+    that:
+      - network_cfg.extra_nics is sequence
+      - network_cfg.extra_nics is not string
+    fail_msg: "network.extra_nics must be a list (see host_vars/<guest>/main.yml)."
+    quiet: true
+
+- name: Dispatch the network implementation
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/_platform.yml"
+  vars:
+    vm_module: network

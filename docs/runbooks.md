@@ -134,6 +134,17 @@ Debian-family templates (uid/gid 6000, NOPASSWD sudo) when
 `vm_defaults.iac_ssh_pubkey_file` (or a per-VM `iac_ssh_pubkey_file`) is set,
 so `make configure` works immediately after a rebuild.
 
+The guest file lists `modules` and one mapping per enabled module (`network`,
+`zfs`, `samba`, `exporters`, `houston`, `gpu`). Module knobs live under that
+mapping; defaults and the merged `<module>_cfg` live in
+`inventory/group_vars/vms/<module>.yml`. A module with no operator knobs (for
+example `houston`) appears only in `modules`. Each module declares its platform
+matrix in `roles/vm/vars/main.yml` (`vm_module_support`) and resolves
+`tasks/<module>/<distribution>.yml` plus `vars/<module>/<distribution>.yml`.
+The internal `base` layer is always applied (it is not listed in `modules`) and
+owns the node exporter listen address. Handlers resolve
+`handlers/<handler>/<distribution>.yml`; only Debian is implemented today.
+
 Create `host_vars/<host>/main.yml` BEFORE the first bootstrap so the standard
 users are provisioned with the right keys.
 
@@ -436,7 +447,7 @@ make deploy    # bootstrap.yml (iac) + site.yml: base, guarded upgrade,
 **Path B — VM lifecycle + guest runtime** (Terraform + optional Ansible)
 ```bash
 make create      # create VMs + per-VM backup jobs
-make configure       # optional guest runtime modules (storage, gpu) over SSH
+make configure       # optional guest runtime modules (network, zfs, samba, exporters, houston, gpu) over SSH
 ```
 - Per-VM backup is declared in tfvars (`backup = { storage = "pbs-local" }`)
   and created by Terraform (`proxmox_backup_job`) — one job per VM.
@@ -1717,7 +1728,7 @@ is the contract — a deviation is a defect to record, not a reason to skip.
       reachable over SSH, and a second run reports no change.
 - [ ] Cloud-init runs (user, keys, network) and a resized VM picks up the new
       memory/cores after the documented restart.
-- [ ] `make configure` converges the guest runtime modules (storage, network, gpu) and
+- [ ] `make configure` converges the guest runtime modules (network, zfs, samba, exporters, houston, gpu) and
       a second run is `changed=0`.
 - [ ] A GPU passthrough VM's `gpu` module converges and `nvidia-smi` works after
       the documented reboot.

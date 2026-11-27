@@ -1,0 +1,38 @@
+---
+- name: Resolve the module platform names
+  ansible.builtin.set_fact:
+    vm_module_os_distribution: "{{ ansible_facts['distribution'] | lower }}"
+    vm_module_os_versioned: "{{ ansible_facts['distribution'] | lower }}-{{ ansible_facts['distribution_major_version'] }}"
+    vm_module_os_family: "{{ ansible_facts['os_family'] | lower }}"
+
+- name: Assert the module platform is supported
+  ansible.builtin.assert:
+    that:
+      - vm_module_os_distribution in vm_module_support[vm_module].os
+      - (vm_module_support[vm_module].arch | default([]) | length) == 0
+        or (ansible_facts['architecture'] | lower) in vm_module_support[vm_module].arch
+    fail_msg: >-
+      {{ vm_module }} module: unsupported platform
+      {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_major_version'] }}
+      ({{ ansible_facts['architecture'] }});
+      supported OS: {{ vm_module_support[vm_module].os | join(', ') }};
+      supported arch: {{ vm_module_support[vm_module].arch | default(['any']) | join(', ') }}.
+    quiet: true
+
+- name: Load the module OS defaults
+  ansible.builtin.include_vars: "{{ vm_module_file }}"
+  with_first_found:
+    - "{{ role_path }}/vars/{{ vm_module }}/{{ vm_module_os_versioned }}.yml"
+    - "{{ role_path }}/vars/{{ vm_module }}/{{ vm_module_os_distribution }}.yml"
+    - "{{ role_path }}/vars/{{ vm_module }}/{{ vm_module_os_family }}.yml"
+  loop_control:
+    loop_var: vm_module_file
+
+- name: Apply the module implementation
+  ansible.builtin.include_tasks: "{{ vm_module_file }}"
+  with_first_found:
+    - "{{ role_path }}/tasks/{{ vm_module }}/{{ vm_module_os_versioned }}.yml"
+    - "{{ role_path }}/tasks/{{ vm_module }}/{{ vm_module_os_distribution }}.yml"
+    - "{{ role_path }}/tasks/{{ vm_module }}/{{ vm_module_os_family }}.yml"
+  loop_control:
+    loop_var: vm_module_file

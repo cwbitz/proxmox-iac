@@ -1,5 +1,4 @@
 ---
-# 45Drives Houston UI on Cockpit + the Samba registry include it needs.
 - name: Add the 45Drives repository key
   ansible.builtin.get_url:
     url: https://repo.45drives.com/key/gpg.asc
@@ -13,26 +12,19 @@
     content: >-
       deb [arch=amd64 signed-by=/usr/share/keyrings/45drives-archive-keyring.gpg]
       https://repo.45drives.com/enterprise/debian trixie main
-  notify: Refresh the apt cache
+  notify: Refresh the package cache
 
 - name: Apply the pending apt cache refresh
   ansible.builtin.meta: flush_handlers
 
 - name: Install the Houston modules
   ansible.builtin.apt:
-    name: "{{ storage_houston_packages }}"
+    name: "{{ houston_packages }}"
     state: present
+    lock_timeout: "{{ package_lock_timeout }}"
 
-- name: Let Samba load its registry
-  ansible.builtin.lineinfile:
-    path: /etc/samba/smb.conf
-    insertbefore: '^\[global\]'
-    line: "   include = registry"
-    state: present
-
-- name: Ensure the sharing daemons are running
+- name: Ensure the cockpit socket is running
   ansible.builtin.systemd:
-    name: "{{ item }}"
+    name: cockpit.socket
     enabled: true
     state: started
-  loop: [smbd, nfs-server, winbind, cockpit.socket]

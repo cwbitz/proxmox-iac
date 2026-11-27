@@ -1,0 +1,13 @@
+---
+- name: Validate the exporters knobs
+  ansible.builtin.assert:
+    that:
+      - exporters_cfg.zfs_listen is string
+      - (exporters_cfg.zfs_listen | length) > 0
+    fail_msg: "exporters.zfs_listen must be a non-empty listen address (see host_vars/<guest>/main.yml)."
+    quiet: true
+
+- name: Dispatch the exporters implementation
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/_platform.yml"
+  vars:
+    vm_module: exporters

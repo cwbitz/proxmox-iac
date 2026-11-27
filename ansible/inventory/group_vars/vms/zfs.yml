@@ -1,0 +1,8 @@
+---
+zfs_defaults:
+  arc_max_bytes: 4294967296
+  datasets: []
+  services:
+    - zfs-share
+
+zfs_cfg: "{{ zfs_defaults | combine(zfs | default({}, true), recursive=True) }}"

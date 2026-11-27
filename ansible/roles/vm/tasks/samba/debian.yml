@@ -1,0 +1,51 @@
+---
+- name: Install the Samba packages
+  ansible.builtin.apt:
+    name: "{{ samba_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    lock_timeout: "{{ package_lock_timeout }}"
+
+- name: Let Samba load its registry
+  ansible.builtin.lineinfile:
+    path: /etc/samba/smb.conf
+    insertbefore: '^\[global\]'
+    line: "   include = registry"
+    state: present
+
+- name: Ensure the Samba services are enabled and running
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: "{{ samba_cfg.services }}"
+
+- name: Read the Samba account list
+  ansible.builtin.command: pdbedit -L
+  register: vm_samba_accounts
+  changed_when: false
+  failed_when: false
+
+- name: Create missing Samba accounts
+  ansible.builtin.shell: |
+    set -o pipefail
+    printf '%s\n%s\n' "$SMBPW" "$SMBPW" | smbpasswd -s -a "{{ item.name }}"
+  args:
+    executable: /bin/bash
+  environment:
+    SMBPW: "{{ item.password }}"
+  loop: "{{ samba_cfg.users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: (item.name ~ ':') not in vm_samba_accounts.stdout
+  changed_when: true
+  no_log: true
+
+- name: Manage the Samba shares (registry, picked up by `include = registry`)
+  ansible.builtin.command:
+    argv: ["net", "conf", "setparm", "{{ item.0.name }}", "{{ item.1.key }}", "{{ item.1.value }}"]
+  loop: "{{ samba_cfg.shares | subelements('options') }}"
+  loop_control:
+    label: "{{ item.0.name }} / {{ item.1.key }}"
+  changed_when: false

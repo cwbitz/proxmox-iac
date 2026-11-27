@@ -1,0 +1,3 @@
+---
+base_node_exporter_env: /etc/default/prometheus-node-exporter
+base_node_exporter_service: prometheus-node-exporter

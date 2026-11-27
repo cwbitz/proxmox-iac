@@ -1,0 +1,16 @@
+---
+- name: ZFS packages
+  ansible.builtin.include_tasks: packages.yml
+
+- name: ZFS datasets
+  ansible.builtin.include_tasks: datasets.yml
+
+- name: ZFS ARC
+  ansible.builtin.include_tasks: arc.yml
+
+- name: Ensure the ZFS share services are enabled and running
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: "{{ zfs_cfg.services }}"

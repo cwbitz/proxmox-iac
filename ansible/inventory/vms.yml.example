@@ -8,9 +8,9 @@
 # reused from the PVE host's host_iac_ssh_privkey_file.
 vms:
   hosts:
-    storage-1:
-      ansible_host: "192.0.2.11"
+    vm-1:
+      ansible_host: "192.0.2.10"
       pve_host: "pve-example-1"
-    docker-1:
-      ansible_host: "192.0.2.31"
+    vm-2:
+      ansible_host: "192.0.2.11"
       pve_host: "pve-example-1"

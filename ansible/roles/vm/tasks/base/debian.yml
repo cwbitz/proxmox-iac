@@ -1,0 +1,16 @@
+---
+- name: Check the node exporter environment file
+  ansible.builtin.stat:
+    path: "{{ base_node_exporter_env }}"
+  register: vm_node_exporter_env
+
+- name: Point the node exporter at this guest's address
+  ansible.builtin.replace:
+    path: "{{ base_node_exporter_env }}"
+    regexp: '--web\.listen-address=[^ "\n]+'
+    replace: '--web.listen-address={{ ansible_host }}:9100'
+  when: vm_node_exporter_env.stat.exists
+  notify: Restart node exporter
+
+- name: Apply the node exporter restart before the modules run
+  ansible.builtin.meta: flush_handlers

@@ -1,0 +1,20 @@
+---
+- name: Validate the zfs knobs
+  ansible.builtin.assert:
+    that:
+      - zfs_cfg is mapping
+      - zfs_cfg.datasets is sequence
+      - zfs_cfg.datasets is not string
+      - zfs_cfg.arc_max_bytes is number
+      - zfs_cfg.arc_max_bytes is not boolean
+      - zfs_cfg.services is sequence
+      - zfs_cfg.services is not string
+    fail_msg: >-
+      zfs must be a mapping with datasets/services lists and a numeric
+      arc_max_bytes (see host_vars/<guest>/main.yml).
+    quiet: true
+
+- name: Dispatch the zfs implementation
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/_platform.yml"
+  vars:
+    vm_module: zfs

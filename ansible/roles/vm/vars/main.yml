@@ -1,24 +1,29 @@
 ---
-gpu_cuda_keyring_url: "https://developer.download.nvidia.com/compute/cuda/repos/debian13/x86_64/cuda-keyring_1.1-1_all.deb"
-gpu_cuda_keyring_deb: /var/cache/apt/archives/cuda-keyring_1.1-1_all.deb
-gpu_cuda_repo_list: /etc/apt/sources.list.d/cuda-debian13-x86_64.list
-gpu_distro_driver_packages:
-  - nvidia-driver
-  - nvidia-driver-cuda
-  - nvidia-kernel-dkms
-  - nvidia-open-kernel-dkms
-gpu_driver_packages:
-  - pciutils
-  - gnupg
-  - nvidia-open
-gpu_container_toolkit_keyring_url: "https://nvidia.github.io/libnvidia-container/gpgkey"
-gpu_container_toolkit_keyring_asc: /tmp/nvidia-container-toolkit-keyring.asc
-gpu_container_toolkit_keyring: /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
-gpu_container_toolkit_repo: /etc/apt/sources.list.d/nvidia-container-toolkit.list
-gpu_container_toolkit_repo_content: |
-  deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://nvidia.github.io/libnvidia-container/stable/deb/$(ARCH) /
-  #deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://nvidia.github.io/libnvidia-container/experimental/deb/$(ARCH) /
-gpu_container_toolkit_package: nvidia-container-toolkit
-gpu_runtime_script: /usr/local/sbin/nvidia-docker-runtime-configure
-gpu_runtime_service: nvidia-docker-runtime.service
-gpu_runtime_path: nvidia-docker-runtime.path
+vm_known_modules:
+  - network
+  - zfs
+  - samba
+  - exporters
+  - houston
+  - gpu
+vm_internal_modules:
+  - base
+
+vm_module_support:
+  base:
+    os: [debian]
+  network:
+    os: [debian]
+  zfs:
+    os: [debian]
+  samba:
+    os: [debian]
+  exporters:
+    os: [debian]
+    arch: [x86_64]
+  houston:
+    os: [debian]
+    arch: [x86_64]
+  gpu:
+    os: [debian]
+    arch: [x86_64]

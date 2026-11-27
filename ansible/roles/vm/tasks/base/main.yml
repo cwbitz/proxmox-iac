@@ -1,0 +1,5 @@
+---
+- name: Dispatch the base implementation
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/_platform.yml"
+  vars:
+    vm_module: base

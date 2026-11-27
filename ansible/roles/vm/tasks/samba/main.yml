@@ -1,0 +1,17 @@
+---
+- name: Validate the samba knobs
+  ansible.builtin.assert:
+    that:
+      - samba_cfg.users is sequence
+      - samba_cfg.users is not string
+      - samba_cfg.shares is sequence
+      - samba_cfg.shares is not string
+      - samba_cfg.services is sequence
+      - samba_cfg.services is not string
+    fail_msg: "samba must be a mapping with users/shares/services lists (see host_vars/<guest>/main.yml)."
+    quiet: true
+
+- name: Dispatch the samba implementation
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/_platform.yml"
+  vars:
+    vm_module: samba

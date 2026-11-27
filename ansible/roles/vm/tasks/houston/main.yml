@@ -1,0 +1,13 @@
+---
+- name: Assert the houston prerequisites
+  ansible.builtin.assert:
+    that:
+      - "'zfs' in modules"
+      - "'samba' in modules"
+    fail_msg: "houston requires zfs and samba in modules (see host_vars/<guest>/main.yml)."
+    quiet: true
+
+- name: Dispatch the houston implementation
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/_platform.yml"
+  vars:
+    vm_module: houston

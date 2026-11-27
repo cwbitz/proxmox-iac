@@ -1,0 +1,5 @@
+---
+- name: Refresh the package cache
+  ansible.builtin.apt:
+    update_cache: true
+    lock_timeout: "{{ package_lock_timeout }}"

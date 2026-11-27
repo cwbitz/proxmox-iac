@@ -1,0 +1,12 @@
+---
+zfs_base_packages:
+  - gnupg
+  - nfs-kernel-server
+zfs_packages:
+  - zfsutils-linux
+  - zfs-dkms
+zfs_default_release: trixie-backports
+zfs_module_services:
+  - zfs-load-module.service
+  - zfs-zed.service
+zfs_nfs_service: nfs-kernel-server
