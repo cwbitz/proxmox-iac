@@ -119,7 +119,7 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   behaviour, fixed UID:GID scheme, NUT settings). **Role-internal constants /
   derived values** live in `roles/pve/vars/main.yml` and are never
   operator-overridable: static presets / deployment-independent lookup tables
-  (`package_mirror_presets`, `package_mirror_os_path`, `package_repo_profiles`,
+  (`package_repo_profiles`,
   `vm_image_iso_dir`, `pbs_supported_fs`, `pbs_mkfs_tool_packages`,
   `pbs_services`), generated-bridge paths (`terraform_*_file`), the vault path
   (`vault_file`), the PVE RBAC definitions (`pve_api_*`), and path
@@ -142,12 +142,13 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   (e.g. `pbs_datastore_fs`), so the role still runs when the knob is absent.
   **Nested operator domains**: knobs of one subsystem are grouped into a single
   mapping in `host_vars/<host>/main.yml` (`nut`, `pbs_datastore`,
-  `pcie_passthrough`, `iommu`, `sshd`, `package_mirror`). The committed
+  `pcie_passthrough`, `iommu`, `sshd`, `mirrors`, `ssh_keys`). The committed
   `group_vars/all/<domain>.yml` owns that domain's fallbacks
   (`<domain>_defaults`), merges the operator mapping once (`<domain>_cfg =
   <domain>_defaults | combine(<domain> | default({}, true), recursive=True)`),
-  and maps the result back to the flat variable names the role reads; the
-  mapping fields are validated in `playbooks/validate_knobs.yml`.
+  and maps the result back to the flat variable names the role reads; `mirrors`
+  and `ssh_keys` have no fallback file and are validated (with the mapping
+  domains) in `playbooks/validate_knobs.yml`.
   Required inputs instead fail loudly via `assert`. Concretely, `timezone`
   defaults to `UTC` (inline `timezone | default('UTC')`) and the base slice's
   `time` task applies it to the PVE **host** OS; a per-host `timezone` in

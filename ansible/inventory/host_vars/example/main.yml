@@ -99,12 +99,10 @@ remove_old_kernels: true
 # --- Time / mirror / UPS ------------------------------------------------------
 # [OPTIONAL] IANA timezone name, e.g. "Asia/Shanghai".
 timezone: UTC
-# [OPTIONAL] Mirror provider: tuna (Tsinghua) | ustc (USTC).
-package_mirror:
-  provider: tuna
-  # [OPTIONAL] Custom mirror ROOT; overrides the provider, e.g.
-  # "https://mirrors.tuna.tsinghua.edu.cn".
-  base_url: ""
+# [OPTIONAL] Debian suite root (empty keeps the official sources), e.g.
+# "https://mirrors.tuna.tsinghua.edu.cn/debian".
+mirrors:
+  apt: ""
 # NUT master (Uninterruptible Power Supply) on this host.
 nut:
   # [OPTIONAL] Run the NUT master.

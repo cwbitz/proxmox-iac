@@ -64,15 +64,17 @@
           boolean and sshd.permit_root_login prohibit-password|no.
         quiet: true
 
-    - name: Validate the package mirror knobs
+    - name: Validate the mirror knobs
       ansible.builtin.assert:
         that:
-          - (package_mirror | default({}, true)).provider | default('', true) | string in ['', 'tuna', 'ustc']
-          - (package_mirror | default({}, true)).base_url | default('', true) | string | trim == ''
-            or ((package_mirror | default({}, true)).base_url | string) is match('^https?://[^\s]+$')
+          - mirrors | default({}, true) is mapping
+          - (mirrors | default({}, true)).keys() | difference(['apt']) | length == 0
+          - >-
+            ((mirrors | default({}, true)).apt | default('') | string | trim) == ''
+            or (((mirrors | default({}, true)).apt | string) is match('^https?://[^\s]+/debian/?$'))
         fail_msg: >-
-          {{ inventory_hostname }}: invalid package_mirror mapping — provider
-          must be tuna|ustc or empty, and base_url an http(s) root.
+          {{ inventory_hostname }}: invalid mirrors mapping — only `apt` is
+          supported, and it must be the Debian suite root (…/debian) or empty.
         quiet: true
 
     - name: Validate the NUT knobs

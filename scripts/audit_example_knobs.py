@@ -10,7 +10,7 @@ audit (run by ``make lint`` / CI) keeps that true:
   ``ansible/roles/*/defaults/main.yml`` or
   ``ansible/inventory/group_vars/all/*.yml``, must be an active entry in the
   example. Nested operator domains (``nut``, ``pbs_datastore``,
-  ``pcie_passthrough``, ``iommu``, ``sshd``, ``package_mirror``) are present as
+  ``pcie_passthrough``, ``iommu``, ``sshd``) are present as
   one mapping; the flat role aliases they derive are skipped here and validated
   field-by-field in ``playbooks/validate_knobs.yml``.
 * **Value** — its example value must equal the EFFECTIVE default (group_vars wins
@@ -58,7 +58,7 @@ INTERNAL = {"nut_listen_ips", "nut_config_group", "package_lock_timeout"}
 TOOLING = {"helper_vault_password_file", "helper_ansible_vault_bin"}
 GUEST_ROLES = {"vm"}
 DERIVED: set[str] = set()
-DOMAINS = ("nut", "pbs_datastore", "pcie_passthrough", "iommu", "sshd", "package_mirror")
+DOMAINS = ("nut", "pbs_datastore", "pcie_passthrough", "iommu", "sshd")
 DOMAIN_DERIVED = {
     f"{domain}_{suffix}" for domain in DOMAINS for suffix in ("defaults", "cfg")
 } | {
@@ -70,7 +70,6 @@ DOMAIN_DERIVED = {
     "pcie_passthrough_strict", "ignore_pcie_msrs",
     "iommu_passthrough_enabled", "iommu_unsafe_interrupts_enabled",
     "sshd_hardening_enabled", "permit_root_login",
-    "package_mirror_provider", "package_mirror_base_url",
 }
 
 KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$")

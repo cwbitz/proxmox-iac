@@ -305,13 +305,10 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 
 - **Package mirror (pve role `mirror` slice, PVE host)**: configures the PVE
   host's **Debian archive** sources (deb.debian.org / security.debian.org,
-  one-line and deb822, TUNA by default via `package_mirror.provider: tuna` in
-  `host_vars/<host>/main.yml`, selectable `ustc` or a custom
-  `package_mirror.base_url` ROOT). Proxmox repositories (enterprise /
-  no-subscription) are NEVER redirected. Enabled when `package_mirror.provider`
-  is a known preset OR `package_mirror.base_url` is set; both empty => official
-  repositories are kept as-is (`package_mirror.base_url` takes precedence over
-  `package_mirror.provider`). VM guests get their own mirror from the Terraform
+  one-line and deb822) from the per-host `mirrors.apt` Debian suite root in
+  `host_vars/<host>/main.yml` (empty = official sources). Proxmox repositories
+  (enterprise / no-subscription) are NEVER redirected. VM guests get their own
+  mirror from the Terraform
   `vm_mirrors` object (three categories): `vm_mirrors.package` is keyed per
   PACKAGE MANAGER (apt / pacman / suse / rhel / freebsd) and each value is that
   manager's mirror base URL (`""` => official), deliberately not merged. Debian

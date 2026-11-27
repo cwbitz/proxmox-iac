@@ -1,28 +1,7 @@
 ---
-- name: Assert a valid mirror provider
-  ansible.builtin.assert:
-    that:
-      - package_mirror_provider == '' or package_mirror_provider in package_mirror_presets
-    fail_msg: >-
-      package_mirror.provider '{{ package_mirror_provider }}' is not supported.
-      Supported: {{ package_mirror_presets.keys() | sort | join(', ') }}.
-
-- name: Resolve the Debian mirror base URLs
-  ansible.builtin.set_fact:
-    mirror_debian_base: "{{ package_mirror_root }}{{ package_mirror_os_path['debian'] }}"
-    mirror_debian_security: "{{ package_mirror_root }}/debian-security"
-
 - name: Configure the Debian apt mirror
-  when: package_mirror_active
+  when: mirror_debian_base | length > 0
   block:
-    - name: Assert a mirror root is available
-      ansible.builtin.assert:
-        that:
-          - mirror_debian_base | trim | length > 0
-        fail_msg: >-
-          Could not resolve a mirror root. Either select a known provider
-          (package_mirror.provider: tuna|ustc) or provide package_mirror.base_url (custom).
-
     - name: Check for the one-line sources.list
       ansible.builtin.stat:
         path: /etc/apt/sources.list
@@ -72,17 +51,48 @@
       register: mirror_deb822_sec
       when: mirror_deb822_target.stat.exists
 
+    - name: Check for the Debian 13 base mirror indirection list
+      ansible.builtin.stat:
+        path: /etc/apt/mirrors/debian.list
+      register: mirror_indirection_base_target
+
+    - name: Check for the Debian 13 security mirror indirection list
+      ansible.builtin.stat:
+        path: /etc/apt/mirrors/debian-security.list
+      register: mirror_indirection_security_target
+
+    - name: Rewrite the Debian 13 base mirror indirection list
+      ansible.builtin.replace:
+        path: /etc/apt/mirrors/debian.list
+        regexp: 'https?://deb\.debian\.org/debian(?!-)'
+        replace: '{{ mirror_debian_base }}'
+        backup: true
+      register: mirror_indirection_base
+      when: mirror_indirection_base_target.stat.exists
+
+    - name: Rewrite the Debian 13 security mirror indirection list
+      ansible.builtin.replace:
+        path: /etc/apt/mirrors/debian-security.list
+        regexp: 'https?://(?:security\.debian\.org|deb\.debian\.org)/debian-security'
+        replace: '{{ mirror_debian_security }}'
+        backup: true
+      register: mirror_indirection_security
+      when: mirror_indirection_security_target.stat.exists
+
     - name: Compute whether any apt source changed
       ansible.builtin.set_fact:
         mirror_changed: >-
           {{ (mirror_oneline is defined and mirror_oneline.changed) or
              (mirror_oneline_sec is defined and mirror_oneline_sec.changed) or
              (mirror_deb822 is defined and mirror_deb822.changed) or
-             (mirror_deb822_sec is defined and mirror_deb822_sec.changed) }}
+             (mirror_deb822_sec is defined and mirror_deb822_sec.changed) or
+             (mirror_indirection_base is defined and mirror_indirection_base.changed) or
+             (mirror_indirection_security is defined and mirror_indirection_security.changed) }}
 
     - name: Update the apt cache after mirror change
       ansible.builtin.apt:
         update_cache: true
+        lock_timeout: "{{ package_lock_timeout }}"
       when: mirror_changed
 
     - name: Report the configured apt mirror

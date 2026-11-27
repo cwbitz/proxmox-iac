@@ -2,20 +2,12 @@
 project_ansible_dir: "{{ playbook_dir | dirname }}"
 project_root: "{{ playbook_dir | dirname | dirname }}"
 
-package_mirror_presets:
-  tuna: "https://mirrors.tuna.tsinghua.edu.cn"
-  ustc: "https://mirrors.ustc.edu.cn"
-package_mirror_active: >-
-  {{ (package_mirror_provider | default('', true) in package_mirror_presets) or (package_mirror_base_url | default('', true) | trim | length > 0) }}
-
-package_mirror_root: >-
-  {{
-    (package_mirror_base_url | default('', true) | trim | length > 0)
-    | ternary(package_mirror_base_url, package_mirror_presets.get(package_mirror_provider | default('', true), ''))
-  }}
-
-package_mirror_os_path:
-  debian: /debian
+# Debian suite root from the folded mirrors knob; empty keeps the official
+# sources. The security suite derives from the same root.
+mirror_debian_base: >-
+  {{ ((((mirrors | default({}, true)).apt | default('', true)) | string | trim) | regex_replace('/+$', '')) }}
+mirror_debian_security: >-
+  {{ (mirror_debian_base | regex_replace('/debian$', '') ~ '/debian-security') if mirror_debian_base | length > 0 else '' }}
 
 package_repo_scheme: http
 

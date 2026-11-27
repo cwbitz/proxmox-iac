@@ -735,11 +735,10 @@ Two modes (each VM sets EXACTLY ONE of `vms.<name>.image` / `vms.<name>.nixos`):
 - `format` defaults to `openstack` — the image ships **cloud-init**, so the
   Terraform cloud-init user-data injection (admin user / keys / sshd hardening)
   works unchanged.
-- The Nix **binary-cache substituter** inside the container is set from the
-  same `package_mirror.provider` / `package_mirror.base_url`
-  (`substituters = <mirror>/nix-channels/store https://cache.nixos.org/`), and
-  `system-features = kvm` is set so `make-disk-image` can run. This is
-  build-machine config, NOT baked into the image.
+- The Nix **binary-cache substituter** inside the container is the static
+  `nix_substituters` list (USTC + SJTUG `nix-channels/store`, then the official
+  cache), and `system-features = kvm` is set so `make-disk-image` can run. This
+  is build-machine config, NOT baked into the image.
 - The built qcow2 files are placed in `vm_image_iso_dir`
   (`/var/lib/vz/template/iso`); Terraform imports the shared one via the
   `nixos-generic` catalog entry and each per-VM one via its synthesized
@@ -1632,21 +1631,19 @@ After the PBS side is ready:
    (`keep_daily=7`, `keep_weekly=4`, `keep_monthly=3`). Omit the block → no
    backup job for that VM.
 
-## Package mirror (TUNA / USTC / custom)
+## Package mirror (Debian suite root)
 
-The same `mirror_*` settings cover BOTH the PVE host and every VM template:
+The same mirror setting covers BOTH the PVE host and every VM template:
 the PVE host's **Debian base** sources (deb.debian.org / security.debian.org,
-one-line and deb822) are redirected by the pve role's `mirror` slice (before
+one-line, deb822 and the Debian 13 `mirror+file://` lists under
+`/etc/apt/mirrors/`) are redirected by the pve role's `mirror` slice (before
 any apt operation), and the same mirror is baked into cloud-init VM templates
 during Part B. Configure in `host_vars/<host>/main.yml`:
 
-- `package_mirror.provider` — `tuna` (Tsinghua) | `ustc`.
-- `package_mirror.base_url` — optional custom mirror ROOT
-  (e.g. `https://mirrors.aliyun.com`); each OS's repository is served under its
-  sub-path (`/debian`, `/ubuntu`, `/freebsd-pkg`, ...).
-- The mirror is **enabled** when `package_mirror.provider` is a known preset OR
-  `package_mirror.base_url` is set; when both are empty the official repositories are
-  kept as-is. `package_mirror.base_url` takes precedence over `package_mirror.provider`.
+- `mirrors.apt` — the Debian suite root, ending in `/debian`
+  (e.g. `https://mirrors.tuna.tsinghua.edu.cn/debian`). The security suite
+  derives from the same root (`…/debian-security`). Empty keeps the official
+  repositories; there are no provider aliases.
 
 Proxmox repositories (enterprise / no-subscription) are **never** redirected —
 they are configured by the `pve` role.

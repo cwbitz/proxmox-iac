@@ -1,8 +1,0 @@
----
-package_mirror_defaults:
-  provider: ""
-  base_url: ""
-
-package_mirror_cfg: "{{ package_mirror_defaults | combine(package_mirror | default({}, true), recursive=True) }}"
-package_mirror_provider: "{{ package_mirror_cfg.provider }}"
-package_mirror_base_url: "{{ package_mirror_cfg.base_url }}"
