@@ -1029,7 +1029,7 @@ counted separately — the default excludes the container runtime, kernel and
 NVIDIA driver, which must only be updated in a maintenance window.
 
 `storage-1` additionally runs **zfs_exporter** (`pdf/zfs_exporter` v2.5.1,
-pinned by SHA256 in the guest `storage` module) on `192.0.2.11:9134`, because the
+pinned by SHA256 in the guest `storage` module) on `192.0.2.41:9134`, because the
 node_exporter ZFS collector exposes pool/dataset *activity* but no capacity. It
 is scraped by the container-stack Prometheus (`zfs-exporter` job, file_sd) and
 rendered by the `zfs` Grafana dashboard's Capacity row.
