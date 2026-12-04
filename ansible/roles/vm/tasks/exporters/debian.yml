@@ -58,6 +58,7 @@
         dest: /usr/local/bin/zfs_exporter
         mode: "0755"
         remote_src: true
+      notify: Restart zfs exporter
 
     - name: Install the zfs_exporter unit
       ansible.builtin.copy:
@@ -75,6 +76,7 @@
 
           [Install]
           WantedBy=multi-user.target
+      notify: Restart zfs exporter
 
     - name: Enable and start zfs_exporter
       ansible.builtin.systemd:

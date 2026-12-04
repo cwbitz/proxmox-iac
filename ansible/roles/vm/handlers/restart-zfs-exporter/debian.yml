@@ -1,0 +1,5 @@
+---
+- name: Restart zfs exporter
+  ansible.builtin.systemd:
+    name: zfs_exporter
+    state: restarted

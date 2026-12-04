@@ -34,3 +34,12 @@
     - "{{ role_path }}/handlers/restart-node-exporter/{{ ansible_facts['os_family'] | lower }}.yml"
   loop_control:
     loop_var: vm_handler_file
+
+- name: Restart zfs exporter
+  ansible.builtin.include_tasks: "{{ vm_handler_file }}"
+  with_first_found:
+    - "{{ role_path }}/handlers/restart-zfs-exporter/{{ ansible_facts['distribution'] | lower }}-{{ ansible_facts['distribution_major_version'] }}.yml"
+    - "{{ role_path }}/handlers/restart-zfs-exporter/{{ ansible_facts['distribution'] | lower }}.yml"
+    - "{{ role_path }}/handlers/restart-zfs-exporter/{{ ansible_facts['os_family'] | lower }}.yml"
+  loop_control:
+    loop_var: vm_handler_file
