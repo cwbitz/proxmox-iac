@@ -145,6 +145,11 @@ The internal `base` layer is always applied (it is not listed in `modules`) and
 owns the node exporter listen address. Handlers resolve
 `handlers/<handler>/<distribution>.yml`; only Debian is implemented today.
 
+Guest modules that need a credential generate it into the PVE host's vault when
+it is absent (an operator-set value is kept): the `honk` module creates
+`vault_honk_ui_secret`, the native-API bearer secret its layered configuration
+references.
+
 Create `host_vars/<host>/main.yml` BEFORE the first bootstrap so the standard
 users are provisioned with the right keys.
 

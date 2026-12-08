@@ -20,6 +20,28 @@
       transit_mac must be a MAC, and log_level must be a known level.
     quiet: true
 
+- name: Resolve the PVE hosts whose honk guests need the UI secret
+  ansible.builtin.set_fact:
+    honk_secret_vault_hosts: >-
+      {{ ansible_play_hosts
+         | map('extract', hostvars)
+         | selectattr('modules', 'defined')
+         | selectattr('modules', 'contains', 'honk')
+         | map(attribute='pve_host')
+         | unique | list }}
+
+- name: Ensure the honk UI secret exists in the PVE host vaults
+  ansible.builtin.include_tasks: secrets.yml
+  run_once: true
+  loop: "{{ honk_secret_vault_hosts }}"
+  loop_control:
+    loop_var: honk_vault_host
+  when: honk_secret_vault_hosts | length > 0
+
+- name: Load the PVE host vault after provisioning the honk UI secret
+  ansible.builtin.include_vars:
+    file: "{{ inventory_dir }}/host_vars/{{ hostvars[inventory_hostname].pve_host }}/vault.yml"
+
 - name: Dispatch the honk implementation
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/_platform.yml"
   vars:
