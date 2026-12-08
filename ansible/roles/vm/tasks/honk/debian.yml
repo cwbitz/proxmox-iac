@@ -211,6 +211,38 @@
     mode: "0644"
   notify: Restart honk
 
+- name: Ensure nftables is installed for the honk egress SNAT
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Render the honk egress SNAT script
+  ansible.builtin.template:
+    src: honk-egress-nat.sh.j2
+    dest: /usr/local/sbin/honk-egress-nat
+    owner: root
+    group: root
+    mode: "0755"
+  register: honk_egress_nat
+
+- name: Render the honk egress SNAT unit
+  ansible.builtin.template:
+    src: honk-egress-nat.service.j2
+    dest: /etc/systemd/system/honk-egress-nat.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: honk_egress_nat_unit
+
+- name: Enable and start the honk egress SNAT
+  ansible.builtin.systemd:
+    name: honk-egress-nat
+    enabled: true
+    state: "{{ 'restarted' if (honk_egress_nat is changed or honk_egress_nat_unit is changed) else 'started' }}"
+    daemon_reload: true
+
 - name: Enable and start honk
   ansible.builtin.systemd:
     name: honk-core

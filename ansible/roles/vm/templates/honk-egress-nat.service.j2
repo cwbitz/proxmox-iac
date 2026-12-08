@@ -1,0 +1,12 @@
+[Unit]
+Description=honk egress SNAT
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/honk-egress-nat
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

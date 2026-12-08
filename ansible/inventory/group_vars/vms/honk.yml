@@ -9,6 +9,7 @@ honk_defaults:
   lan_interface: "ens19"
   transit_address: "198.18.254.2/24"
   transit_mac: "02:00:00:00:00:01"
+  egress_interface: "eth0"
   data_dir: "/var/lib/honk"
   log_level: "info"
   config_source_dir: "{{ playbook_dir }}/../inventory/host_vars/{{ hostvars[inventory_hostname].pve_host }}/vms/{{ inventory_hostname }}/.config/honk"
