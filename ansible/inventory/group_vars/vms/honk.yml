@@ -1,0 +1,16 @@
+---
+honk_defaults:
+  enabled: true
+  version: "v0.1.0-beta.7"
+  asset_name: "honk-core-v0.1.0-beta.7-x86_64-unknown-linux-musl-full.tar.gz"
+  archive_dir: "honk-core-v0.1.0-beta.7-x86_64-unknown-linux-musl-full"
+  asset_url: "https://github.com/daeuniverse/honk/releases/download/v0.1.0-beta.7/honk-core-v0.1.0-beta.7-x86_64-unknown-linux-musl-full.tar.gz"
+  asset_sha256: "9f3d224a8dce38f7e151c61407ab6eddb3c7a18275f13eb3743302b1a120c66c"
+  lan_interface: "ens19"
+  transit_address: "198.18.254.2/24"
+  transit_mac: "02:00:00:00:00:01"
+  data_dir: "/var/lib/honk"
+  log_level: "info"
+  config_source_dir: "{{ playbook_dir }}/../inventory/host_vars/{{ hostvars[inventory_hostname].pve_host }}/vms/{{ inventory_hostname }}/.config/honk"
+
+honk_cfg: "{{ honk_defaults | combine(honk | default({}, true), recursive=True) }}"

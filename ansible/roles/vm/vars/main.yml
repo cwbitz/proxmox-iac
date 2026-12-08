@@ -6,6 +6,7 @@ vm_known_modules:
   - exporters
   - houston
   - gpu
+  - honk
 vm_internal_modules:
   - base
 
@@ -25,5 +26,8 @@ vm_module_support:
     os: [debian]
     arch: [x86_64]
   gpu:
+    os: [debian]
+    arch: [x86_64]
+  honk:
     os: [debian]
     arch: [x86_64]

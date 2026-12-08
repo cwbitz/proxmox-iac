@@ -43,3 +43,10 @@
     - "{{ role_path }}/handlers/restart-zfs-exporter/{{ ansible_facts['os_family'] | lower }}.yml"
   loop_control:
     loop_var: vm_handler_file
+
+- name: Restart honk
+  ansible.builtin.systemd:
+    name: honk-core
+    state: restarted
+    daemon_reload: true
+  when: honk_cfg.enabled | bool

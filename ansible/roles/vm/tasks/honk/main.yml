@@ -1,0 +1,26 @@
+---
+- name: Validate the honk knobs
+  ansible.builtin.assert:
+    that:
+      - honk_cfg.enabled is boolean
+      - honk_cfg.version is string and honk_cfg.version | length > 0
+      - honk_cfg.asset_name is string and honk_cfg.asset_name | length > 0
+      - honk_cfg.archive_dir is string and honk_cfg.archive_dir | length > 0
+      - honk_cfg.asset_url is string and honk_cfg.asset_url | length > 0
+      - honk_cfg.asset_sha256 is match('^[0-9a-f]{64}$')
+      - honk_cfg.lan_interface is match('^[A-Za-z0-9_.-]+$')
+      - honk_cfg.transit_address is match('^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$')
+      - honk_cfg.transit_mac is match('^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$')
+      - honk_cfg.data_dir is match('^/')
+      - honk_cfg.config_source_dir is string and honk_cfg.config_source_dir | length > 0
+      - honk_cfg.log_level in ['trace', 'debug', 'info', 'warn', 'error']
+    fail_msg: >-
+      honk is invalid: version/asset/archive/url/sha256 are required,
+      lan_interface and data_dir must be valid, transit_address must be CIDR,
+      transit_mac must be a MAC, and log_level must be a known level.
+    quiet: true
+
+- name: Dispatch the honk implementation
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/_platform.yml"
+  vars:
+    vm_module: honk

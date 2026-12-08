@@ -135,7 +135,7 @@ Debian-family templates (uid/gid 6000, NOPASSWD sudo) when
 so `make configure` works immediately after a rebuild.
 
 The guest file lists `modules` and one mapping per enabled module (`network`,
-`zfs`, `samba`, `exporters`, `houston`, `gpu`). Module knobs live under that
+`zfs`, `samba`, `exporters`, `houston`, `gpu`, `honk`). Module knobs live under that
 mapping; defaults and the merged `<module>_cfg` live in
 `inventory/group_vars/vms/<module>.yml`. A module with no operator knobs (for
 example `houston`) appears only in `modules`. Each module declares its platform

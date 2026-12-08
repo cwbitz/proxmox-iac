@@ -1,0 +1,12 @@
+network:
+  version: 2
+  ethernets:
+    {{ honk_cfg.lan_interface }}:
+      match:
+        macaddress: "{{ honk_cfg.transit_mac }}"
+      set-name: "{{ honk_cfg.lan_interface }}"
+      dhcp4: false
+      dhcp6: false
+      optional: true
+      addresses:
+        - {{ honk_cfg.transit_address }}
