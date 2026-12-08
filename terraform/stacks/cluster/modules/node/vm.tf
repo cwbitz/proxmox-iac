@@ -159,31 +159,38 @@ resource "proxmox_virtual_environment_vm" "this" {
     }
   }
 
-  dynamic "network_device" {
-    for_each = concat(
-      [{
-        bridge  = each.value.bridge
-        vlan_id = each.value.vlan_id
-        model   = each.value.nic_model
-        mac     = null
-      }],
-      [
-        for n in each.value.extra_nics : {
-          bridge  = n.bridge
-          vlan_id = n.vlan_id
-          model   = n.model
-          mac     = n.mac
-        }
-      ]
-    )
-
-    content {
-      bridge  = network_device.value.bridge
-      vlan_id = network_device.value.vlan_id
-      model   = network_device.value.model
-      macaddr = network_device.value.mac
-    }
-  }
+  # The provider exposes network_device as a list attribute (not a block).
+  # net0 is the primary NIC; extra_nics add tagged/trunk legs.
+  network_device = concat(
+    [{
+      bridge       = each.value.bridge
+      vlan_id      = each.value.vlan_id
+      model        = each.value.nic_model
+      mac_address  = null
+      disconnected = null
+      enabled      = null
+      firewall     = null
+      mtu          = null
+      queues       = null
+      rate_limit   = null
+      trunks       = null
+    }],
+    [
+      for n in each.value.extra_nics : {
+        bridge       = n.bridge
+        vlan_id      = n.vlan_id
+        model        = n.model
+        mac_address  = n.mac
+        disconnected = null
+        enabled      = null
+        firewall     = null
+        mtu          = null
+        queues       = null
+        rate_limit   = null
+        trunks       = null
+      }
+    ]
+  )
 
   # No cloud-init at all for os="none" (TrueNAS/OpenWrt): no drive, no user-data.
   dynamic "initialization" {
