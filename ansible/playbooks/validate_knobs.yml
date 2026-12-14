@@ -57,11 +57,12 @@
     - name: Validate the sshd knobs
       ansible.builtin.assert:
         that:
-          - (sshd | default({}, true)).hardening | default(true) is boolean
           - (sshd | default({}, true)).permit_root_login | default('prohibit-password', true) | string in ['prohibit-password', 'no']
+          - (sshd | default({}, true)).password_authentication | default(false) is boolean
+          - (sshd | default({}, true)).kbd_interactive_authentication | default(false) is boolean
         fail_msg: >-
-          {{ inventory_hostname }}: invalid sshd mapping — hardening must be a
-          boolean and sshd.permit_root_login prohibit-password|no.
+          {{ inventory_hostname }}: invalid sshd mapping — password_authentication and kbd_interactive_authentication must be
+          booleans and sshd.permit_root_login prohibit-password|no.
         quiet: true
 
     - name: Validate the mirror knobs
