@@ -50,3 +50,8 @@
     state: restarted
     daemon_reload: true
   when: honk_cfg.enabled | bool
+
+- name: Restart sshd
+  ansible.builtin.service:
+    name: ssh
+    state: restarted
