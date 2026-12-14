@@ -9,9 +9,9 @@
   ansible.builtin.set_fact:
     pve_user_secrets: >-
       {{ ([{'var': 'vault_host_admin_password', 'type': 'hex', 'length': 24}]
-          if (create_admin_user | default(false) | bool) else [])
+          if (users.admin.account | default(false) | bool) else [])
          + ([{'var': 'vault_host_iac_password', 'type': 'hex', 'length': 24}]
-            if (ssh_identities.iac.pubkey | default('', true) | string | length == 0) else []) }}
+            if (users.iac.ssh.public_key | default('', true) | string | length == 0) else []) }}
 
 - name: Ensure per-host user secrets exist in the encrypted vault
   ansible.builtin.include_role:
@@ -26,25 +26,24 @@
 - name: Assert the iac public key is configured when sshd hardening is enabled
   ansible.builtin.assert:
     that:
-      - ssh_identities.iac.pubkey | default('', true) | string | length > 0
+      - users.iac.ssh.public_key | default('', true) | string | length > 0
     fail_msg: >-
-      ssh_identities.iac.pubkey is unset, but sshd hardening is enabled and
+      users.iac.ssh.public_key is unset, but sshd.password_authentication is false and
       sets 'PasswordAuthentication no' — the 'iac' user would become
-      unreachable over SSH. Set ssh_identities.iac.pubkey to the path of the
+      unreachable over SSH. Set users.iac.ssh.public_key to the path of the
       'iac' public key, or (not recommended) disable
-      sshd.hardening to keep password login.
-  when: sshd_hardening_enabled | default(true) | bool
+      sshd.password_authentication: true to keep password login.
 
 - name: Warn when the iac public key is optional and unset (password-only)
   ansible.builtin.debug:
     msg: >-
-      ssh_identities.iac.pubkey is unset and sshd hardening is disabled, so
+      users.iac.ssh.public_key is unset and sshd.password_authentication is true, so
       password authentication stays enabled: the 'iac' user logs in with its
       generated password only (vault_host_iac_password). Setting a key is
       recommended.
   when:
-    - not (sshd_hardening_enabled | default(true) | bool)
-    - ssh_identities.iac.pubkey | default('', true) | string | length == 0
+    - sshd_cfg.password_authentication | default(false) | bool
+    - users.iac.ssh.public_key | default('', true) | string | length == 0
 
 - name: Read the current owner of the configured iac UID and GID
   ansible.builtin.command:
@@ -105,17 +104,17 @@
     home: /home/iac
     password: >-
       {{ (vault_host_iac_password | password_hash('sha512'))
-         if (ssh_identities.iac.pubkey | default('', true) | string | length == 0) else omit }}
+         if (users.iac.ssh.public_key | default('', true) | string | length == 0) else omit }}
     update_password: on_create
   no_log: true
 
 - name: Install the iac user's public key (when configured)
   ansible.posix.authorized_key:
     user: iac
-    key: "{{ lookup('file', ssh_identities.iac.pubkey) }}"
+    key: "{{ lookup('file', users.iac.ssh.public_key) }}"
     key_options: "restrict"
     state: present
-  when: ssh_identities.iac.pubkey | default('', true) | string | length > 0
+  when: users.iac.ssh.public_key | default('', true) | string | length > 0
 
 - name: Grant the iac user passwordless sudo
   ansible.builtin.copy:
@@ -125,14 +124,14 @@
     validate: /usr/sbin/visudo -cf %s
 
 - name: Install the root SSH key (key-only root)
-  when: (permit_root_login | default('prohibit-password')) != 'no'
+  when: (sshd_cfg.permit_root_login | default('no')) != 'no'
   block:
     - name: Assert the root public key file is configured
       ansible.builtin.assert:
         that:
-          - ssh_identities.root.pubkey | default('', true) | string | length > 0
+          - users.root.ssh.public_key | default('', true) | string | length > 0
         fail_msg: >-
-          Set ssh_identities.root.pubkey to the path of the root user's public key
+          Set users.root.ssh.public_key to the path of the root user's public key
           on the control node (ssh_keys.root.pubkey in the per-host
           main.yml), or set sshd.permit_root_login: no (host_vars/<host>/main.yml)
           to disable root SSH entirely.
@@ -140,46 +139,46 @@
     - name: Install the root user's public key
       ansible.posix.authorized_key:
         user: root
-        key: "{{ lookup('file', ssh_identities.root.pubkey) }}"
+        key: "{{ lookup('file', users.root.ssh.public_key) }}"
         state: present
 
 - name: Warn that a configured root key is ignored (root SSH disabled)
   ansible.builtin.debug:
     msg: >-
       sshd.permit_root_login=no: root SSH login is DISABLED, so the configured root
-      public key '{{ ssh_identities.root.pubkey }}' is IGNORED (not installed).
+      public key '{{ users.root.ssh.public_key }}' is IGNORED (not installed).
       Set sshd.permit_root_login: prohibit-password (host_vars/<host>/main.yml)
-      to enable key-only root, or remove ssh_identities.root.pubkey.
+      to enable key-only root, or remove users.root.ssh.public_key.
   when:
-    - (permit_root_login | default('prohibit-password')) == 'no'
-    - ssh_identities.root.pubkey | default('', true) | string | length > 0
+    - (sshd_cfg.permit_root_login | default('no')) == 'no'
+    - users.root.ssh.public_key | default('', true) | string | length > 0
 
 - name: Provision the admin user
-  when: create_admin_user | default(false) | bool
+  when: users.admin.account | default(false) | bool
   block:
     - name: Assert the admin user name is set and valid
       ansible.builtin.assert:
         that:
-          - ssh_identities.admin.user | default('', true) | string | trim | length > 0
-          - ssh_identities.admin.user is match('^[a-z_][a-z0-9_-]*[$]?$')
+          - users.admin.name | default('', true) | string | trim | length > 0
+          - users.admin.name is match('^[a-z_][a-z0-9_-]*[$]?$')
         fail_msg: >-
-          create_admin_user is true, so ssh_identities.admin.user must be a valid Linux
+          users.admin.account is true, so users.admin.name must be a valid Linux
           username (lowercase letters, digits, '-', '_', optional trailing '$');
-          got '{{ ssh_identities.admin.user | default("") }}'.
+          got '{{ users.admin.name | default("") }}'.
 
     - name: Create the admin user's primary group
       ansible.builtin.group:
-        name: "{{ ssh_identities.admin.user }}"
+        name: "{{ users.admin.name }}"
         gid: "{{ admin_gid }}"
 
     - name: Create the admin user
       ansible.builtin.user:
-        name: "{{ ssh_identities.admin.user }}"
+        name: "{{ users.admin.name }}"
         uid: "{{ admin_uid }}"
-        group: "{{ ssh_identities.admin.user }}"
+        group: "{{ users.admin.name }}"
         shell: /bin/bash
         create_home: true
-        home: "/home/{{ ssh_identities.admin.user }}"
+        home: "/home/{{ users.admin.name }}"
         groups: "{{ admin_groups | default('sudo') }}"
         append: true
         password: "{{ vault_host_admin_password | password_hash('sha512') }}"
@@ -188,14 +187,14 @@
 
     - name: Install the admin user's public key (when configured)
       ansible.posix.authorized_key:
-        user: "{{ ssh_identities.admin.user }}"
-        key: "{{ lookup('file', ssh_identities.admin.pubkey) }}"
+        user: "{{ users.admin.name }}"
+        key: "{{ lookup('file', users.admin.ssh.public_key) }}"
         state: present
-      when: ssh_identities.admin.pubkey | default('', true) | string | length > 0
+      when: users.admin.ssh.public_key | default('', true) | string | length > 0
 
     - name: Grant the admin user password sudo
       ansible.builtin.copy:
-        dest: "/etc/sudoers.d/{{ ssh_identities.admin.user }}"
-        content: "{{ ssh_identities.admin.user }} ALL=(ALL) ALL\n"
+        dest: "/etc/sudoers.d/{{ users.admin.name }}"
+        content: "{{ users.admin.name }} ALL=(ALL) ALL\n"
         mode: "0440"
         validate: /usr/sbin/visudo -cf %s

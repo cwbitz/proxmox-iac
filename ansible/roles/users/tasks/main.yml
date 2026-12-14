@@ -1,0 +1,191 @@
+---
+- name: "Users | Validate the identity map"
+  ansible.builtin.assert:
+    that:
+      - users is mapping
+      - users.keys() | difference(['root', 'admin', 'iac']) | length == 0
+      - users.root is defined
+      - users.admin.name is defined
+    fail_msg: >-
+      users must map root/admin/iac; admin needs a name, root and iac are
+      fixed account names.
+    quiet: true
+
+- name: "Users | Resolve the enabled identities"
+  ansible.builtin.set_fact:
+    users_enabled: >-
+      {%- set ns = namespace(ids=[]) -%}
+      {%- for key, ident in users.items() -%}
+      {%-   if ident.account | default(false) | bool -%}
+      {%-     set ns.ids = ns.ids + [key] -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ ns.ids }}
+    users_ssh_enabled: >-
+      {%- set ns = namespace(ids=[]) -%}
+      {%- for key, ident in users.items() -%}
+      {%-   if (ident.account | default(false) | bool)
+             and ((ident.ssh | default({}, true)).login | default(false) | bool) -%}
+      {%-     set ns.ids = ns.ids + [key] -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ ns.ids }}
+
+- name: "Users | Validate the sudoers drop-in path"
+  ansible.builtin.assert:
+    that:
+      - users_sudoers_file is string
+      - users_sudoers_file is match('^/etc/sudoers\.d/[A-Za-z0-9_.-]+$')
+    fail_msg: "users_sudoers_file must be a file directly under /etc/sudoers.d/."
+    quiet: true
+
+- name: "Users | Require at least one enabled identity"
+  ansible.builtin.assert:
+    that:
+      - users_enabled | length > 0
+    fail_msg: "At least one of users.root/admin/iac must have account: true."
+    quiet: true
+
+- name: "Users | Require at least one SSH identity"
+  ansible.builtin.assert:
+    that:
+      - users_ssh_enabled | length > 0
+    fail_msg: >-
+      At least one account needs users.<id>.ssh.login with a key;
+      otherwise no SSH task can connect to this host.
+    quiet: true
+
+- name: "Users | Validate every enabled identity"
+  ansible.builtin.assert:
+    that:
+      - item.value is mapping
+      - >-
+        item.key in ['root', 'iac']
+        or (item.value.name is string and item.value.name is match('^[a-z_][a-z0-9_-]*$'))
+      - (item.value.gui | default({}, true)) is mapping
+      - (item.value.gui.keys() | default([]) | difference(['login', 'privileges']) | length) == 0
+      - (item.value.gui.login | default(false)) is boolean
+      - (item.value.gui.privileges | default([])) is iterable
+      - (item.value.gui.privileges | default([])) is not string
+      - (item.value.gui.privileges | default([]) | select('string') | list | length)
+        == (item.value.gui.privileges | default([]) | length)
+      - (item.value.api | default({}, true)) is mapping
+      - (item.value.api.keys() | default([]) | difference(['access']) | length) == 0
+      - (item.value.api.access | default(false)) is boolean
+      - (item.value.ssh | default({}, true)) is mapping
+      - (item.value.ssh.keys() | default([]) | difference(['login', 'public_key', 'private_key']) | length) == 0
+      - (item.value.ssh.login | default(false)) is boolean
+      - >-
+        not (item.value.ssh.login | default(false) | bool)
+        or (item.value.ssh.public_key | default('') | string | length) > 0
+    fail_msg: >-
+      users.{{ item.key }} is invalid: check account/gui/api/ssh and
+      the known nested keys.
+    quiet: true
+  loop: "{{ users | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: "Users | Require the root PAM password"
+  ansible.builtin.assert:
+    that:
+      - users_root_pam_password | default('') | length > 0
+    fail_msg: "users.root.account is true but users_root_pam_password is empty."
+    quiet: true
+  when:
+    - users.root is defined
+    - "'root' in users_enabled"
+
+- name: "Users | Require the admin PAM password"
+  ansible.builtin.assert:
+    that:
+      - users_admin_pam_password | default('') | length > 0
+    fail_msg: "users.admin.account is true but users_admin_pam_password is empty."
+    quiet: true
+  when:
+    - users.admin is defined
+    - users.admin.account | default(false) | bool
+
+- name: "Users | Require the iac PAM password"
+  ansible.builtin.assert:
+    that:
+      - users_iac_pam_password | default('') | length > 0
+    fail_msg: "users.iac.account is true but users_iac_pam_password is empty."
+    quiet: true
+  when:
+    - users.iac is defined
+    - users.iac.account | default(false) | bool
+
+- name: "Users | Require the admin GUI password when GUI login is enabled"
+  ansible.builtin.assert:
+    that:
+      - vault_admin_gui_password | default('') | length > 0
+    fail_msg: "users.admin.gui.login is true but vault_admin_gui_password is empty."
+    quiet: true
+  when:
+    - users.admin is defined
+    - users.admin.account | default(false) | bool
+    - users.admin.gui.login | default(false) | bool
+
+- name: "Users | Require the API credentials when the automation API is enabled"
+  ansible.builtin.assert:
+    that:
+      - vault_api_key | default('') | length > 0
+      - vault_api_secret | default('') | length > 0
+    fail_msg: "users.iac.api.access is true but vault_api_key/vault_api_secret are empty."
+    quiet: true
+  when:
+    - users.iac is defined
+    - users.iac.account | default(false) | bool
+    - users.iac.api.access | default(false) | bool
+
+- name: "Users | Create the operator and automation accounts"
+  ansible.builtin.user:
+    name: "{{ 'iac' if item.key == 'iac' else item.value.name }}"
+    groups: "{{ ['sudo'] if item.key == 'admin' else [] }}"
+    append: true
+    shell: "{{ users_shell }}"
+    create_home: true
+    password: >-
+      {{ (users_admin_pam_password if item.key == 'admin' else users_iac_pam_password)
+         | default('', true) | password_hash('sha512') }}
+    update_password: on_create
+    state: present
+  loop: "{{ users | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when:
+    - item.key != 'root'
+    - item.value.account | default(false) | bool
+  no_log: true
+
+- name: "Users | Resolve the authorized-key pairs"
+  ansible.builtin.set_fact:
+    users_key_pairs: >-
+      {%- set ns = namespace(pairs=[]) -%}
+      {%- for key, ident in users.items() -%}
+      {%-   if (ident.account | default(false) | bool)
+             and ((ident.ssh | default({}, true)).login | default(false) | bool) -%}
+      {%-     set ns.pairs = ns.pairs + [{'name': ('root' if key == 'root' else ('iac' if key == 'iac' else ident.name)), 'pubkey': ident.ssh.public_key}] -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ ns.pairs }}
+
+- name: "Users | Install the authorized keys"
+  ansible.posix.authorized_key:
+    user: "{{ item.name }}"
+    key: "{{ lookup('ansible.builtin.file', item.pubkey) }}"
+    state: present
+  loop: "{{ users_key_pairs }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: "Users | Render the sudoers drop-in"
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: "{{ users_sudoers_file }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s

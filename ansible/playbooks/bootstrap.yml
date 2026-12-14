@@ -77,8 +77,8 @@
         loop_var: probe_host
         label: "{{ probe_host }}"
       environment:
-        ROOT_PASSWORD: "{{ hostvars[probe_host].ssh_identities.root.password | default('', true) }}"
-        IAC_PASSWORD: "{{ hostvars[probe_host].ssh_identities.iac.password | default('', true) }}"
+        ROOT_PASSWORD: "{{ hostvars[probe_host].users_root_pam_password | default('', true) }}"
+        IAC_PASSWORD: "{{ hostvars[probe_host].users_iac_pam_password | default('', true) }}"
       changed_when: false
       failed_when: false
       no_log: true
@@ -107,9 +107,9 @@
         ansible_user: >-
           {{ 'root' if (probe_result.stdout | trim).startswith('root:') else 'iac' }}
         ansible_password: >-
-          {{ (hostvars[probe_result.probe_host].ssh_identities.root.password | default('', true))
+          {{ (hostvars[probe_result.probe_host].users_root_pam_password | default('', true))
              if (probe_result.stdout | trim) == 'root:password'
-             else (hostvars[probe_result.probe_host].ssh_identities.iac.password | default('', true))
+             else (hostvars[probe_result.probe_host].users_iac_pam_password | default('', true))
                   if (probe_result.stdout | trim) == 'iac:password'
                   else omit }}
         ansible_ssh_common_args: >-

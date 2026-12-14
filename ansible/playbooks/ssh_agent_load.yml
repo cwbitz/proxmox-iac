@@ -34,7 +34,7 @@
     - name: "Warn when no private-key paths are configured"
       ansible.builtin.debug:
         msg: >-
-          No host_*_ssh_privkey_file values found (no hosts, or empty
+          No host_*_users.iac.ssh.private_key values found (no hosts, or empty
           paths). Nothing to load.
       when: agent_privkeys | length == 0
 

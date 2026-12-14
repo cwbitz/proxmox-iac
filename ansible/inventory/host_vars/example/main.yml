@@ -20,24 +20,39 @@ is_test_host: false
 # node's ssh-agent by `make ssh-agent-load` (each path is recorded explicitly,
 # never derived from its public counterpart, e.g. "~/.ssh/id_ed25519.pub" /
 # "~/.ssh/id_ed25519"). Empty paths are ignored; keys are never generated.
-admin_username: "admin"
-ssh_keys:
+users:
   root:
-    pubkey: ""
-    privkey: ""
+    account: true
+    gui:
+      login: false
+    api:
+      access: false
+    ssh:
+      login: false
+      public_key: ""
+      private_key: ""
   admin:
-    pubkey: ""
-    privkey: ""
+    account: false
+    name: operator
+    gui:
+      login: false
+    api:
+      access: false
+    ssh:
+      login: false
+      public_key: ""
+      private_key: ""
   iac:
-    pubkey: ""
-    privkey: ""
+    account: true
+    gui:
+      login: false
+    api:
+      access: false
+    ssh:
+      login: true
+      public_key: ""
+      private_key: ""
 
-# --- Standard users -----------------------------------------------------------
-# `iac` (automation) is always created: key-first, NOPASSWD sudo, and a password
-# only when no public key is set. `admin` exists only when create_admin_user
-# is true (then it needs a user); it always gets a password plus any configured
-# key.
-create_admin_user: false
 # [OPTIONAL] Supplementary groups for the admin user.
 admin_groups: "sudo"
 # Fixed UID:GID scheme, kept explicit per host so ownership survives rebuilds.

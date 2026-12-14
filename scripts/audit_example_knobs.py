@@ -53,8 +53,10 @@ WIRING = {
     "ansible_user", "ansible_password", "ansible_ssh_private_key_file",
     "ansible_become", "ansible_ssh_common_args", "become", "user", "password",
     "privkey", "pubkey", "root", "admin", "iac", "ansible",
+    "users", "users_root_pam_password", "users_admin_pam_password",
+    "users_iac_pam_password", "users_admin_gui_password",
 }
-INTERNAL = {"nut_listen_ips", "nut_config_group", "package_lock_timeout"}
+INTERNAL = {"nut_listen_ips", "nut_config_group", "package_lock_timeout", "users_shell", "users_sudoers_file", "users_root_pam_password", "users_admin_pam_password", "users_iac_pam_password"}
 TOOLING = {"helper_vault_password_file", "helper_ansible_vault_bin"}
 GUEST_ROLES = {"vm"}
 DERIVED: set[str] = set()

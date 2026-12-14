@@ -42,7 +42,7 @@
     - name: "Preflight | Require the static iac account for the site play"
       ansible.builtin.assert:
         that:
-          - ssh_user == 'iac'
+          - ansible_user | default('') == 'iac'
         fail_msg: >-
           site.yml requires the static iac connection from group_vars/all.
           Bootstrap the host first with `make deploy` (or `make bootstrap`).

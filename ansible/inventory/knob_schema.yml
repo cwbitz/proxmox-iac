@@ -1,22 +1,6 @@
 ---
 operator_knob_schema:
   is_test_host: "is_test_host is not defined or is_test_host is boolean"
-  admin_username: "admin_username is not defined or admin_username is string"
-  ssh_keys: >-
-    ssh_keys is not defined
-    or ((ssh_keys is mapping)
-        and ((ssh_keys.keys() | difference(['iac', 'admin', 'root']) | length) == 0)
-        and ((ssh_keys | dict2items | map(attribute='value') | select('mapping') | list | length)
-             == (ssh_keys | length))
-        and ((ssh_keys | dict2items | map(attribute='value') | map('dict2items') | flatten(levels=1)
-              | rejectattr('key', 'in', ['pubkey', 'privkey']) | list | length) == 0)
-        and ((ssh_keys | dict2items | map(attribute='value')
-              | map(attribute='pubkey', default='') | select('string') | list | length)
-             == (ssh_keys | length))
-        and ((ssh_keys | dict2items | map(attribute='value')
-              | map(attribute='privkey', default='') | select('string') | list | length)
-             == (ssh_keys | length)))
-  create_admin_user: "create_admin_user is not defined or create_admin_user is boolean"
   admin_groups: "admin_groups is not defined or admin_groups is string"
   admin_uid: >-
     (admin_uid | default('', true) | string | trim) == '' or (((admin_uid | string) is match('^[0-9]+$')) and ((admin_uid | int) >= 0) and
@@ -31,6 +15,7 @@ operator_knob_schema:
     (iac_gid | default('', true) | string | trim) == '' or (((iac_gid | string) is match('^[0-9]+$')) and ((iac_gid | int) >= 0) and ((iac_gid |
     int) <= 65535))
   sshd: "sshd is not defined or sshd is mapping"
+  users: "users is not defined or users is mapping"
   remove_enterprise_repo: "remove_enterprise_repo is not defined or remove_enterprise_repo is boolean"
   no_subscription_repo_enabled: "no_subscription_repo_enabled is not defined or no_subscription_repo_enabled is boolean"
   remove_subscription_nag: "remove_subscription_nag is not defined or remove_subscription_nag is boolean"
