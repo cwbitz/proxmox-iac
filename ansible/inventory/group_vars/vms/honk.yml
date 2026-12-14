@@ -18,6 +18,7 @@ honk_defaults:
   management_network: "198.18.10.0/24"
   data_dir: "/var/lib/honk"
   log_level: "info"
+  geodata_base_url: "https://gh-proxy.com/https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release"
   config_source_dir: "{{ playbook_dir }}/../inventory/host_vars/{{ hostvars[inventory_hostname].pve_host }}/vms/{{ inventory_hostname }}/.config/honk"
 
 honk_cfg: "{{ honk_defaults | combine(honk | default({}, true), recursive=True) }}"

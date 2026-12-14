@@ -267,6 +267,55 @@
     label: "{{ item.path | replace('/etc/honk/', '') }}"
   notify: Restart honk
 
+- name: Ensure the honk geodata directory exists
+  ansible.builtin.file:
+    path: /usr/share/honk
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Check the honk geodata assets
+  ansible.builtin.stat:
+    path: "/usr/share/honk/{{ item }}.dat"
+  loop: [geoip, geosite]
+  register: honk_geodata_stat
+
+- name: Download missing honk geodata assets
+  ansible.builtin.get_url:
+    url: "{{ honk_cfg.geodata_base_url }}/{{ item }}.dat"
+    dest: "/usr/share/honk/{{ item }}.dat"
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+    timeout: 60
+  loop: [geoip, geosite]
+  when: >-
+    honk_geodata_stat.results
+    | selectattr('item', 'equalto', '/usr/share/honk/' ~ item ~ '.dat')
+    | selectattr('stat.exists') | list | length == 0
+  notify: Restart honk
+
+- name: Verify the honk geodata assets
+  ansible.builtin.stat:
+    path: "/usr/share/honk/{{ item }}.dat"
+  loop: [geoip, geosite]
+  register: honk_geodata_files
+
+- name: Fail on missing or truncated honk geodata assets
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.size > 100000
+    fail_msg: >-
+      {{ item.item }}.dat is missing or too small under /usr/share/honk; set
+      honk.geodata_base_url or place the asset there.
+    quiet: true
+  loop: "{{ honk_geodata_files.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
 - name: Render the honk systemd unit
   ansible.builtin.template:
     src: honk-core.service.j2
