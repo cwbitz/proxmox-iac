@@ -193,7 +193,7 @@
       99-custom-routing.dae, ...).
     quiet: true
 
-- name: List the layered honk configuration files
+- name: List the honk configuration files
   ansible.builtin.find:
     paths: "{{ honk_cfg.config_source_dir }}"
     patterns: "*.dae"
@@ -203,17 +203,9 @@
   delegate_to: localhost
   become: false
 
-- name: Resolve the honk configuration paths relative to the source directory
+- name: Resolve the honk configuration filenames
   ansible.builtin.set_fact:
-    honk_config_relpaths: >-
-      {{ honk_config_relpaths | default([]) + [
-           ('config.d/' ~ (item.path | basename))
-           if ('/config.d/' in item.path)
-           else (item.path | basename)
-         ] }}
-  loop: "{{ honk_config_files.files }}"
-  loop_control:
-    label: "{{ item.path | basename }}"
+    honk_config_names: "{{ honk_config_files.files | map(attribute='path') | map('basename') | list }}"
 
 - name: Require the honk entry and global files
   ansible.builtin.assert:
@@ -225,27 +217,16 @@
       keep the layered include files next to them.
     quiet: true
 
-- name: Ensure the honk configuration directories exist
-  ansible.builtin.file:
-    path: "/etc/honk/{{ (('config.d/' ~ (item.path | basename)) if ('/config.d/' in item.path) else (item.path | basename)) | dirname }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0700"
-  loop: "{{ honk_config_files.files }}"
-  loop_control:
-    label: "{{ (('config.d/' ~ (item.path | basename)) if ('/config.d/' in item.path) else (item.path | basename)) | dirname }}"
-
 - name: Deploy the layered honk configuration
   ansible.builtin.template:
     src: "{{ item.path }}"
-    dest: "/etc/honk/{{ ('config.d/' ~ (item.path | basename)) if ('/config.d/' in item.path) else (item.path | basename) }}"
+    dest: "/etc/honk/{{ item.path | basename }}"
     owner: root
     group: root
     mode: "0600"
   loop: "{{ honk_config_files.files }}"
   loop_control:
-    label: "{{ ('config.d/' ~ (item.path | basename)) if ('/config.d/' in item.path) else (item.path | basename) }}"
+    label: "{{ item.path | basename }}"
   notify: Restart honk
 
 - name: Find deployed honk fragments
@@ -261,10 +242,9 @@
     path: "{{ item.path }}"
     state: absent
   loop: "{{ honk_deployed_files.files }}"
-  when: >-
-    item.path | replace('/etc/honk/', '') not in honk_config_relpaths
+  when: item.path | basename not in honk_config_names
   loop_control:
-    label: "{{ item.path | replace('/etc/honk/', '') }}"
+    label: "{{ item.path | basename }}"
   notify: Restart honk
 
 - name: Ensure the honk geodata directory exists
