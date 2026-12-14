@@ -1,0 +1,17 @@
+network:
+  version: 2
+  ethernets:
+    {{ honk_cfg.egress_interface }}:
+      match:
+        macaddress: "{{ honk_cfg.egress_mac }}"
+      set-name: "{{ honk_cfg.egress_interface }}"
+      dhcp4: false
+      dhcp6: true
+      accept-ra: true
+      optional: true
+      addresses:
+        - {{ honk_cfg.egress_address }}
+      routes:
+        - to: default
+          via: {{ honk_cfg.egress_gateway }}
+          metric: 50

@@ -1,0 +1,8 @@
+network:
+  version: 2
+  ethernets:
+    eth0:
+      routes:
+        - to: {{ honk_cfg.management_network }}
+          via: {{ honk_cfg.primary_gateway }}
+          metric: 10

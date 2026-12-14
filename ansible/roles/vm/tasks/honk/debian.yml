@@ -110,6 +110,71 @@
   changed_when: false
   failed_when: honk_cfg.transit_address not in honk_transit_addr.stdout
 
+- name: Set the primary default route metric
+  ansible.builtin.lineinfile:
+    path: /etc/netplan/50-cloud-init.yaml
+    insertafter: 'via: "{{ honk_cfg.primary_gateway }}"'
+    line: '        metric: 100'
+    state: present
+  register: honk_primary_metric
+  notify: Restart honk
+
+- name: Render the primary management route
+  ansible.builtin.template:
+    src: honk-primary.yaml.j2
+    dest: /etc/netplan/72-eth0.yaml
+    owner: root
+    group: root
+    mode: "0600"
+  register: honk_primary_netplan
+  notify: Restart honk
+
+- name: Render the egress netplan stanza
+  ansible.builtin.template:
+    src: honk-egress.yaml.j2
+    dest: "/etc/netplan/71-{{ honk_cfg.egress_interface }}.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+  register: honk_egress_netplan
+  notify: Restart honk
+
+- name: Apply the primary and egress netplan stanzas
+  ansible.builtin.command:
+    argv: [netplan, apply]
+  when: >-
+    honk_primary_metric.changed | default(false) or
+    honk_primary_netplan.changed | default(false) or
+    honk_egress_netplan.changed | default(false)
+  changed_when: false
+  # noqa: no-handler (the apply must run before the interface assertions below)
+
+- name: Require the egress interface to be up
+  ansible.builtin.command:
+    argv: [ip, -o, link, show, "{{ honk_cfg.egress_interface }}"]
+  changed_when: false
+
+- name: Require the egress address to be assigned
+  ansible.builtin.command:
+    argv: [ip, -4, -o, addr, show, "{{ honk_cfg.egress_interface }}"]
+  register: honk_egress_addr
+  changed_when: false
+  failed_when: honk_cfg.egress_address not in honk_egress_addr.stdout
+
+- name: Require the egress default route
+  ansible.builtin.command:
+    argv: [ip, -4, route, get, 192.0.2.1]
+  register: honk_egress_route
+  changed_when: false
+  failed_when: honk_cfg.egress_interface not in honk_egress_route.stdout
+
+- name: Require the management route through the primary gateway
+  ansible.builtin.command:
+    argv: [ip, -4, route, get, 10.0.10.1]
+  register: honk_management_route
+  changed_when: false
+  failed_when: honk_cfg.primary_gateway not in honk_management_route.stdout
+
 - name: Check the layered honk configuration directory
   ansible.builtin.stat:
     path: "{{ honk_cfg.config_source_dir }}"
