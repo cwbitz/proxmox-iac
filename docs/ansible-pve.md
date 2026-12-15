@@ -152,8 +152,9 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   (pipelining, no PTY) and the bpg provider (exec/sftp) are unaffected.
   The
   iac/admin users use the **UID:GID allocation scheme** (fixed
-  numeric identities, kept explicit in `host_vars/<host>/main.yml`, defaults
-  `admin_uid`/`admin_gid`=5000, `iac_uid`/`iac_gid`=6000):
+  numeric identities, kept explicit in `host_vars/<host>/main.yml` as
+  `users.admin.uid`/`users.admin.gid` (default 5000) and
+  `users.iac.uid`/`users.iac.gid` (default 6000)):
   5000:5000 is the **shared data
   identity** (the human admin user) — the SAME uid:gid on the PVE host and inside
   every VM (Terraform `admin_uid`/`admin_gid`, default 5000) so shared data (e.g.

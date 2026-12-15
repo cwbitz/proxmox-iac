@@ -17,11 +17,6 @@ reboot_timeout: 600
 show_pveversion: true
 remove_old_kernels: true
 
-admin_uid: 5000
-admin_gid: 5000
-iac_uid: 6000
-iac_gid: 6000
-
 nut_listen_ips: >-
   {{ ['127.0.0.1', ansible_facts.default_ipv4.address | default('')]
      | select | list }}

@@ -9,7 +9,7 @@
   ansible.builtin.set_fact:
     pve_user_secrets: >-
       {{ ([{'var': 'vault_host_admin_password', 'type': 'hex', 'length': 24}]
-          if (users.admin.account | default(false) | bool) else [])
+          if (users.admin.create | default(false) | bool) else [])
          + ([{'var': 'vault_host_iac_password', 'type': 'hex', 'length': 24}]
             if (users.iac.ssh.public_key | default('', true) | string | length == 0) else []) }}
 
@@ -47,7 +47,7 @@
 
 - name: Read the current owner of the configured iac UID and GID
   ansible.builtin.command:
-    argv: ["getent", "{{ item }}", "{{ iac_uid if item == 'passwd' else iac_gid }}"]
+    argv: ["getent", "{{ item }}", "{{ (users.iac.uid | default(6000, true)) if item == 'passwd' else (users.iac.gid | default(6000, true)) }}"]
   loop: [passwd, group]
   register: iac_id_owner
   changed_when: false
@@ -58,7 +58,9 @@
     that:
       - item.rc != 0 or (item.stdout.split(':')[0] == 'iac')
     fail_msg: >-
-      {{ ('UID' if item.item == 'passwd' else 'GID') }} {{ iac_uid if item.item == 'passwd' else iac_gid }}
+      {{ ('UID' if item.item == 'passwd' else 'GID') }}
+      {{ (users.iac.uid | default(6000, true)) if item.item == 'passwd'
+         else (users.iac.gid | default(6000, true)) }}
       is still owned by legacy account '{{ (item.stdout.split(':')[0]) if item.rc == 0 else '' }}'.
       Migrate it once before deploying (see docs/runbooks.md -> Upgrading from the
       legacy ansible/terraform accounts):
@@ -92,12 +94,12 @@
 - name: Create the iac automation group
   ansible.builtin.group:
     name: iac
-    gid: "{{ iac_gid }}"
+    gid: "{{ users.iac.gid | default(6000, true) }}"
 
 - name: Create the iac automation user
   ansible.builtin.user:
     name: iac
-    uid: "{{ iac_uid }}"
+    uid: "{{ users.iac.uid | default(6000, true) }}"
     group: iac
     shell: /bin/bash
     create_home: true
@@ -154,7 +156,7 @@
     - users.root.ssh.public_key | default('', true) | string | length > 0
 
 - name: Provision the admin user
-  when: users.admin.account | default(false) | bool
+  when: users.admin.create | default(false) | bool
   block:
     - name: Assert the admin user name is set and valid
       ansible.builtin.assert:
@@ -162,24 +164,24 @@
           - users.admin.name | default('', true) | string | trim | length > 0
           - users.admin.name is match('^[a-z_][a-z0-9_-]*[$]?$')
         fail_msg: >-
-          users.admin.account is true, so users.admin.name must be a valid Linux
+          users.admin.create is true, so users.admin.name must be a valid Linux
           username (lowercase letters, digits, '-', '_', optional trailing '$');
           got '{{ users.admin.name | default("") }}'.
 
     - name: Create the admin user's primary group
       ansible.builtin.group:
         name: "{{ users.admin.name }}"
-        gid: "{{ admin_gid }}"
+        gid: "{{ users.admin.gid | default(5000, true) }}"
 
     - name: Create the admin user
       ansible.builtin.user:
         name: "{{ users.admin.name }}"
-        uid: "{{ admin_uid }}"
+        uid: "{{ users.admin.uid | default(5000, true) }}"
         group: "{{ users.admin.name }}"
         shell: /bin/bash
         create_home: true
         home: "/home/{{ users.admin.name }}"
-        groups: "{{ admin_groups | default('sudo') }}"
+        groups: "{{ users.admin.groups | default('sudo', true) }}"
         append: true
         password: "{{ vault_host_admin_password | password_hash('sha512') }}"
         update_password: on_create

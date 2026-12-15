@@ -7,26 +7,6 @@ ansible_core_allow_untested: false
 # unattended-upgrades can hold the dpkg frontend lock for minutes.
 package_lock_timeout: 900
 
-ssh_identities:
-  root:
-    user: "root"
-    password: "{{ users_root_pam_password | default('', true) }}"
-    pubkey: "{{ users.root.ssh.public_key }}"
-    privkey: "{{ users.root.ssh.private_key }}"
-    become: false
-  admin:
-    user: "{{ users.admin.name }}"
-    password: "{{ users_admin_pam_password | default('', true) }}"
-    pubkey: "{{ users.admin.ssh.public_key }}"
-    privkey: "{{ users.admin.ssh.private_key }}"
-    become: true
-  iac:
-    user: "iac"
-    password: "{{ users_iac_pam_password | default('', true) }}"
-    pubkey: "{{ users.iac.ssh.public_key }}"
-    privkey: "{{ users.iac.ssh.private_key }}"
-    become: true
-
 ssh_common_args: "-o PreferredAuthentications=publickey,password -o NumberOfPasswordPrompts=1"
 
 ansible_user: "iac"

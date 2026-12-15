@@ -22,48 +22,41 @@ is_test_host: false
 # "~/.ssh/id_ed25519"). Empty paths are ignored; keys are never generated.
 users:
   root:
-    account: true
-    gui:
+    webgui:
       login: false
     api:
       access: false
     ssh:
-      login: false
-      public_key: ""
-      private_key: ""
-  admin:
-    account: false
-    name: operator
-    gui:
-      login: false
-    api:
-      access: false
-    ssh:
-      login: false
       public_key: ""
       private_key: ""
   iac:
-    account: true
-    gui:
+    webgui:
       login: false
     api:
       access: false
     ssh:
-      login: true
       public_key: ""
       private_key: ""
-
-# [OPTIONAL] Supplementary groups for the admin user.
-admin_groups: "sudo"
-# Fixed UID:GID scheme, kept explicit per host so ownership survives rebuilds.
-# 5000:5000 is the SHARED DATA IDENTITY -- the same numeric identity on the PVE
-# host and inside every VM (Terraform `admin_uid`/`admin_gid`), so shared data
-# (e.g. NFS exports) keeps consistent owners. 6000..6499 is reserved for
-# host-only service accounts.
-admin_uid: 5000
-admin_gid: 5000
-iac_uid: 6000
-iac_gid: 6000
+    # 6000..6499 is reserved for host-only service accounts.
+    uid: 6000
+    gid: 6000
+  admin:
+    create: false
+    name: operator
+    webgui:
+      login: false
+    api:
+      access: false
+    ssh:
+      public_key: ""
+    # [OPTIONAL] Supplementary groups for the admin user.
+    groups: "sudo"
+    # Fixed UID:GID scheme, kept explicit per host so ownership survives rebuilds.
+    # 5000:5000 is the SHARED DATA IDENTITY -- the same numeric identity on the
+    # PVE host and inside every VM (Terraform `admin_uid`/`admin_gid`), so shared
+    # data (e.g. NFS exports) keeps consistent owners.
+    uid: 5000
+    gid: 5000
 
 # --- SSH policy ---------------------------------------------------------------
 # The drop-in is always managed; the three keys below define the policy.

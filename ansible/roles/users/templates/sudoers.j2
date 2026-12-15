@@ -1,6 +1,4 @@
-{% if users.iac is defined and users.iac.account | default(false) | bool %}
 iac ALL=(ALL) NOPASSWD: ALL
-{% endif %}
-{% if users.admin is defined and users.admin.account | default(false) | bool %}
+{% if users.admin.create | default(false) | bool %}
 {{ users.admin.name }} ALL=(ALL) ALL
 {% endif %}

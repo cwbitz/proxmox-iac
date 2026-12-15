@@ -1,19 +1,6 @@
 ---
 operator_knob_schema:
   is_test_host: "is_test_host is not defined or is_test_host is boolean"
-  admin_groups: "admin_groups is not defined or admin_groups is string"
-  admin_uid: >-
-    (admin_uid | default('', true) | string | trim) == '' or (((admin_uid | string) is match('^[0-9]+$')) and ((admin_uid | int) >= 0) and
-    ((admin_uid | int) <= 65535))
-  admin_gid: >-
-    (admin_gid | default('', true) | string | trim) == '' or (((admin_gid | string) is match('^[0-9]+$')) and ((admin_gid | int) >= 0) and
-    ((admin_gid | int) <= 65535))
-  iac_uid: >-
-    (iac_uid | default('', true) | string | trim) == '' or (((iac_uid | string) is match('^[0-9]+$')) and ((iac_uid | int) >= 0) and ((iac_uid |
-    int) <= 65535))
-  iac_gid: >-
-    (iac_gid | default('', true) | string | trim) == '' or (((iac_gid | string) is match('^[0-9]+$')) and ((iac_gid | int) >= 0) and ((iac_gid |
-    int) <= 65535))
   sshd: "sshd is not defined or sshd is mapping"
   users: "users is not defined or users is mapping"
   remove_enterprise_repo: "remove_enterprise_repo is not defined or remove_enterprise_repo is boolean"

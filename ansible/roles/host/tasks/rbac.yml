@@ -26,7 +26,7 @@
     pveum user add {{ users.admin.name }}@pam
   changed_when: true
   when:
-    - users.admin.account | default(false) | bool
+    - users.admin.create | default(false) | bool
     - users.admin.name | default('', true) | string | trim | length > 0
     - (users.admin.name ~ '@pam') not in (rbac_users.stdout | from_json | map(attribute='userid') | list)
 
@@ -35,7 +35,7 @@
     pveum acl modify / -user {{ users.admin.name }}@pam -role Administrator
   changed_when: false
   when:
-    - users.admin.account | default(false) | bool
+    - users.admin.create | default(false) | bool
     - users.admin.name | default('', true) | string | trim | length > 0
 
 - name: List existing PVE roles

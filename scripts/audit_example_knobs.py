@@ -48,16 +48,14 @@ import sys
 WIRING = {
     "ansible_core_min_version", "ansible_core_max_version",
     "ansible_core_allow_untested",
-    "ssh_identities", "ssh_identity", "ssh_user", "ssh_password",
-    "ssh_privkey_file", "ssh_become", "ssh_common_args",
+    "ssh_common_args",
     "ansible_user", "ansible_password", "ansible_ssh_private_key_file",
-    "ansible_become", "ansible_ssh_common_args", "become", "user", "password",
-    "privkey", "pubkey", "root", "admin", "iac", "ansible",
+    "ansible_become", "ansible_ssh_common_args",
     "users", "users_root_pam_password", "users_admin_pam_password",
     "users_iac_pam_password", "users_admin_gui_password",
 }
 INTERNAL = {"nut_listen_ips", "nut_config_group", "package_lock_timeout", "users_shell", "users_sudoers_file", "users_root_pam_password", "users_admin_pam_password", "users_iac_pam_password"}
-TOOLING = {"helper_vault_password_file", "helper_ansible_vault_bin"}
+TOOLING = {"helper_vault_password_file"}
 GUEST_ROLES = {"vm"}
 DERIVED: set[str] = set()
 DOMAINS = ("nut", "pbs_datastore", "pcie_passthrough", "iommu", "sshd")
