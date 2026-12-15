@@ -166,3 +166,60 @@ vm_tag_style_value: >-
        if (vm_tag_style_effective.colors | length) > 0 else [])
     | join(',')
   }}
+
+webgui_themes: [auto, light, dark]
+webgui_languages:
+  - ar
+  - ca
+  - da
+  - de
+  - en
+  - es
+  - eu
+  - fa
+  - fr
+  - he
+  - hr
+  - it
+  - ja
+  - ka
+  - kr
+  - nb
+  - nl
+  - nn
+  - pl
+  - pt_BR
+  - ru
+  - sl
+  - sv
+  - tr
+  - ukr
+  - zh_CN
+  - zh_TW
+webgui_consoles: [html5, vv, xtermjs]
+webgui_keyboards:
+  - da
+  - de
+  - de-ch
+  - en-gb
+  - en-us
+  - es
+  - fi
+  - fr
+  - fr-be
+  - fr-ca
+  - fr-ch
+  - hu
+  - is
+  - it
+  - ja
+  - lt
+  - mk
+  - nl
+  - 'no'
+  - pl
+  - pt
+  - pt-br
+  - sl
+  - sv
+  - tr

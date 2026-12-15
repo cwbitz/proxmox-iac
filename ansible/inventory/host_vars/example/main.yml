@@ -58,6 +58,16 @@ users:
     uid: 5000
     gid: 5000
 
+# --- Web GUI defaults ---------------------------------------------------------
+# `theme` is a per-browser preference in Proxmox VE (browser cookie), so it is
+# validated/recorded here only; `language`, `console` and `keyboard` are applied
+# cluster-wide via `pvesh set /cluster/options`.
+webgui:
+  theme: dark
+  language: en
+  console: xtermjs
+  keyboard: en-us
+
 # --- SSH policy ---------------------------------------------------------------
 # The drop-in is always managed; the three keys below define the policy.
 

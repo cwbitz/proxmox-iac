@@ -3,6 +3,7 @@ operator_knob_schema:
   is_test_host: "is_test_host is not defined or is_test_host is boolean"
   sshd: "sshd is not defined or sshd is mapping"
   users: "users is not defined or users is mapping"
+  webgui: "webgui is not defined or webgui is mapping"
   remove_enterprise_repo: "remove_enterprise_repo is not defined or remove_enterprise_repo is boolean"
   no_subscription_repo_enabled: "no_subscription_repo_enabled is not defined or no_subscription_repo_enabled is boolean"
   remove_subscription_nag: "remove_subscription_nag is not defined or remove_subscription_nag is boolean"

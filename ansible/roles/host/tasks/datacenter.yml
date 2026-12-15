@@ -16,15 +16,33 @@
       {{ vm_tag_style_effective | to_json }}
     quiet: true
 
+- name: Assert the Web GUI knobs
+  ansible.builtin.assert:
+    that:
+      - webgui_cfg.keys() | difference(['theme', 'language', 'console', 'keyboard']) | length == 0
+      - webgui_cfg.theme in webgui_themes
+      - webgui_cfg.language in webgui_languages
+      - webgui_cfg.console in webgui_consoles
+      - webgui_cfg.keyboard in webgui_keyboards
+    fail_msg: >-
+      webgui is invalid: theme must be auto|light|dark, language a PVE GUI
+      language code, console html5|vv|xtermjs, and keyboard a VNC keymap.
+      Got {{ webgui_cfg | to_json }}
+    quiet: true
+
 - name: Read the datacenter options
   ansible.builtin.command: pvesh get /cluster/options --output-format json
   changed_when: false
   register: datacenter_options
 
+- name: Parse the datacenter options
+  ansible.builtin.set_fact:
+    datacenter_options_data: "{{ datacenter_options.stdout | from_json }}"
+
 - name: Compute the current tag style
   ansible.builtin.set_fact:
     datacenter_tag_style_current: >-
-      {{ (datacenter_options.stdout | from_json).get('tag-style', {}) }}
+      {{ datacenter_options_data.get('tag-style', {}) }}
 
 - name: Compute the tag-style drift (only the components managed here)
   ansible.builtin.set_fact:
@@ -46,3 +64,27 @@
       - "{{ vm_tag_style_value }}"
   when: datacenter_tag_style_drift | bool
   changed_when: true
+
+- name: Compute the Web GUI option drift
+  ansible.builtin.set_fact:
+    datacenter_webgui_args: >-
+      {{ (['--language', webgui_cfg.language | string]
+          if (datacenter_options_data.get('language') | default('', true) | string) != (webgui_cfg.language | string) else [])
+         + (['--console', webgui_cfg.console | string]
+            if (datacenter_options_data.get('console') | default('', true) | string) != (webgui_cfg.console | string) else [])
+         + (['--keyboard', webgui_cfg.keyboard | string]
+            if (datacenter_options_data.get('keyboard') | default('', true) | string) != (webgui_cfg.keyboard | string) else []) }}
+
+- name: Apply the Web GUI defaults (language, console, keyboard)
+  ansible.builtin.command:
+    argv: "{{ ['pvesh', 'set', '/cluster/options'] + datacenter_webgui_args }}"
+  when: datacenter_webgui_args | length > 0
+  changed_when: true
+
+- name: Note that the Web GUI color theme is browser-local in Proxmox VE
+  ansible.builtin.debug:
+    msg: >-
+      webgui.theme='{{ webgui_cfg.theme }}' is not applied server-side:
+      Proxmox VE stores the color theme in each browser's PVEThemeCookie.
+      Select it in the Web GUI under My Settings.
+  when: webgui_cfg.theme != 'auto'

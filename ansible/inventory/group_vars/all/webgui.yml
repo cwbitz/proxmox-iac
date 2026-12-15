@@ -1,0 +1,8 @@
+---
+webgui_defaults:
+  theme: dark
+  language: en
+  console: xtermjs
+  keyboard: en-us
+
+webgui_cfg: "{{ webgui_defaults | combine(webgui | default({}, true), recursive=True) }}"

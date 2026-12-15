@@ -275,6 +275,18 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   so the environment dimension also reads on the dark theme. The task compares
   the four managed components and reports `changed=0` on a re-run.
 
+## Web GUI defaults
+
+- **Web GUI defaults (pve role `datacenter` slice, per-host operator knob)**:
+  the top-level `webgui` mapping in `host_vars/<pve-host>/main.yml` sets the
+  cluster-wide `language`, `console` and `keyboard` defaults via
+  `pvesh set /cluster/options` (idempotent drift check, values validated against
+  the PVE enums), plus `theme` (`auto | light | dark`). Proxmox VE stores the
+  color theme per browser (`PVEThemeCookie`), so `theme` is validated and
+  recorded only; select it in the Web GUI under *My Settings*. The role falls
+  back to `theme: dark`, `language: en`, `console: xtermjs`, `keyboard: en-us`
+  (`group_vars/all/webgui.yml`) when the mapping is absent.
+
 ## Host networking
 
 - **PVE host networking (pve role base slice)**: every `vmbr*` bridge is

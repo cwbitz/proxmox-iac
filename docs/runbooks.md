@@ -104,6 +104,7 @@ The PVE host keeps its user-facing variables in TWO files:
   (test hosts are skipped by `make deploy`/`dry-run` unless named with `HOST=`),
   `users` (per-identity `webgui`/`api`/`ssh`, plus `users.admin.groups`,
   `users.admin.uid`/`gid` 5000:5000, `users.iac.uid`/`gid` 6000:6000),
+  `webgui` (cluster-wide Web GUI defaults),
   `sshd.hardening`, and the SSH identity account
   names/key paths (`admin_username`,
   `ssh_keys.<id>.{pubkey,privkey}`, which also feed

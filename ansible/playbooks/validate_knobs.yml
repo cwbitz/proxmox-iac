@@ -54,6 +54,33 @@
           lowercase tag).
         quiet: true
 
+    - name: Validate the Web GUI knobs
+      ansible.builtin.assert:
+        that:
+          - (webgui | default({}, true)).keys() | difference(['theme', 'language', 'console', 'keyboard']) | length == 0
+          - (webgui | default({}, true)).theme | default('dark', true) in ['auto', 'light', 'dark']
+          - >-
+            (webgui | default({}, true)).language | default('en', true) in [
+              'ar', 'ca', 'da', 'de', 'en', 'es', 'eu', 'fa', 'fr', 'he', 'hr',
+              'it', 'ja', 'ka', 'kr', 'nb', 'nl', 'nn', 'pl', 'pt_BR', 'ru',
+              'sl', 'sv', 'tr', 'ukr', 'zh_CN', 'zh_TW'
+            ]
+          - >-
+            (webgui | default({}, true)).console | default('xtermjs', true) in [
+              'html5', 'vv', 'xtermjs'
+            ]
+          - >-
+            (webgui | default({}, true)).keyboard | default('en-us', true) in [
+              'da', 'de', 'de-ch', 'en-gb', 'en-us', 'es', 'fi', 'fr', 'fr-be',
+              'fr-ca', 'fr-ch', 'hu', 'is', 'it', 'ja', 'lt', 'mk', 'nl', 'no',
+              'pl', 'pt', 'pt-br', 'sl', 'sv', 'tr'
+            ]
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid webgui mapping — allowed keys are
+          theme (auto|light|dark), language (PVE language code), console
+          (html5|vv|xtermjs), and keyboard (VNC keymap layout).
+        quiet: true
+
     - name: Validate the sshd knobs
       ansible.builtin.assert:
         that:
