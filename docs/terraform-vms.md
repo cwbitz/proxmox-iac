@@ -171,7 +171,7 @@ Terraform's control.
   modules: [network]
   network:
     extra_nics:
-      - { id: 70, name: eth1, mac: "02:00:00:00:00:01" }
+      - { name: eth1, mac: "02:00:00:00:00:01" }
   ```
 
 ## Provider endpoint (Ansible -> Terraform bridge)
