@@ -58,7 +58,7 @@ INTERNAL = {"nut_listen_ips", "nut_config_group", "package_lock_timeout", "users
 TOOLING = {"helper_vault_password_file"}
 GUEST_ROLES = {"vm"}
 DERIVED: set[str] = set()
-DOMAINS = ("nut", "pbs_datastore", "pcie_passthrough", "iommu", "sshd")
+DOMAINS = ("nut", "pbs_datastore", "pcie_passthrough", "iommu", "sshd", "webgui")
 DOMAIN_DERIVED = {
     f"{domain}_{suffix}" for domain in DOMAINS for suffix in ("defaults", "cfg")
 } | {
