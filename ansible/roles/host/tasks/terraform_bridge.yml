@@ -50,9 +50,7 @@
               'host': hostvars[item].ansible_host
                       | default(hostvars[item].ansible_facts.hostname | default(item)),
               'storage_id': hostvars[item].vm_storage_id | default('', true),
-              'env': hostvars[item].terraform_env | default('', true),
-              'alias': 'node_' ~ (hostvars[item].ansible_facts.hostname | default(item)
-                                  | regex_replace('[^A-Za-z0-9_]', '_'))
+              'env': hostvars[item].terraform_env | default('', true)
             }
           })
       }}
