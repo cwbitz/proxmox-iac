@@ -16,31 +16,24 @@ nag_fingerprint: "checked_command:\\s*function\\s*(orig_cmd)"
 
 package_repo_profiles:
   wheezy:
-    enterprise: archive.proxmox.com
     download: archive.proxmox.com
     path: debian
   jessie:
-    enterprise: archive.proxmox.com
     download: archive.proxmox.com
     path: debian
   stretch:
-    enterprise: archive.proxmox.com
     download: archive.proxmox.com
     path: debian/pve
   buster:
-    enterprise: archive.proxmox.com
     download: archive.proxmox.com
     path: debian/pve
   bullseye:
-    enterprise: enterprise.proxmox.com
     download: download.proxmox.com
     path: debian/pve
   bookworm:
-    enterprise: enterprise.proxmox.com
     download: download.proxmox.com
     path: debian/pve
   trixie:
-    enterprise: enterprise.proxmox.com
     download: download.proxmox.com
     path: debian/pve
 
