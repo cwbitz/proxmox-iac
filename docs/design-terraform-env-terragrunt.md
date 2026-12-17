@@ -63,6 +63,16 @@ into `terraform/envs/<unit>/`:
 | `ansible.auto.tfvars` | `api_token` |
 | `passthrough.auto.tfvars.json` | `pci_mappings`, `usb_mappings` |
 
+The other direction is the Terraform -> Ansible bridge: each unit's
+non-sensitive `vm_inventory` output (per-VM `vm_id`, `node`, `ip`, `dhcp`, `tags`)
+feeds `scripts/gen_vms_inventory.py` (`make vms-sync`), which writes the generated,
+gitignored `ansible/inventory/vms.yml` consumed by `make configure` /
+`playbooks/vms.yml`. Only non-sensitive fields cross the boundary; full state is
+never read. A VM is included only when its runtime config exists at
+`ansible/inventory/host_vars/<pve_host>/vms/<guest>/main.yml`; runtime-managed
+VMs must have a static IP (`ip_cidr`). Use `VMS_NODE_HOST_MAP='node=host,...'`
+when a PVE node name differs from its Ansible inventory host alias.
+
 The unit name is `terraform_env`, declared in that cluster's
 `group_vars/pve_cluster_<N>/main.yml` (shipped example: `pve_cluster_1`) and equal
 to the cluster's inventory group name. Each unit has exactly one endpoint: the

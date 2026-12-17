@@ -60,6 +60,20 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   (untar/convert/xz on the host, via the `iac` user, host from
   `nodes.<node>.host`). The image storage (`image_storage_id`, default `local`)
   must expose both `Import` and `Iso` content.
+- **Generated Ansible guest inventory (Terraform -> Ansible bridge)**: the
+  optional guest layer (`make configure`, `ansible/playbooks/vms.yml`) consumes
+  the generated, gitignored `ansible/inventory/vms.yml`. Generate it with
+  `make vms-sync` after `make create`: the helper reads only the non-sensitive
+  Terraform output `vm_inventory` (`name`, `vm_id`, `node`, `ip`, `dhcp`, `tags`),
+  never the full state. A VM is opted into the guest layer by creating
+  `ansible/inventory/host_vars/<pve_host>/vms/<guest>/main.yml` (the PVE host's
+  `vault.yml` must exist). Runtime-managed VMs must have a static `ip_cidr` — a
+  DHCP VM fails generation with an actionable error rather than emitting a bogus
+  `ansible_host`. `pve_host` is the PVE node name, which must match the Ansible
+  inventory host alias; if they differ pass
+  `make vms-sync VMS_NODE_HOST_MAP='<node>=<host>,...'`. Generation fails rather
+  than silently writing an empty inventory; hand-editing `vms.yml` is no longer
+  supported (`vms.yml.example` documents the format only).
 - **Env-per-unit with Terragrunt**: Terraform is organised as **units** — each
   independent PVE unit (a cluster, or a single node) is a directory
   `terraform/envs/<unit>/` with its **own state** (local backend under

@@ -15,6 +15,7 @@ REBUILD_PRUNE_SECRETS ?= 1
 REBUILD_BACKUP_DIR ?= backup/vaults
 REBUILD_VAULT_KEYS := vault_pve_exporter_token_secret
 KNOWN_HOSTS ?= $(HOME)/.ssh/known_hosts
+VMS_NODE_HOST_MAP ?=
 
 STATE_BACKEND ?= local
 export STATE_BACKEND
@@ -108,7 +109,7 @@ HELP_TARGETS := install prep key edit view \
 
 .PHONY: help restore save key init fmt plan destroy tf-lint tf-docs \
         agent-setup install prep bootstrap hostkeys create configure pve upgrade deploy \
-        nixos-images nixos-sync ssh-agent-load vault-init edit view
+        nixos-images nixos-sync vms-sync ssh-agent-load vault-init edit view
 
 .PHONY: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections \
         ensure-keychain keychain-fetch verify-keychain-pin lint \
@@ -181,12 +182,18 @@ pve: bootstrap ## Converge the PVE host: baseline, guarded upgrade, NUT and PBS;
 
 configure: ## Apply the guest runtime modules over SSH; HOST=<name> selects the PVE hosts whose guests to configure
 	@set -e; \
+	test -s $(ANS_DIR)/inventory/vms.yml || { echo "ERROR: $(ANS_DIR)/inventory/vms.yml is missing; generate it with 'make vms-sync' (after make create)." >&2; exit 1; }; \
 	if [ -n "$(HOST)" ]; then \
 		guests="$$(ansible-inventory -i $(ANS_DIR)/inventory/vms.yml --list \
 			| HOSTS='$(HOST_LIST)' python3 -c 'import json,os,sys; sel=set(os.environ["HOSTS"].split()); hv=json.load(sys.stdin).get("_meta",{}).get("hostvars",{}); print(",".join(sorted(n for n,v in hv.items() if v.get("pve_host") in sel)))')"; \
-		test -n "$$guests" || { echo "ERROR: HOST='$(HOST)' owns no guest in $(ANS_DIR)/inventory/vms.yml (check the pve_host entries)." >&2; exit 1; }; \
+		test -n "$$guests" || { echo "ERROR: HOST='$(HOST)' owns no guest in $(ANS_DIR)/inventory/vms.yml (check the pve_host entries and run make vms-sync)." >&2; exit 1; }; \
 		limit="--limit $$guests"; \
-	else limit=""; fi; \
+	else \
+		guests="$$(ansible-inventory -i $(ANS_DIR)/inventory/vms.yml --list \
+			| python3 -c 'import json,sys; hv=json.load(sys.stdin).get("_meta",{}).get("hostvars",{}); print(",".join(sorted(hv)))')"; \
+		test -n "$$guests" || { echo "ERROR: $(ANS_DIR)/inventory/vms.yml has no guests; regenerate it with 'make vms-sync'." >&2; exit 1; }; \
+		limit=""; \
+	fi; \
 	$(ANS_PLAY) -i $(INV) -i $(ANS_DIR)/inventory/vms.yml $(ANS_DIR)/playbooks/vms.yml $$limit
 
 keychain-fetch:
@@ -443,6 +450,13 @@ upgrade: bootstrap ## PVE online dist-upgrade (forced; reboots interrupt running
 	@echo "!!          For production, target one node at a time: HOST=<name>"
 	@echo ""
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml -e require_fresh_install=false --tags upgrade $(HOST_ARG)
+
+vms-sync: init ## Generate the Terraform -> Ansible guest inventory from vm_inventory (gitignored)
+	@python3 $(CURDIR)/scripts/gen_vms_inventory.py \
+		--tg terragrunt --unit-dir $(UNIT_DIR) \
+		--out $(ANS_DIR)/inventory/vms.yml \
+		--host-vars-dir $(ANS_DIR)/inventory/host_vars \
+		$(if $(VMS_NODE_HOST_MAP),--node-host-map '$(VMS_NODE_HOST_MAP)',)
 
 nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignored; see AGENTS.md -> Conventions)
 	@python3 $(ANS_DIR)/nix-flake/scripts/gen_vms.py \

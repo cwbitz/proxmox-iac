@@ -74,7 +74,8 @@ This project manages EXACTLY TWO layers:
    `vm` (modules under `roles/vm/tasks/<module>/`)) owns only idempotent
    post-boot runtime config (ZFS properties/shares, Samba accounts, ARC cap,
    services, the verified NVIDIA GPU driver/container-toolkit recipe) over SSH as
-   the `iac` account. The VM inventory `inventory/vms.yml` stays address-only;
+   the `iac` account. The VM inventory `inventory/vms.yml` is generated from
+   Terraform output `vm_inventory` by `make vms-sync`, stays address-only;
    `inventory/group_vars/vms/main.yml` carries the shared guest identity and
    reuses the PVE host's `ssh_keys.iac.privkey`. cloud-init injects the
    operator user at creation; guest config that must change without a rebuild
@@ -110,7 +111,10 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   carries the unit's single `endpoint` + `nodes`); Terraform
   -> build bridge `terraform console` (JSON of per-VM NixOS settings) ->
   generated Nix under `ansible/nix-flake/generated/` for the per-VM NixOS
-  images. Validate references at plan/build time and keep a raw escape hatch.
+  images; Terraform -> Ansible bridge `vm_inventory` output (name/vm_id/node/IP/
+  DHCP/tags, non-sensitive) -> generated `ansible/inventory/vms.yml` (per-guest
+  `host_vars/<pve-host>/vms/<guest>/main.yml` presence opts a VM into the guest
+  layer). Validate references at plan/build time and keep a raw escape hatch.
 
 ### Variable placement (`defaults/` vs `vars/`, operator knobs)
 

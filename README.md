@@ -169,7 +169,7 @@ make create
 | `make deploy` | **Path A**: PVE host bootstrap — base, upgrade, NUT, PBS-local + storage |
 | `make bootstrap` | Probe root/iac and create/repair the `iac` account (`bootstrap.yml`) |
 | `make create` | **Path B**: create VMs (Terraform) + per-VM backup jobs |
-| `make configure` | Optional guest runtime modules (network, zfs, samba, exporters, houston, gpu) over SSH; module list in `host_vars/<pve-host>/vms/<guest>/main.yml` |
+| `make configure` | Optional guest runtime modules (network, zfs, samba, exporters, houston, gpu) over SSH; consumes generated `inventory/vms.yml` (`make vms-sync`), module list in `host_vars/<pve-host>/vms/<guest>/main.yml` |
 | `make pve` | PVE host (users, base, upgrade, NUT, PBS-local + storage) |
 | `make plan/create/destroy` | Terraform plan / create / destroy for `CLUSTER=<name>` (default `pve_cluster_1`) |
 | `make nixos-images` | Build NixOS images for Terraform import (disposable builder LXC) |

@@ -58,5 +58,6 @@
 | Name | Description |
 | ---- | ----------- |
 | <a name="output_backup_jobs"></a> [backup\_jobs](#output\_backup\_jobs) | Per-VM backup jobs managed on this node. |
+| <a name="output_vm_inventory"></a> [vm\_inventory](#output\_vm\_inventory) | Non-sensitive VM connection contract for the Ansible guest inventory (name, node, IP, DHCP flag, tags). |
 | <a name="output_vm_summary"></a> [vm\_summary](#output\_vm\_summary) | Fleet summary for this node (VMID / node / IP / tags). |
 <!-- END_TF_DOCS -->
