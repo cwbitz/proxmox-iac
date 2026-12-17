@@ -60,20 +60,21 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   (untar/convert/xz on the host, via the `iac` user, host from
   `nodes.<node>.host`). The image storage (`image_storage_id`, default `local`)
   must expose both `Import` and `Iso` content.
-- **Generated Ansible guest inventory (Terraform -> Ansible bridge)**: the
-  optional guest layer (`make configure`, `ansible/playbooks/vms.yml`) consumes
-  the generated, gitignored `ansible/inventory/vms.yml`. Generate it with
-  `make vms-sync` after `make create`: the helper reads only the non-sensitive
-  Terraform output `vm_inventory` (`name`, `vm_id`, `node`, `ip`, `dhcp`, `tags`),
-  never the full state. A VM is opted into the guest layer by creating
+- **Dynamic Ansible guest inventory (Terraform -> Ansible bridge)**: the
+  optional guest layer (`make configure`, `ansible/playbooks/vms.yml`) uses the
+  executable inventory script `scripts/vm_inventory_dynamic.py` directly, with no
+  generated inventory file on disk. The script reads only the non-sensitive
+  Terraform output `vm_inventory` (`vm_id`, `node`, `ip`, `dhcp`, `tags`), never
+  the full state. A VM is opted into the guest layer by creating
   `ansible/inventory/host_vars/<pve_host>/vms/<guest>/main.yml` (the PVE host's
   `vault.yml` must exist). Runtime-managed VMs must have a static `ip_cidr` — a
-  DHCP VM fails generation with an actionable error rather than emitting a bogus
-  `ansible_host`. `pve_host` is the PVE node name, which must match the Ansible
-  inventory host alias; if they differ pass
-  `make vms-sync VMS_NODE_HOST_MAP='<node>=<host>,...'`. Generation fails rather
-  than silently writing an empty inventory; hand-editing `vms.yml` is no longer
-  supported (`vms.yml.example` documents the format only).
+  DHCP VM fails inventory parsing with an actionable error rather than emitting a
+  bogus `ansible_host`. `pve_host` is the PVE node name, which must match the
+  Ansible inventory host alias; if they differ set
+  `VMS_NODE_HOST_MAP='<node>=<host>,...'` (the Makefile passes it through to
+  `make configure`). A parse failure or an empty result is an error, never a
+  silent empty inventory. Unit selection comes from `VMS_UNIT_DIRS`
+  (comma-separated; default `terraform/envs/pve_cluster_1`).
 - **Env-per-unit with Terragrunt**: Terraform is organised as **units** — each
   independent PVE unit (a cluster, or a single node) is a directory
   `terraform/envs/<unit>/` with its **own state** (local backend under

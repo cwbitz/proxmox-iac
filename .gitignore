@@ -40,7 +40,6 @@ terraform/backends/*.tfbackend
 ansible/nix-flake/generated/
 # hosts.yml is local-only (contains your real host/IP); hosts.yml.example is committed.
 ansible/inventory/hosts.yml
-ansible/inventory/vms.yml
 # Per-cluster policy is local-only (your unit name / endpoint / cluster mode); only
 # the *.example template is committed. The shared group_vars/all/main.yml
 # (SSH identity wiring) IS committed.
