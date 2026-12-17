@@ -24,9 +24,12 @@ differ.
 All timings are wall-clock medians of 3 runs on the same control node with
 `/usr/bin/time`; Ansible used `ANSIBLE_CACHE_PLUGIN=memory` to exclude cached
 fact noise. Only local inventory generation and `--list-hosts`/inventory-only
-plays were run against live data — no SSH configuration or state-changing play
-was executed. Requirement coverage was also checked by each branch's unit suite
-(78–80 tests, all passing).
+plays were run against live data — no SSH configuration or workload play was
+executed. The new output-only `vm_inventory` value was persisted to the local
+OpenTofu state with an output-only apply (no infrastructure changes; the
+pre-change state/vault files were backed up outside the repository first).
+Requirement coverage was also checked by each branch's unit suite (78–80 tests,
+all passing).
 
 | Candidate | Mechanism | Data read | Inventory time | `--list-hosts` / build play | Peak RSS | Result |
 |---|---|---|---|---|---|---|
