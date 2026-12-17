@@ -392,6 +392,7 @@ Two layers, and only one of them is executable:
 | `docs/design-terraform-env-terragrunt.md` | Why env-per-unit + Terragrunt, layout, generated bridges, state |
 | `docs/design-secrets-state.md` | State encryption, backends, key providers, migration/rollback |
 | `docs/design-pve-ha.md` | PVE cluster/HA design (phases; NOT implemented) |
+| `docs/design-inventory-comparison.md` | Dynamic Ansible VM inventory candidates, live measurements and decision |
 | `terraform/stacks/cluster/modules/node/README.md` | Generated (terraform-docs) module inputs/outputs |
 
 ## Rebuilt hosts
