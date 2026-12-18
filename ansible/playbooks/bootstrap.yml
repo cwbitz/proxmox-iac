@@ -48,28 +48,28 @@
           untested newer engine, set ansible_core_allow_untested=true.
         quiet: true
 
-    - name: "Bootstrap | Probe every PVE host (root, then iac; password then key)"
+    - name: "Bootstrap | Probe every PVE host (iac, then root; password then key)"
       ansible.builtin.shell: |
         set -u
         addr="{{ hostvars[probe_host].ansible_host | default(probe_host) }}"
         opts="{{ probe_ssh_opts }}"
         result="none"
-        if [ -n "${ROOT_PASSWORD:-}" ] && \
-           SSHPASS="$ROOT_PASSWORD" sshpass -e ssh $opts \
+        if [ -n "${IAC_PASSWORD:-}" ] && \
+           SSHPASS="$IAC_PASSWORD" timeout 20 sshpass -e ssh $opts \
              -o PreferredAuthentications=password -o PubkeyAuthentication=no \
-             "root@$addr" true 2>/dev/null; then
-          result="root:password"
-        elif ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
-             "root@$addr" true 2>/dev/null; then
-          result="root:key"
-        elif [ -n "${IAC_PASSWORD:-}" ] && \
-             SSHPASS="$IAC_PASSWORD" sshpass -e ssh $opts \
-               -o PreferredAuthentications=password -o PubkeyAuthentication=no \
-               "iac@$addr" true 2>/dev/null; then
+             "iac@$addr" "sudo -n true" >/dev/null 2>&1; then
           result="iac:password"
-        elif ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
-             "iac@$addr" true 2>/dev/null; then
+        elif timeout 20 ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
+             "iac@$addr" "sudo -n true" >/dev/null 2>&1; then
           result="iac:key"
+        elif [ -n "${ROOT_PASSWORD:-}" ] && \
+             SSHPASS="$ROOT_PASSWORD" timeout 20 sshpass -e ssh $opts \
+               -o PreferredAuthentications=password -o PubkeyAuthentication=no \
+               "root@$addr" true >/dev/null 2>&1; then
+          result="root:password"
+        elif timeout 20 ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
+             "root@$addr" true >/dev/null 2>&1; then
+          result="root:key"
         fi
         printf '%s\n' "$result"
       loop: "{{ groups['all_clusters'] }}"
@@ -91,10 +91,10 @@
           - (probe_result.stdout | default('none') | trim) != 'none'
         fail_msg: >-
           Host '{{ probe_result.probe_host }}': no working SSH credential. Tried
-          'root' (password, then SSH-agent key) and the 'iac' user (password,
-          then SSH-agent key). Load the keys into the SSH agent (`ssh-add`) or set
-          vault_host_root_password in host_vars/<host>/vault.yml
-          (`make edit`), then re-run.
+          the 'iac' user (password, then SSH-agent key with sudo) and 'root'
+          (password, then SSH-agent key). Load the keys into the SSH agent
+          (`ssh-add`) or set vault_host_root_password in
+          host_vars/<host>/vault.yml (`make edit`), then re-run.
         success_msg: "{{ probe_result.probe_host }}: connecting as {{ probe_result.stdout | trim }}"
       loop: "{{ pve_probe.results }}"
       loop_control:
@@ -127,10 +127,10 @@
   tasks:
     - name: "Bootstrap | Preflight the PVE cluster inventory"
       ansible.builtin.include_role:
-        name: pve
+        name: host
         tasks_from: preflight
 
     - name: "Bootstrap | Provision the iac automation account"
       ansible.builtin.include_role:
-        name: pve
+        name: host
         tasks_from: users

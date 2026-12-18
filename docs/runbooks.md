@@ -60,8 +60,8 @@ make install         # collections + sshpass + passlib + Keychain 3 (passlib ins
 #    on the PVE host; no Nix toolchain is needed on the control node.
 
 # 3) First bootstrap on a fresh PVE host: fill root credentials ONCE, then run.
-#    The bootstrap playbook probes every host and picks root (password then agent key) if
-#    reachable, otherwise the 'iac' user (password then agent key). After
+#    The bootstrap playbook probes every host and picks iac (password then agent key)
+#    if reachable, otherwise root (password then agent key). After
 #    hardening, root PASSWORD login stops working — subsequent runs use the
 #    'iac' user (or a root key loaded in the Keychain ssh-agent).
 make edit      # add vault_host_root_password to host_vars/<host>/vault.yml
@@ -458,12 +458,12 @@ make configure   # optional guest runtime modules (network, zfs, samba, exporter
   and created by Terraform (`proxmox_backup_job`) — one job per VM.
 - Users/groups/password/keys/sshd-hardening are injected at creation by the
   cloud-init user-data snippet (see below), including the `iac` automation
-  account on Debian-family VMs when `iac_ssh_pubkey_file` is configured.
+  account on Debian-family VMs when `iac_sshkeys` is configured.
 - `make configure` uses the dynamic inventory script
   `scripts/vm_inventory_dynamic.py` (no generated `vms.yml` on disk), which reads
   the non-sensitive Terraform output `vm_inventory` on demand. A VM is included
   only when `host_vars/<pve-host>/vms/<guest>/main.yml` exists; runtime-managed
-  VMs need a static `ip_cidr`, and inventory parsing fails loudly on an
+  VMs need a static `ipconfig0.ip`, and inventory parsing fails loudly on an
   empty/invalid result. `VMS_NODE_HOST_MAP='<node>=<host>,...'` maps a PVE node
   whose name differs from its Ansible inventory host alias. The module list lives
   in `host_vars/<pve-host>/vms/<guest>/main.yml` and the guest connection
