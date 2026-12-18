@@ -54,6 +54,7 @@ HOST_SINGLE_GUARD = test "$$(printf '%s' '$(HOST_LIST)' | wc -w)" -le 1 || { ech
 DEPLOY_GROUP := all_clusters
 DEPLOY_HOSTS  = $(if $(HOST),$(HOST),$(shell python3 $(CURDIR)/scripts/deploy_hosts.py $(INV) $(DEPLOY_GROUP) 2>/dev/null))
 DEPLOY_ARG    = $(if $(DEPLOY_HOSTS),--limit '$(DEPLOY_HOSTS):localhost',)
+DEPLOY_LIST   = $(strip $(subst $(comma), ,$(DEPLOY_HOSTS)))
 EFFECTIVE_HOST = $(if $(HOST),$(HOST),$(shell ansible-inventory -i $(INV) --list 2>/dev/null | python3 -c 'import json,sys; h=list(json.load(sys.stdin).get("_meta",{}).get("hostvars",{}) or {}); print(h[0] if len(h)==1 else "")'))
 INVENTORY_HOST_COUNT = $(or $(shell ansible-inventory -i $(INV) --list 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("_meta",{}).get("hostvars",{}) or {}))' 2>/dev/null),0)
 
@@ -380,22 +381,19 @@ rebuild-reset: vault-init
 		if [ "$(REBUILD_PRUNE_SECRETS)" != "1" ]; then \
 			echo "           leaving host-returned vault secrets untouched"; \
 		else \
-			host="$(HOST)"; \
-			if [ -z "$$host" ]; then \
-				hosts="$$(ansible-inventory -i $(INV) --list 2>/dev/null | python3 -c 'import json,sys; h=sorted(json.load(sys.stdin).get("_meta",{}).get("hostvars",{})); print("\n".join(h))')"; \
-				set -- $$hosts; \
-				if [ "$$#" -eq 1 ]; then host="$$1"; else \
-					echo "ERROR: REBUILD=1 needs HOST=<name> to prune host-returned vault secrets (the inventory has $$# hosts)." >&2; \
-					exit 1; \
+			hosts="$(DEPLOY_LIST)"; \
+			set -- $$hosts; \
+			if [ "$$#" -ne 1 ]; then \
+				if [ "$$#" -eq 0 ]; then \
+					echo "ERROR: REBUILD=1 could not resolve a deployable host from $(INV) (every host is is_test_host: true or the inventory is empty); pass HOST=<name>." >&2; \
+				else \
+					echo "ERROR: REBUILD=1 requires a single HOST=<name> to prune host-returned vault secrets (the selection has $$# hosts)." >&2; \
 				fi; \
-			else \
-				matches="$$(ansible-inventory -i $(INV) --list 2>/dev/null | H="$$host" python3 -c 'import json,os,fnmatch,sys; h=sorted(json.load(sys.stdin).get("_meta",{}).get("hostvars",{})); print("\n".join(x for x in h if fnmatch.fnmatch(x, os.environ["H"])))')"; \
-				set -- $$matches; \
-				if [ "$$#" -ne 1 ]; then \
-					echo "ERROR: REBUILD=1 needs HOST to match exactly one host for the vault prune (matched: $$*)." >&2; \
-					exit 1; \
-				fi; \
-				host="$$1"; \
+				exit 1; \
+			fi; \
+			host="$$1"; \
+			if ! ansible-inventory -i $(INV) --list 2>/dev/null | H="$$host" python3 -c 'import json,os,sys; h=json.load(sys.stdin).get("_meta",{}).get("hostvars",{}); sys.exit(0 if os.environ["H"] in h else 1)'; then \
+				echo "ERROR: REBUILD=1 HOST=$$host is not an exact inventory host." >&2; exit 1; \
 			fi; \
 			vault="$(ANS_DIR)/inventory/host_vars/$$host/vault.yml"; \
 			if [ -f "$$vault" ]; then \
