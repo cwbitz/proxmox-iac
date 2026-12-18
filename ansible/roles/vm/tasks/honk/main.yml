@@ -49,7 +49,7 @@
 
 - name: Load the PVE host vault after provisioning the honk UI secret
   ansible.builtin.include_vars:
-    file: "{{ inventory_dir }}/host_vars/{{ hostvars[inventory_hostname].pve_host }}/vault.yml"
+    file: "{{ playbook_dir }}/../inventory/host_vars/{{ hostvars[inventory_hostname].pve_host }}/vault.yml"
 
 - name: Dispatch the honk implementation
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/_platform.yml"
