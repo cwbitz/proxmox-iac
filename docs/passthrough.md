@@ -9,9 +9,10 @@ hardware menu and troubleshooting: `runbooks.md` -> PCIe / USB passthrough.
   DMAR/AMD-Vi) are detected BEFORE any change; if missing it **warns and
   skips** the whole setup (no kernel cmdline / VFIO changes). The operator
   declares devices in `pcie_passthrough.devices`
-  (`host_vars/<host>/main.yml`); the slice derives
-  the host vfio binding from each `vendor_device` AND registers a **PVE resource
-  mapping** per device (named after it) via `pvesh`. The `subsystem-id` and
+  (`host_vars/<host>/main.yml`) with the raw PVE mapping id (`id`) and raw
+  mapping `map` properties (`map.id` = `<vendor:device>`, `map.path` = `<BDF>`);
+  the slice derives the host vfio binding from each `map.id` AND registers a
+  **PVE resource mapping** per device (named after `id`) via `pvesh`. The `subsystem-id` and
   `iommugroup` mapping properties are **auto-detected from sysfs** (PVE rejects a
   mapping lacking `iommugroup` when a VM references it). The vfio blacklist is
   **auto-derived** from the declared devices: only drivers that *exclusively*

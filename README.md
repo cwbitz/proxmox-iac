@@ -17,7 +17,7 @@ their own projects.
 
 | Layer | Tool | Responsibility |
 |-------|------|----------------|
-| PVE host (bare metal) | **Ansible** (role `pve`) | users, base, upgrade, NUT, PBS-local + storage |
+| PVE host (bare metal) | **Ansible** (role `host`) | users, base, upgrade, NUT, PBS-local + storage |
 | VMs | **Terraform** (bpg/proxmox) | VM lifecycle (image import) + cloud-init user-data + per-VM backup jobs |
 
 ## Architecture Overview
@@ -27,7 +27,7 @@ make deploy
   ├── pve               ansible/playbooks/bootstrap.yml + site.yml  (hosts: all_clusters, inventory/hosts.yml)
   │     ├── bootstrap.yml  probe root/iac + users (create iac)
   │     └── site.yml       roles/host: base/sshd/repo/nag/rbac/network + upgrade + nut + pbs
-  │           └── PVE RBAC: iac@pve token + <ssh_identities.admin.user>@pam (Administrator)
+  │           └── PVE RBAC: iac@pve token + <users.admin.userid>@pam (Administrator)
   └── create            terragrunt -> terraform/envs/<CLUSTER>   (bpg/proxmox)
         ├── VM resource + user-data snippet   (for_each over the vms map)
         └── proxmox_backup_job  per-VM backup jobs
@@ -42,13 +42,25 @@ Core design decisions:
   inventory cluster group + `group_vars/<group>/main.yml` and copy the cluster
   dir (all under the same cluster name). See
   `docs/design-terraform-env-terragrunt.md`.
+- **Raw PVE operator schema**: Ansible host_vars and Terraform `vms`/top-level
+  tfvars use raw PVE API/config field names and hierarchy (`users.<id>.userid`/
+  `enable`/`roleid`, `datacenter.language`/`console`/`keyboard`/`tag-style`,
+  `sshd.PermitRootLogin` etc., `interfaces`, `storage`, `nut`, `pcie_passthrough`
+  `id`/`map.id`/`map.path`; VM `vmid`, `node`, `cores`, `memory`, `scsi0`,
+  `net0`..`net3`, `ipconfig0`, `nameserver`, `searchdomain`, `ciuser`,
+  `cipassword`, `sshkeys`, `ostype`, `bios`, `machine`, `cpu`, `agent`,
+  `onboot`, `startup`, `vga`, `serial0`, `tpmstate0`). Project-only containers,
+  gates and derivations (`vm_defaults`, `vm_backup_defaults`, `image`/`nixos`,
+  `backup`, `upgrade_*`, `node_exporter`, `swap_size_gb`, `extra_runcmd`,
+  `secure_boot`, `passthrough`, `hostpci`, guest `modules`) are documented
+  extensions; adapters translate raw keys to provider/module arguments.
 - **IPAM is the source of truth**: static IPs are declared only in
   `terraform/envs/<CLUSTER>/terraform.tfvars` (`vms` map); the PVE host is
   static in `ansible/inventory/hosts.yml`. No inventory is rendered by
   Terraform.
 - **cloud-init user-data snippet**: users/groups/password/ssh-key/sshd-hardening
   are injected at VM creation as a `#cloud-config` object (`yamlencode`) in
-  `terraform/stacks/cluster/modules/node`; top-level `admin_user` / `admin_password` / `root_password`
+  `terraform/stacks/cluster/modules/node`; top-level `ciuser` / `cipassword` / `root_password`
   shared defaults + the `vm_defaults` object + per-VM overrides in the
   `vms` map (root is key-only; the root key defaults to the admin key).
 - **VM base images (Terraform image import)**: Terraform downloads the official
@@ -147,7 +159,7 @@ make create
 > auth (root and iac) uses the Keychain ssh-agent. It
 > creates the standard users — `iac` (the single automation account: key-first,
 > NOPASSWD sudo, used by Ansible AND the provider) and an optional `admin` user
-> (`create_admin_user` + the admin identity's `user`, password sudo) — and hardens sshd
+> (`users.admin.create` + `users.admin.userid`, password sudo) — and hardens sshd
 > only when the effective value differs.
 > Both use the fixed UID:GID allocation scheme (defaults admin=5000:5000,
 > iac=6000:6000): 5000:5000 is the

@@ -8,7 +8,7 @@
 **Goals**
 
 - Protect the **Terraform-managed secrets** in this repo: the VM admin
-  credentials (`admin_user` / `admin_password`), which are rendered into the
+  credentials (`ciuser` / `cipassword`), which are rendered into the
   cloud-init user-data snippet and therefore land in the state
   (`proxmox_virtual_environment_file.source_raw.data`) and in the unit's local
   `terraform/envs/<unit>/state/terraform.tfstate` as plaintext.
@@ -32,9 +32,9 @@
 
 Today:
 
-- `terraform/envs/<unit>/terraform.tfvars` is **gitignored** but holds `admin_user` /
-  `admin_password` in plaintext.
-- `admin_password` is consumed by the cloud-init user-data object in
+- `terraform/envs/<unit>/terraform.tfvars` is **gitignored** but holds `ciuser` /
+  `cipassword` in plaintext.
+- `cipassword` is consumed by the cloud-init user-data object in
   `terraform/stacks/cluster/modules/node/main.tf` (rendered from the per-OS `user_data/*.tftpl`),
   uploaded as a snippet (`proxmox_virtual_environment_file.source_raw.data`) and
   persisted to **state**.
@@ -210,7 +210,7 @@ Do **not** force a remote backend.
 
 Keep the current model: gitignored `terraform/envs/<unit>/terraform.tfvars` + `sensitive`. An
 external secret-manager provider (`bitwarden-secrets` / `vault`) to feed
-`admin_user`/`admin_password` is a **remaining option**; note that those values still
+`ciuser`/`cipassword` is a **remaining option**; note that those values still
 land in state (data sources are persisted), so it only removes them from
 `tfvars`, not from state. The meaningful protection for the state is §4.1
 (OpenTofu) or backend encryption (Terraform).

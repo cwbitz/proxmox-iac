@@ -8,7 +8,7 @@ Status: decided — **dynamic Ansible inventory script**
 The optional guest layer (`make configure`, `ansible/playbooks/vms.yml`) needs
 the runtime-managed VM guests and their connection fields (`ansible_host`,
 `pve_host`). The Terraform stack already exposes the non-sensitive
-`vm_inventory` output per unit (`vm_id`, `node`, `ip`, `dhcp`, `tags`). Four
+`vm_inventory` output per unit (`vmid`, `node`, `ip`, `dhcp`, `tags`). Four
 fully dynamic inventory approaches were implemented on separate branches from
 the generated-static baseline and compared on the live control node (unit
 `pve_cluster_1`, encrypted OpenTofu local state, existing PVE inventory).

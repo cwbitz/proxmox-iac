@@ -64,14 +64,14 @@ into `terraform/envs/<unit>/`:
 | `passthrough.auto.tfvars.json` | `pci_mappings`, `usb_mappings` |
 
 The other direction is the Terraform -> Ansible bridge: each unit's
-non-sensitive `vm_inventory` output (per-VM `vm_id`, `node`, `ip`, `dhcp`, `tags`)
+non-sensitive `vm_inventory` output (per-VM `vmid`, `node`, `ip`, `dhcp`, `tags`)
 is read on demand by the Ansible inventory script
 `scripts/vm_inventory_dynamic.py`, consumed by `make configure` /
 `playbooks/vms.yml` with no generated file on disk. Only non-sensitive fields
 cross the boundary; full state is never read. A VM is included only when its
 runtime config exists at
 `ansible/inventory/host_vars/<pve_host>/vms/<guest>/main.yml`; runtime-managed
-VMs must have a static IP (`ip_cidr`). Use `VMS_NODE_HOST_MAP='node=host,...'`
+VMs must have a static IP (`ipconfig0.ip`). Use `VMS_NODE_HOST_MAP='node=host,...'`
 when a PVE node name differs from its Ansible inventory host alias.
 
 The unit name is `terraform_env`, declared in that cluster's
@@ -83,7 +83,7 @@ cluster leader (cluster mode) or the single node.
 
 A unit may span several PVE hosts (a cluster). There is **one `vms` map per
 unit**, supplied by `terraform/envs/<unit>/terraform.tfvars`; each VM's
-`node_name` selects the host it runs on. The shared stack fans the map out to
+`node` selects the host it runs on. The shared stack fans the map out to
 one `module "node"` per host:
 
 ```hcl
@@ -92,7 +92,7 @@ module "node" {
   for_each = var.nodes                       # one instance per node
   source   = "./modules/node"
   # only this node's VMs are passed to its module instance
-  vms      = { for name, vm in var.vms : name => vm if vm.node_name == each.key }
+  vms      = { for name, vm in var.vms : name => vm if vm.node == each.key }
 }
 ```
 
@@ -103,22 +103,20 @@ nodes `pve-a1` and `pve-a2`):
 ```hcl
 vms = {
   nas-01 = {
-    vm_id     = 201
-    node_name = "pve-a1"                 # -> module.node["pve-a1"] only
+    vmid      = 201
+    node      = "pve-a1"                 # -> module.node["pve-a1"] only
     image     = "debian-13-generic"
-    ip_cidr   = "192.0.2.21/24"
-    gateway   = "192.0.2.1"
+    ipconfig0 = { ip = "192.0.2.21/24", gw = "192.0.2.1" }
     cores     = 2
-    memory_mb = 2048
+    memory    = 2048
   }
   docker-01 = {
-    vm_id     = 301
-    node_name = "pve-a2"                 # -> module.node["pve-a2"] only
+    vmid      = 301
+    node      = "pve-a2"                 # -> module.node["pve-a2"] only
     image     = "debian-13-generic"
-    ip_cidr   = "192.0.2.31/24"
-    gateway   = "192.0.2.1"
+    ipconfig0 = { ip = "192.0.2.31/24", gw = "192.0.2.1" }
     cores     = 8
-    memory_mb = 8192
+    memory    = 8192
     tags      = ["role-docker", "env-prod"]
   }
 }
@@ -126,16 +124,16 @@ vms = {
 
 Rules and constraints:
 
-- `node_name` is REQUIRED and must be a key of the generated `nodes` map
+- `node` is REQUIRED and must be a key of the generated `nodes` map
   (validated in `stacks/cluster/variables.tf`).
-- `vm_id` must be unique **within the unit** (PVE reserves VMIDs cluster-wide),
-  and `ip_cidr` is the unit's IPAM source of truth.
+- `vmid` must be unique **within the unit** (PVE reserves VMIDs cluster-wide),
+  and `ipconfig0.ip` is the unit's IPAM source of truth.
 - Two **independent** clusters are two **units** (two `envs/<unit>/` dirs, two
   states, two `vms` maps). Only hosts that are members of the *same* PVE cluster
   share one unit.
 - A single unit's `terraform.tfvars` is auto-loaded (Terragrunt copies the unit
   dir into its cache); there is deliberately **no per-host tfvars file** — the
-  `vms` map + `node_name` is the placement mechanism.
+  `vms` map + `node` is the placement mechanism.
 
 ## 6. State & backend
 

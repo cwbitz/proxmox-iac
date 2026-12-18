@@ -77,7 +77,7 @@ This project manages EXACTLY TWO layers:
    the `iac` account. The VM inventory is dynamic: `scripts/vm_inventory_dynamic.py`
    reads Terraform output `vm_inventory` on demand and stays address-only;
    `inventory/group_vars/vms/main.yml` carries the shared guest identity and
-   reuses the PVE host's `ssh_keys.iac.privkey`. cloud-init injects the
+   reuses the PVE host's `users.iac.ssh.private_key`. cloud-init injects the
    operator user at creation; guest config that must change without a rebuild
    belongs in the guest layer, never in `extra_runcmd`.
 
@@ -100,6 +100,30 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   in-domain collision); prefix only to avoid a real collision with a Terraform
   variable name. Terraform's VM-fleet shared defaults live in the `vm_defaults`
   object; its PVE connection settings keep the `pve_*` prefix.
+- **Operator schema mirrors raw upstream PVE field names/tree**: PVE-backed
+  operator keys use the actual PVE API / `/etc/pve` / pvesh config field names
+  and hierarchy — never collection/module aliases or flattened project names.
+  Examples: host users (`users.<id>.userid`, `enable`, `roleid`), sshd
+  (`sshd.PermitRootLogin`, `PasswordAuthentication`,
+  `KbdInteractiveAuthentication`), datacenter options (`datacenter.language`,
+  `console`, `keyboard`, `tag-style.shape`/`ordering`/`color-map`), host storage
+  (`storage`), network (`interfaces` with `iface`, `bridge-ports`,
+  `bridge-vlan-aware`, `bridge-vids`, `address`, `gateway`, `vlan-raw-device`,
+  `vlan-id`), NUT (`nut.driver`, `port`, `desc`, `ups`,
+  `default.battery.charge.low`, `override.battery.charge.low`), PCI mappings
+  (`pcie_passthrough.devices[].{id,map.id,map.path}`), and VM config (`vmid`,
+  `node`, `cores`, `memory`, `balloon`, `scsihw`, `scsi0`, `net0`..`net3`,
+  `ostype`, `ipconfig0`, `nameserver`, `searchdomain`, `ciuser`, `cipassword`,
+  `sshkeys`, `bios`, `machine`, `cpu`, `agent`, `onboot`, `startup`, `tags`,
+  `vga`, `serial0`, `tpmstate0`). Internal role/stack adapters may translate
+  these to provider/module arguments. Keep only structural/project-only
+  containers, enable gates, cross-resource derivations and project controls
+  outside that rule (e.g. `is_test_host`, `theme`, `vm_defaults`,
+  `vm_backup_defaults`, `image`/`nixos`, `backup`, `upgrade_*`,
+  `node_exporter`, `swap_size_gb`, `extra_runcmd`, `secure_boot`, `passthrough`,
+  `hostpci`, guest module `modules`), and document every extension in
+  `docs/ansible-pve.md` / `docs/terraform-vms.md`.
+
 - **Cross-domain data exchange (generated bridge, MANDATORY)**: derived data may
   cross the Ansible <-> Terraform boundary ONLY through a **generated bridge**: a
   file produced idempotently from a single source of truth by its owning tool,
@@ -111,7 +135,7 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   carries the unit's single `endpoint` + `nodes`); Terraform
   -> build bridge `terraform console` (JSON of per-VM NixOS settings) ->
   generated Nix under `ansible/nix-flake/generated/` for the per-VM NixOS
-  images; Terraform -> Ansible bridge `vm_inventory` output (name/vm_id/node/IP/
+  images; Terraform -> Ansible bridge `vm_inventory` output (name/vmid/node/IP/
   DHCP/tags, non-sensitive) -> dynamic inventory script
   `scripts/vm_inventory_dynamic.py` (per-guest
   `host_vars/<pve-host>/vms/<guest>/main.yml` presence opts a VM into the guest
@@ -119,10 +143,10 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
 
 ### Variable placement (`defaults/` vs `vars/`, operator knobs)
 
-- **Role `defaults/` vs `vars/` (placement convention)**: `roles/pve/defaults/main.yml`
+- **Role `defaults/` vs `vars/` (placement convention)**: `roles/host/defaults/main.yml`
   holds ONLY fallback values for **operator knobs** (extra packages, upgrade
   behaviour, fixed UID:GID scheme, NUT settings). **Role-internal constants /
-  derived values** live in `roles/pve/vars/main.yml` and are never
+  derived values** live in `roles/host/vars/main.yml` and are never
   operator-overridable: static presets / deployment-independent lookup tables
   (`package_repo_profiles`,
   `vm_image_iso_dir`, `pbs_supported_fs`, `pbs_mkfs_tool_packages`,
@@ -142,17 +166,18 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   defaults. The role MUST NOT restate their default values in `defaults/`. Every
   task that reads a role-facing knob supplies its own safe fallback inline
   (`pcie_passthrough_enabled | default(false)`,
-  `vfio_blacklist_drivers | default([])`, `sshd_hardening_enabled |
-  default(true)`) or resolves it once via a task-level `set_fact` with a default
+  `vfio_blacklist_drivers | default([])`, `sshd_cfg.PermitRootLogin | default('no')`) or resolves it once via a task-level `set_fact` with a default
   (e.g. `pbs_datastore_fs`), so the role still runs when the knob is absent.
   **Nested operator domains**: knobs of one subsystem are grouped into a single
   mapping in `host_vars/<host>/main.yml` (`nut`, `pbs_datastore`,
-  `pcie_passthrough`, `iommu`, `sshd`, `mirrors`, `ssh_keys`). The committed
+  `pcie_passthrough`, `iommu`, `sshd`, `datacenter`, `interfaces`, `mirrors`)
+  plus the user wiring (`users`) in `roles/users/defaults` and
+  `group_vars/all/main.yml`. The committed
   `group_vars/all/<domain>.yml` owns that domain's fallbacks
   (`<domain>_defaults`), merges the operator mapping once (`<domain>_cfg =
   <domain>_defaults | combine(<domain> | default({}, true), recursive=True)`),
   and maps the result back to the flat variable names the role reads; `mirrors`
-  and `ssh_keys` have no fallback file and are validated (with the mapping
+  has no fallback file and is validated (with the user mapping
   domains) in `playbooks/validate_knobs.yml`.
   Required inputs instead fail loudly via `assert`. Concretely, `timezone`
   defaults to `UTC` (inline `timezone | default('UTC')`) and the base slice's
@@ -256,7 +281,7 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   disk placed as `<name>.img`; the content may be qcow2/raw/vhdx/vmdk — PVE's
   `qm disk import` auto-detects it, no conversion). Implemented: the `windows`
   user-data family + `windows-11` catalog entry, per-VM
-  `tpm = true` (TPM 2.0), `bios = "ovmf"` with opt-in `secure_boot = true`
+  `tpmstate0 = { version = "v2.0" }` (TPM 2.0), `bios = "ovmf"` with opt-in `secure_boot = true`
   (OVMF pre-enrolled keys; OFF by default — Win11 installs/boots without it).
   Still open: an end-to-end test with a hand-built image. macOS is out of scope
   (no cloud-init/cloudbase-init; OpenCore hackintosh boot is not a cloud-image
@@ -270,7 +295,7 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   default) — with Secure Boot on the firmware rejects them
   ("Access Denied -- rejected probably by Secure Boot"). For any
   `prepare = "none"` image, `terraform_data.image_precheck` asserts the file
-  exists at `<image_storage_id>:iso/<file_name>` on the node and fails with an
+  exists at `<image_storage>:iso/<file_name>` on the node and fails with an
   actionable message (instead of a cryptic disk-import error). `prepare` is only
   needed for ARCHIVES (`"xz"` / `"tar-qcow2"`, downloaded + unpacked on the
   host); a prebuilt disk is placed as `.img` (content auto-detected).
@@ -295,11 +320,11 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   multiple PVE hosts (shared storage + PVE cluster + `ha-manager`). NOT
   implemented — see `docs/design-pve-ha.md` for the full phased design. Planned
   path (reserved slices `cluster` / `ha` / `watchdog` / `ceph` already
-  documented in `pve/tasks/main.yml`, NOT implemented):
+  documented in `roles/host/tasks/main.yml`, NOT implemented):
   - **Phase 0 — multi-node WITHOUT cluster** (usable today): add a second PVE
     host to `ansible/inventory/hosts.yml` + a `host_vars/<host>/` pair; gives
     capacity + per-VM placement. Already supported end-to-end: per-host role
-    runs, the per-node `nodes`/provider aliases in `terraform/`, VM `node_name`,
+    runs, the per-node `nodes`/provider aliases in `terraform/`, VM `node`,
     `nodes.<node>.host` SSH prechecks. No live migration, no self-heal.
   - **Phase 1 — `cluster` slice** (corosync): ordered orchestration play
     `pve-cluster.yml` (probe leader, `pvecm create` on leader, `pvecm add` on

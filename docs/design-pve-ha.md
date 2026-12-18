@@ -3,7 +3,7 @@
 > **STATUS: DESIGN ONLY — NOT IMPLEMENTED.**
 > This document is the decided roadmap for real HA across multiple PVE hosts.
 > Nothing here is implemented yet; the reserved slices `cluster` / `ceph` /
-> `ha` / `watchdog` stay documented-but-inert in `pve/tasks/main.yml`. The
+> `ha` / `watchdog` stay documented-but-inert in `roles/host/tasks/main.yml`. The
 > AGENTS.md "Roadmap / Future Work" section carries the short version.
 
 ## 1. Goals / Non-Goals
@@ -53,9 +53,9 @@ These are independent axes and are deliberately phased (below).
   (`iac`/`admin` users, the fixed 5000:5000 / 6000:6000 UID:GID scheme,
   sshd hardening toggle).
 - **Terraform per-node placement**: the pve role generates `nodes` (per-node
-  `host` / `storage_id`) + the unit `endpoint` into
+  `host` / `storage`) + the unit `endpoint` into
   `terraform/envs/<unit>/inventory.auto.tfvars`; each VM picks
-  its node via the REQUIRED `node_name` and imports the image selected by
+  its node via the REQUIRED `node` and imports the image selected by
   `image` (catalog in `terraform/stacks/cluster/images.tf`). The shared stack
   `terraform/stacks/cluster/main.tf` instantiates one `module "node"` per node
   (`for_each` over `var.nodes`). `nodes.<node>.host`
@@ -64,7 +64,7 @@ These are independent axes and are deliberately phased (below).
 - **Images per node**: each node downloads/caches the base images it needs
   itself (no shared PVE template), prepared on the host when the image is an
   archive.
-- **Reserved slice wiring**: `pve/tasks/main.yml` documents the `cluster` /
+- **Reserved slice wiring**: `roles/host/tasks/main.yml` documents the `cluster` /
   `ceph` / `ha` / `watchdog` tags and the add-one-import extension pattern.
 
 ### Missing / single-node assumptions to remove
@@ -96,7 +96,7 @@ no live migration, no self-heal.
   `vault.yml`), assign its UIDs/keys/IP.
 - Images are downloaded/cached and imported by Terraform per node (no shared
   PVE templates); archives are prepared on the target host.
-- Place VMs on either node via the REQUIRED `node_name` in
+- Place VMs on either node via the REQUIRED `node` in
   `terraform/envs/<unit>/terraform.tfvars`; the per-node storage / SSH hosts are
   generated automatically by the pve role into the unit's `inventory.auto.tfvars`
   (`nodes` + `endpoint`).
@@ -133,7 +133,7 @@ Turn the hosts into one PVE cluster. **Gated default-off**
   "upgrade/templates before VMs" ordering.
 
 After join: one API endpoint, cluster-wide PVE users/token/ACL/storage, VMs
-still pinned by `node_name` (no automatic failover yet).
+still pinned by `node` (no automatic failover yet).
 
 ### Phase 2 — `ha` + `watchdog` slices
 
@@ -145,8 +145,8 @@ still pinned by `node_name` (no automatic failover yet).
 - **`watchdog` slice**: fencing — `ha-manager` needs a hardware/IPMI watchdog so
   a dead-but-not-yet-absent node is fenced rather than split-brain. Reserved,
   not designed in detail here.
-- VM `startup_order` / `on_boot` semantics change meaning under HA; review the
-  per-VM `startup_order` convention already used in `terraform/envs/<unit>/terraform.tfvars`.
+- VM `startup` / `onboot` semantics change meaning under HA; review the
+  per-VM `startup` convention already used in `terraform/envs/<unit>/terraform.tfvars`.
 - Still requires shared storage (Phase 3) to be meaningful; HA groups over
   node-local disks give "restart on the same host after fence", not failover.
 
@@ -193,7 +193,7 @@ documented fallback only.
 - **Day-0 before VMs**: cluster + upgrade + templates all precede
   `create`; keep the runbook ordering.
 - **Terraform is cluster-wide post-join**: one API token (created by the
-  `rbac` slice) covers all nodes; VM `node_name` still controls
+  `rbac` slice) covers all nodes; VM `node` still controls
   placement. In the env-per-unit model a clustered unit is simply one unit whose
   `nodes` map holds all member hosts and whose single `endpoint` is the cluster
   leader (one unit = one endpoint; no per-node provider aliases). PVE RBAC is
