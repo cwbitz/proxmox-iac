@@ -2,7 +2,7 @@
 - name: Persist the ARC cap
   ansible.builtin.copy:
     dest: /etc/modprobe.d/zfs.conf
-    content: "options zfs zfs_arc_max={{ zfs_cfg.arc_max_bytes }}\n"
+    content: "options zfs zfs_arc_max={{ zfs_cfg.zfs_arc_max }}\n"
     mode: "0644"
   notify: Rebuild the initramfs
 
@@ -13,6 +13,6 @@
   changed_when: false
 
 - name: Apply the ARC cap at runtime
-  ansible.builtin.shell: "echo {{ zfs_cfg.arc_max_bytes }} > /sys/module/zfs/parameters/zfs_arc_max"
-  when: (vm_arc_live.content | b64decode | trim) != (zfs_cfg.arc_max_bytes | string)
+  ansible.builtin.shell: "echo {{ zfs_cfg.zfs_arc_max }} > /sys/module/zfs/parameters/zfs_arc_max"
+  when: (vm_arc_live.content | b64decode | trim) != (zfs_cfg.zfs_arc_max | string)
   changed_when: true

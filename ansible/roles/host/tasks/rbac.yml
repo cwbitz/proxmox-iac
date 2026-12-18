@@ -23,20 +23,20 @@
 
 - name: Create the operator admin PVE user (PAM realm)
   ansible.builtin.command: >-
-    pveum user add {{ users.admin.name }}@pam
+    pveum user add {{ users_admin_username }}@pam
   changed_when: true
   when:
     - users.admin.create | default(false) | bool
-    - users.admin.name | default('', true) | string | trim | length > 0
-    - (users.admin.name ~ '@pam') not in (rbac_users.stdout | from_json | map(attribute='userid') | list)
+    - users_admin_username | default('', true) | string | trim | length > 0
+    - (users_admin_username ~ '@pam') not in (rbac_users.stdout | from_json | map(attribute='userid') | list)
 
 - name: Grant the operator admin PVE user Administrator
   ansible.builtin.command: >-
-    pveum acl modify / -user {{ users.admin.name }}@pam -role Administrator
+    pveum acl modify / -user {{ users_admin_username }}@pam -role Administrator
   changed_when: false
   when:
     - users.admin.create | default(false) | bool
-    - users.admin.name | default('', true) | string | trim | length > 0
+    - users_admin_username | default('', true) | string | trim | length > 0
 
 - name: List existing PVE roles
   ansible.builtin.command: pveum role list --output-format json

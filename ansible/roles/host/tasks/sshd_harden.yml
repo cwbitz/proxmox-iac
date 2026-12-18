@@ -1,15 +1,20 @@
 ---
 - name: Resolve the root SSH login policy
   ansible.builtin.set_fact:
-    sshd_permit_root_login: "{{ sshd_cfg.permit_root_login | default('no') }}"
+    sshd_permit_root_login: "{{ sshd_cfg.PermitRootLogin | default('no') }}"
 
 - name: Assert a valid root SSH login policy
   ansible.builtin.assert:
     that:
       - sshd_permit_root_login in ['prohibit-password', 'no']
+      - sshd_cfg.PasswordAuthentication | default('no') | string in ['yes', 'no']
+      - sshd_cfg.KbdInteractiveAuthentication | default('no') | string in ['yes', 'no']
     fail_msg: >-
-      sshd.permit_root_login must be 'prohibit-password' or 'no'
-      (got '{{ sshd_permit_root_login }}').
+      sshd.PermitRootLogin must be 'prohibit-password' or 'no' and
+      sshd.PasswordAuthentication / sshd.KbdInteractiveAuthentication must be
+      'yes' or 'no' (got PermitRootLogin='{{ sshd_permit_root_login }}',
+      PasswordAuthentication='{{ sshd_cfg.PasswordAuthentication | default('no') }}',
+      KbdInteractiveAuthentication='{{ sshd_cfg.KbdInteractiveAuthentication | default('no') }}').
 
 - name: Apply sshd hardening via a drop-in file
   ansible.builtin.copy:
@@ -19,8 +24,8 @@
     mode: "0600"
     content: |
       # Managed by Ansible - proxmox-iac sshd hardening
-      KbdInteractiveAuthentication {{ 'yes' if sshd_cfg.kbd_interactive_authentication | default(false) | bool else 'no' }}
-      PasswordAuthentication {{ 'yes' if sshd_cfg.password_authentication | default(false) | bool else 'no' }}
+      KbdInteractiveAuthentication {{ sshd_cfg.KbdInteractiveAuthentication | default('no') }}
+      PasswordAuthentication {{ sshd_cfg.PasswordAuthentication | default('no') }}
       PermitRootLogin {{ sshd_permit_root_login }}
 
       # Automation accounts: no interactive TTY, no agent/TCP/X11 forwarding,

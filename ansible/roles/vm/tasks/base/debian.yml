@@ -2,12 +2,12 @@
 - name: Validate the SSH policy
   ansible.builtin.assert:
     that:
-      - sshd.permit_root_login | default('no') in ['no', 'prohibit-password']
-      - sshd.password_authentication | default(false) is boolean
-      - sshd.kbd_interactive_authentication | default(false) is boolean
+      - sshd.PermitRootLogin | default('no') in ['no', 'prohibit-password']
+      - sshd.PasswordAuthentication | default('no') | string in ['yes', 'no']
+      - sshd.KbdInteractiveAuthentication | default('no') | string in ['yes', 'no']
     fail_msg: >-
-      the VM sshd policy needs permit_root_login no|prohibit-password and
-      boolean password_authentication/kbd_interactive_authentication.
+      the VM sshd policy needs PermitRootLogin no|prohibit-password and
+      PasswordAuthentication / KbdInteractiveAuthentication 'yes' or 'no'.
     quiet: true
 
 - name: Apply the SSH policy
@@ -18,9 +18,9 @@
     mode: "0600"
     content: |
       # Managed by Ansible - proxmox-iac VM sshd policy
-      PermitRootLogin {{ sshd.permit_root_login | default('no') }}
-      PasswordAuthentication {{ 'yes' if sshd.password_authentication | default(false) | bool else 'no' }}
-      KbdInteractiveAuthentication {{ 'yes' if sshd.kbd_interactive_authentication | default(false) | bool else 'no' }}
+      PermitRootLogin {{ sshd.PermitRootLogin | default('no') }}
+      PasswordAuthentication {{ sshd.PasswordAuthentication | default('no') }}
+      KbdInteractiveAuthentication {{ sshd.KbdInteractiveAuthentication | default('no') }}
     validate: /usr/sbin/sshd -t -f %s
   notify: Restart sshd
 

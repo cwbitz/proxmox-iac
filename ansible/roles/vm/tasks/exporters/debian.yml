@@ -70,7 +70,7 @@
           After=zfs.target
 
           [Service]
-          ExecStart=/usr/local/bin/zfs_exporter --web.listen-address={{ exporters_cfg.zfs_listen }}
+          ExecStart=/usr/local/bin/zfs_exporter --web.listen-address={{ exporters_cfg.zfs['web.listen-address'] }}
           Restart=always
           User=root
 

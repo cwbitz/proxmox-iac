@@ -2,13 +2,13 @@
 - name: Pin the extra-VLAN NIC names
   ansible.builtin.template:
     src: extra_nic.yaml.j2
-    dest: "/etc/netplan/60-{{ item.name }}.yaml"
+    dest: "/etc/netplan/60-{{ item['set-name'] }}.yaml"
     owner: root
     group: root
     mode: "0600"
   loop: "{{ network_cfg.extra_nics }}"
   loop_control:
-    label: "{{ item.name }}"
+    label: "{{ item['set-name'] }}"
   register: vm_network_extra_nic
 
 - name: Apply the extra-VLAN NIC netplan stanzas
@@ -20,10 +20,10 @@
 
 - name: Require the extra-VLAN NIC to be up
   ansible.builtin.command:
-    argv: [ip, -o, link, show, "{{ item.name }}"]
+    argv: [ip, -o, link, show, "{{ item['set-name'] }}"]
   loop: "{{ network_cfg.extra_nics }}"
   loop_control:
-    label: "{{ item.name }}"
+    label: "{{ item['set-name'] }}"
   changed_when: false
   register: vm_network_extra_nic_link
   failed_when: vm_network_extra_nic_link.rc | default(1) != 0

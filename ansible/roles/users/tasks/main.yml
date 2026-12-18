@@ -7,27 +7,23 @@
       - users.root is mapping
       - users.iac is mapping
       - users.admin is mapping
-      - users.root.keys() | difference(['webgui', 'api', 'ssh']) | length == 0
-      - users.iac.keys() | difference(['webgui', 'api', 'ssh', 'uid', 'gid']) | length == 0
-      - users.admin.keys() | difference(['create', 'name', 'webgui', 'api', 'ssh', 'groups', 'uid', 'gid']) | length == 0
+      - users.root.keys() | difference(['userid', 'enable', 'roleid', 'ssh']) | length == 0
+      - users.iac.keys() | difference(['userid', 'enable', 'roleid', 'ssh', 'uid', 'gid']) | length == 0
+      - users.admin.keys() | difference(['create', 'userid', 'enable', 'roleid', 'ssh', 'groups', 'uid', 'gid']) | length == 0
       - (users.admin.create | default(false)) is boolean
-      - users.admin.name is string and users.admin.name is match('^[a-z_][a-z0-9_-]*$')
+      - users.admin.userid is string and users.admin.userid is match('^[a-z_][a-z0-9_-]*@pam$')
     fail_msg: >-
       users must map root/iac/admin; root and iac are fixed accounts and need
-      no name/account, admin has create/name plus webgui/api/ssh.
+      no account override, admin has create plus a PAM `userid` (`<name>@pam`)
+      and raw PVE `enable`/`roleid` fields plus ssh keys.
     quiet: true
 
 - name: "Users | Validate every identity"
   ansible.builtin.assert:
     that:
-      - (item.value.webgui | default({}, true)) is mapping
-      - (item.value.webgui.keys() | default([]) | difference(['login', 'privileges']) | length) == 0
-      - (item.value.webgui.login | default(false)) is boolean
-      - (item.value.webgui.privileges | default([])) is iterable
-      - (item.value.webgui.privileges | default([])) is not string
-      - (item.value.api | default({}, true)) is mapping
-      - (item.value.api.keys() | default([]) | difference(['access']) | length) == 0
-      - (item.value.api.access | default(false)) is boolean
+      - item.value.userid is string and item.value.userid is match('^[a-z_][a-z0-9_-]*@(pam|pve)$')
+      - (item.value.enable | default(false)) is boolean
+      - (item.value.roleid | default('', true)) is string
       - (item.value.ssh | default({}, true)) is mapping
       - >-
         (item.value.ssh.keys() | default([]) | difference(
@@ -35,7 +31,7 @@
         ) | length) == 0
       - item.value.ssh.public_key is defined
     fail_msg: >-
-      users.{{ item.key }} is invalid: check webgui/login, api/access and
+      users.{{ item.key }} is invalid: check raw PVE userid/enable/roleid and
       ssh/public_key (root/iac also private_key).
     quiet: true
   loop: "{{ users | dict2items }}"
@@ -71,6 +67,10 @@
       users.admin.uid/gid and users.iac.uid/gid must be integers in 0..65535,
       and users.admin.groups must be a group string or a list of group strings.
     quiet: true
+
+- name: "Users | Derive the admin OS username from userid"
+  ansible.builtin.set_fact:
+    users_admin_username: "{{ (users.admin.userid | default('', true) | string).split('@')[0] }}"
 
 - name: "Users | Validate the SSH login keys"
   ansible.builtin.assert:
@@ -112,14 +112,14 @@
     quiet: true
   when: users.admin.create | default(false) | bool
 
-- name: "Users | Require the API credentials when iac API access is enabled"
+- name: "Users | Require the API credentials when iac has an ACL role"
   ansible.builtin.assert:
     that:
       - vault_api_key | default('') | length > 0
       - vault_api_secret | default('') | length > 0
-    fail_msg: "users.iac.api.access is true but vault_api_key/vault_api_secret are empty."
+    fail_msg: "users.iac.roleid is set but vault_api_key/vault_api_secret are empty."
     quiet: true
-  when: users.iac.api.access | default(false) | bool
+  when: users.iac.roleid | default('', true) | string | length > 0
 
 - name: "Users | Create the iac automation account"
   ansible.builtin.user:
@@ -134,7 +134,7 @@
 
 - name: "Users | Create the admin account when requested"
   ansible.builtin.user:
-    name: "{{ users.admin.name }}"
+    name: "{{ users_admin_username }}"
     groups: "{{ ['sudo'] if ansible_os_family == 'Debian' else ['wheel'] }}"
     append: true
     shell: "{{ users_shell }}"
@@ -161,7 +161,7 @@
       {%- endif -%}
       {%- if (users.admin.create | default(false) | bool)
              and (users.admin.ssh.public_key | default('') | string | length > 0) -%}
-      {%-   set ns.pairs = ns.pairs + [{'name': users.admin.name, 'pubkey': users.admin.ssh.public_key}] -%}
+      {%-   set ns.pairs = ns.pairs + [{'name': users_admin_username, 'pubkey': users.admin.ssh.public_key}] -%}
       {%- endif -%}
       {{ ns.pairs }}
 

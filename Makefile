@@ -78,7 +78,7 @@ export ANSIBLE_CONFIG := $(ANS_DIR)/ansible.cfg
 
 SSH_AGENT_ENV   ?= $(HOME)/.cache/iac/ssh-agent.env
 SSH_AGENT_RUN   ?= $(CURDIR)/scripts/run-with-ssh-agent.sh
-SSH_AGENT_KEYS_MAP ?= ssh_keys
+SSH_AGENT_KEYS_MAP ?= users
 export SSH_AGENT_KEYS_MAP
 export SSH_AGENT_ENV
 export SSH_AGENT_KEYCHAIN_BIN  := $(KEYCHAIN_BIN)
@@ -86,7 +86,7 @@ export SSH_AGENT_ANS_PLAY      := $(ANS_PLAY)
 export SSH_AGENT_INVENTORY     := $(INV)
 export SSH_AGENT_LOAD_PLAYBOOK := $(ANS_DIR)/playbooks/ssh_agent_load.yml
 
-SSH_AGENT_PROBE := ansible-inventory -i $(INV) --list 2>/dev/null | python3 -c "import json,os,sys; m=os.environ.get('SSH_AGENT_KEYS_MAP','ssh_keys'); vs=json.load(sys.stdin).get('_meta',{}).get('hostvars',{}); ks={os.path.expanduser(p) for h in vs.values() for i in ((h.get(m) or {}).values()) for p in [((i or {}).get('privkey') or '')] if p}; sys.exit(0 if any(os.path.isfile(k) and (os.stat(k).st_mode & 0o077) for k in ks) else 1)"
+SSH_AGENT_PROBE := ansible-inventory -i $(INV) --list 2>/dev/null | python3 -c "import json,os,sys; m=os.environ.get('SSH_AGENT_KEYS_MAP','users'); vs=json.load(sys.stdin).get('_meta',{}).get('hostvars',{}); ks={os.path.expanduser(p) for h in vs.values() for i in ((h.get(m) or {}).values()) for p in [((((i or {}).get('ssh') or {}).get('private_key') or ''))] if p}; sys.exit(0 if any(os.path.isfile(k) and (os.stat(k).st_mode & 0o077) for k in ks) else 1)"
 
 define SSH_AGENT_PREPARE
 	@set -e; \
@@ -275,7 +275,7 @@ ensure-python:
 		echo "ERROR: python3 not found on the control node."; \
 		echo "  Required (standard library only) by:"; \
 		echo "    terraform/stacks/cluster/modules/node/scripts/hash_password.py  (plan-time password hashing)"; \
-		echo "    ansible/roles/pve/files/mapping_bridge.py        (passthrough mapping bridge)"; \
+		echo "    ansible/roles/host/files/mapping_bridge.py        (passthrough mapping bridge)"; \
 		exit 1; }
 	@python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)' \
 		|| { echo "ERROR: python3 >= 3.8 required; found $$(python3 --version 2>&1)."; exit 1; }

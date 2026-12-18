@@ -1,15 +1,15 @@
 ---
 operator_knob_schema:
   is_test_host: "is_test_host is not defined or is_test_host is boolean"
-  sshd: "sshd is not defined or sshd is mapping"
   users: "users is not defined or users is mapping"
-  webgui: "webgui is not defined or webgui is mapping"
+  theme: "theme is not defined or theme is string"
+  datacenter: "datacenter is not defined or datacenter is mapping"
+  sshd: "sshd is not defined or sshd is mapping"
   remove_enterprise_repo: "remove_enterprise_repo is not defined or remove_enterprise_repo is boolean"
   no_subscription_repo_enabled: "no_subscription_repo_enabled is not defined or no_subscription_repo_enabled is boolean"
   remove_subscription_nag: "remove_subscription_nag is not defined or remove_subscription_nag is boolean"
   install_node_exporter: "install_node_exporter is not defined or install_node_exporter is boolean"
   install_pve_exporter: "install_pve_exporter is not defined or install_pve_exporter is boolean"
-  vm_tag_style: "vm_tag_style is not defined or vm_tag_style is mapping"
   extra_packages: >-
     extra_packages is not defined or ((extra_packages is sequence) and not (extra_packages is string) and not (extra_packages is mapping))
   run_dist_upgrade: "run_dist_upgrade is not defined or run_dist_upgrade is boolean"
@@ -27,12 +27,12 @@ operator_knob_schema:
         and ((((mirrors | default({}, true)).apt | default('', true)) | string | trim) == ''
              or (((mirrors | default({}, true)).apt | string) is match('^https?://[^\s]+/debian/?$'))))
   nut: "nut is not defined or nut is mapping"
-  vm_storage_id: >-
-    (vm_storage_id is not defined or vm_storage_id is string) and (vm_storage_id is defined) and ((vm_storage_id | default('', true) | string |
+  storage: >-
+    (storage is not defined or storage is string) and (storage is defined) and ((storage | default('', true) | string |
     trim | length) > 0)
   pbs_datastore: "pbs_datastore is not defined or pbs_datastore is mapping"
   pcie_passthrough: "pcie_passthrough is not defined or pcie_passthrough is mapping"
   iommu: "iommu is not defined or iommu is mapping"
   nixos_templates: >-
     nixos_templates is not defined or ((nixos_templates is sequence) and not (nixos_templates is string) and not (nixos_templates is mapping))
-  host_network: "host_network is not defined or host_network is mapping"
+  interfaces: "interfaces is not defined or interfaces is mapping"

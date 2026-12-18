@@ -1,16 +1,18 @@
 ---
 nut_defaults:
   enabled: true
-  ups_user: ups
-  ups_port: auto
-  desc: "HomeLab Central UPS"
+  ups: ups
   driver: ""
-  battery_charge_low: 30
+  port: auto
+  desc: "HomeLab Central UPS"
+  default.battery.charge.low: 30
+  override.battery.charge.low: 30
 
 nut_cfg: "{{ nut_defaults | combine(nut | default({}, true), recursive=True) }}"
 install_nut: "{{ nut_cfg.enabled }}"
-nut_ups_user: "{{ nut_cfg.ups_user }}"
-nut_ups_port: "{{ nut_cfg.ups_port }}"
-nut_desc: "{{ nut_cfg.desc }}"
+nut_ups: "{{ nut_cfg.ups }}"
 nut_driver: "{{ nut_cfg.driver }}"
-nut_battery_charge_low: "{{ nut_cfg.battery_charge_low }}"
+nut_port: "{{ nut_cfg.port }}"
+nut_desc: "{{ nut_cfg.desc }}"
+nut_default_battery_charge_low: "{{ nut_cfg['default.battery.charge.low'] }}"
+nut_override_battery_charge_low: "{{ nut_cfg['override.battery.charge.low'] }}"

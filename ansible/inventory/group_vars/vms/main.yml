@@ -3,6 +3,6 @@ ansible_user: "iac"
 ansible_become: true
 
 sshd:
-  permit_root_login: "no"
-  password_authentication: false
-  kbd_interactive_authentication: false
+  PermitRootLogin: "no"
+  PasswordAuthentication: "no"
+  KbdInteractiveAuthentication: "no"

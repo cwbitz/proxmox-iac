@@ -10,7 +10,7 @@ audit (run by ``make lint`` / CI) keeps that true:
   ``ansible/roles/*/defaults/main.yml`` or
   ``ansible/inventory/group_vars/all/*.yml``, must be an active entry in the
   example. Nested operator domains (``nut``, ``pbs_datastore``,
-  ``pcie_passthrough``, ``iommu``, ``sshd``) are present as
+  ``pcie_passthrough``, ``iommu``, ``sshd``, ``datacenter``) are present as
   one mapping; the flat role aliases they derive are skipped here and validated
   field-by-field in ``playbooks/validate_knobs.yml``.
 * **Value** — its example value must equal the EFFECTIVE default (group_vars wins
@@ -58,18 +58,17 @@ INTERNAL = {"nut_listen_ips", "nut_config_group", "package_lock_timeout", "users
 TOOLING = {"helper_vault_password_file"}
 GUEST_ROLES = {"vm"}
 DERIVED: set[str] = set()
-DOMAINS = ("nut", "pbs_datastore", "pcie_passthrough", "iommu", "sshd", "webgui")
+DOMAINS = ("nut", "pbs_datastore", "pcie_passthrough", "iommu", "sshd", "datacenter")
 DOMAIN_DERIVED = {
     f"{domain}_{suffix}" for domain in DOMAINS for suffix in ("defaults", "cfg")
 } | {
-    "install_nut", "nut_ups_user", "nut_ups_port", "nut_desc",
-    "nut_driver", "nut_battery_charge_low",
+    "install_nut", "nut_ups", "nut_driver", "nut_port", "nut_desc",
+    "nut_default_battery_charge_low", "nut_override_battery_charge_low",
     "pbs_datastore_device_id", "pbs_datastore_path", "pbs_datastore_fs",
     "pbs_datastore_format", "pbs_datastore_format_force",
     "pcie_passthrough_enabled", "pcie_passthrough_devices",
     "pcie_passthrough_strict", "ignore_pcie_msrs",
     "iommu_passthrough_enabled", "iommu_unsafe_interrupts_enabled",
-    "sshd_hardening_enabled", "permit_root_login",
 }
 
 KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$")

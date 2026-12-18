@@ -2,9 +2,10 @@
 - name: Validate the exporters knobs
   ansible.builtin.assert:
     that:
-      - exporters_cfg.zfs_listen is string
-      - (exporters_cfg.zfs_listen | length) > 0
-    fail_msg: "exporters.zfs_listen must be a non-empty listen address (see host_vars/<guest>/main.yml)."
+      - exporters_cfg.zfs is mapping
+      - exporters_cfg.zfs['web.listen-address'] is string
+      - (exporters_cfg.zfs['web.listen-address'] | length) > 0
+    fail_msg: "exporters.zfs['web.listen-address'] must be a non-empty listen address (see host_vars/<guest>/main.yml)."
     quiet: true
 
 - name: Dispatch the exporters implementation

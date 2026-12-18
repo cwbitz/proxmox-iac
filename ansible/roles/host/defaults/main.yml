@@ -23,4 +23,4 @@ nut_listen_ips: >-
 
 nut_config_group: nut
 
-host_network: {}
+interfaces: {}

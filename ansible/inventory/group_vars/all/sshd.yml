@@ -1,7 +1,7 @@
 ---
 sshd_defaults:
-  permit_root_login: "no"
-  password_authentication: false
-  kbd_interactive_authentication: false
+  PermitRootLogin: "no"
+  PasswordAuthentication: "no"
+  KbdInteractiveAuthentication: "no"
 
 sshd_cfg: "{{ sshd_defaults | combine(sshd | default({}, true), recursive=True) }}"

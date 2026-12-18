@@ -37,59 +37,82 @@
       loop_control:
         label: "{{ item.key }}"
 
-    - name: Validate guest tag styling
+    - name: Validate the users mapping
       ansible.builtin.assert:
         that:
-          - (vm_tag_style | default({}, true)).shape | default('full', true) in ['circle', 'dense', 'full', 'none']
-          - (vm_tag_style | default({}, true)).ordering | default('config', true) in ['config', 'alphabetical']
-          - (vm_tag_style | default({}, true)).colors | default([], true) is sequence
           - >-
-            ((vm_tag_style | default({}, true)).colors | default([], true)
-             | select('match', '^[a-z0-9_][a-z0-9_+.\-]*:[0-9a-f]{6}(:[0-9a-f]{6})?$')
-             | list | length) == ((vm_tag_style | default({}, true)).colors | default([], true) | length)
+            (users | default({}, true)).keys() | sort
+            == ['admin', 'iac', 'root']
+          - >-
+            ((users | default({}, true)).root.keys() | sort)
+            == ['enable', 'roleid', 'ssh', 'userid']
+          - >-
+            ((users | default({}, true)).iac.keys() | sort)
+            == ['enable', 'gid', 'roleid', 'ssh', 'uid', 'userid']
+          - >-
+            ((users | default({}, true)).admin.keys() | sort)
+            == ['create', 'enable', 'gid', 'groups', 'roleid', 'ssh', 'uid', 'userid']
+          - (users | default({}, true)).admin.userid | default('', true) is match('^[a-z_][a-z0-9_-]*@pam$')
         fail_msg: >-
-          {{ inventory_hostname }}: vm_tag_style is invalid: shape must be
-          circle|dense|full|none, ordering config|alphabetical, and every colors
-          entry must look like '<tag>:<rrggbb>[:<rrggbb>]' (hex WITHOUT '#',
-          lowercase tag).
+          {{ inventory_hostname }}: invalid users mapping — use raw PVE
+          `userid`, `enable` and `roleid` fields plus the documented OS/SSH
+          extensions (users named root, iac, admin).
         quiet: true
 
-    - name: Validate the Web GUI knobs
+    - name: Resolve the raw datacenter color-map string
+      ansible.builtin.set_fact:
+        datacenter_tag_color_map: >-
+          {{ ((datacenter | default({}, true)).get('tag-style', {}) | default({}, true))
+             ['color-map'] | default('', true) | string }}
+
+    - name: Validate the PVE datacenter options
       ansible.builtin.assert:
         that:
-          - (webgui | default({}, true)).keys() | difference(['theme', 'language', 'console', 'keyboard']) | length == 0
-          - (webgui | default({}, true)).theme | default('dark', true) in ['auto', 'light', 'dark']
+          - (theme | default('dark')) in ['auto', 'light', 'dark']
           - >-
-            (webgui | default({}, true)).language | default('en', true) in [
-              'ar', 'ca', 'da', 'de', 'en', 'es', 'eu', 'fa', 'fr', 'he', 'hr',
-              'it', 'ja', 'ka', 'kr', 'nb', 'nl', 'nn', 'pl', 'pt_BR', 'ru',
-              'sl', 'sv', 'tr', 'ukr', 'zh_CN', 'zh_TW'
-            ]
+            (datacenter | default({}, true)).keys()
+            | difference(['language', 'console', 'keyboard', 'tag-style']) | length == 0
           - >-
-            (webgui | default({}, true)).console | default('xtermjs', true) in [
+            (datacenter | default({}, true)).language | default('en', true)
+            in ['ar', 'ca', 'da', 'de', 'en', 'es', 'eu', 'fa', 'fr', 'he',
+                'hr', 'it', 'ja', 'ka', 'kr', 'nb', 'nl', 'nn', 'pl', 'pt_BR',
+                'ru', 'sl', 'sv', 'tr', 'ukr', 'zh_CN', 'zh_TW']
+          - (datacenter | default({}, true)).console | default('xtermjs', true) in [
               'html5', 'vv', 'xtermjs'
             ]
-          - >-
-            (webgui | default({}, true)).keyboard | default('en-us', true) in [
+          - (datacenter | default({}, true)).keyboard | default('en-us', true) in [
               'da', 'de', 'de-ch', 'en-gb', 'en-us', 'es', 'fi', 'fr', 'fr-be',
               'fr-ca', 'fr-ch', 'hu', 'is', 'it', 'ja', 'lt', 'mk', 'nl', 'no',
               'pl', 'pt', 'pt-br', 'sl', 'sv', 'tr'
             ]
+          - >-
+            ((datacenter | default({}, true)).get('tag-style', {}) | default({}, true)).shape
+            | default('full', true) in ['circle', 'dense', 'full', 'none']
+          - >-
+            ((datacenter | default({}, true)).get('tag-style', {}) | default({}, true)).ordering
+            | default('config', true) in ['config', 'alphabetical']
+          - >-
+            (datacenter_tag_color_map | trim == '')
+            or ((datacenter_tag_color_map.split(';')
+                 | select('match', '^[a-z0-9_][a-z0-9_+.\-]*:[0-9a-f]{6}(:[0-9a-f]{6})?$')
+                 | list | length)
+                == (datacenter_tag_color_map.split(';') | length))
         fail_msg: >-
-          {{ inventory_hostname }}: invalid webgui mapping — allowed keys are
-          theme (auto|light|dark), language (PVE language code), console
-          (html5|vv|xtermjs), and keyboard (VNC keymap layout).
+          {{ inventory_hostname }}: invalid datacenter mapping — allowed raw
+          keys are language, console, keyboard and tag-style (shape/ordering/color-map).
         quiet: true
 
-    - name: Validate the sshd knobs
+    - name: Validate the sshd directives
       ansible.builtin.assert:
         that:
-          - (sshd | default({}, true)).permit_root_login | default('prohibit-password', true) | string in ['prohibit-password', 'no']
-          - (sshd | default({}, true)).password_authentication | default(false) is boolean
-          - (sshd | default({}, true)).kbd_interactive_authentication | default(false) is boolean
+          - (sshd | default({}, true)).keys() | difference(['PermitRootLogin', 'PasswordAuthentication', 'KbdInteractiveAuthentication']) | length == 0
+          - (sshd | default({}, true)).PermitRootLogin | default('no', true) | string in ['prohibit-password', 'no']
+          - (sshd | default({}, true)).PasswordAuthentication | default('no', true) | string in ['yes', 'no']
+          - (sshd | default({}, true)).KbdInteractiveAuthentication | default('no', true) | string in ['yes', 'no']
         fail_msg: >-
-          {{ inventory_hostname }}: invalid sshd mapping — password_authentication and kbd_interactive_authentication must be
-          booleans and sshd.permit_root_login prohibit-password|no.
+          {{ inventory_hostname }}: invalid sshd mapping — use raw sshd_config
+          directives PermitRootLogin (prohibit-password|no),
+          PasswordAuthentication (yes|no), KbdInteractiveAuthentication (yes|no).
         quiet: true
 
     - name: Validate the mirror knobs
@@ -108,17 +131,26 @@
     - name: Validate the NUT knobs
       ansible.builtin.assert:
         that:
+          - >-
+            (nut | default({}, true)).keys()
+            | difference(['enabled', 'ups', 'driver', 'port', 'desc',
+                          'default.battery.charge.low',
+                          'override.battery.charge.low']) | length == 0
           - (nut | default({}, true)).enabled | default(true) is boolean
-          - (nut | default({}, true)).ups_user | default('ups', true) | string is match('^[a-zA-Z0-9_-]+$')
-          - (nut | default({}, true)).ups_port | default('auto', true) | string is match('^(auto|[0-9]+)$')
-          - (nut | default({}, true)).ups_port | default('auto', true) | string == 'auto'
-            or ((nut | default({}, true)).ups_port | int >= 1 and (nut | default({}, true)).ups_port | int <= 65535)
+          - (nut | default({}, true)).ups | default('ups', true) | string is match('^[a-zA-Z0-9_-]+$')
+          - (nut | default({}, true)).port | default('auto', true) | string is match('^(auto|[0-9]+)$')
+          - (nut | default({}, true)).port | default('auto', true) | string == 'auto'
+            or ((nut | default({}, true)).port | int >= 1 and (nut | default({}, true)).port | int <= 65535)
           - (nut | default({}, true)).desc | default('', true) is string
           - (nut | default({}, true)).driver | default('', true) is string
-          - (nut | default({}, true)).battery_charge_low | default(30, true) is number
-          - (nut | default({}, true)).battery_charge_low | default(30, true) is not boolean
-          - (nut | default({}, true)).battery_charge_low | default(30, true) | int >= 0
-          - (nut | default({}, true)).battery_charge_low | default(30, true) | int <= 100
+          - (nut | default({}, true))['default.battery.charge.low'] | default(30, true) is number
+          - (nut | default({}, true))['default.battery.charge.low'] | default(30, true) is not boolean
+          - (nut | default({}, true))['default.battery.charge.low'] | default(30, true) | int >= 0
+          - (nut | default({}, true))['default.battery.charge.low'] | default(30, true) | int <= 100
+          - (nut | default({}, true))['override.battery.charge.low'] | default(30, true) is number
+          - (nut | default({}, true))['override.battery.charge.low'] | default(30, true) is not boolean
+          - (nut | default({}, true))['override.battery.charge.low'] | default(30, true) | int >= 0
+          - (nut | default({}, true))['override.battery.charge.low'] | default(30, true) | int <= 100
         fail_msg: "{{ inventory_hostname }}: invalid nut mapping"
         quiet: true
 
@@ -161,11 +193,55 @@
     - name: Validate passthrough devices
       ansible.builtin.assert:
         that:
-          - item.name is defined and item.name is string and (item.name | length) > 0
-          - item.vendor_device is string and (item.vendor_device | length) > 0
-          - item.pci_address is string and (item.pci_address | length) > 0
-        fail_msg: "{{ inventory_hostname }}: invalid pcie_passthrough.devices entry {{ item.name | default('<unnamed>') }}"
+          - item.id is defined and item.id is string and (item.id | length) > 0
+          - item.map is defined and item.map is mapping
+          - item.map.id is defined and item.map.id is string and (item.map.id | length) > 0
+          - item.map.path is defined and item.map.path is string and (item.map.path | length) > 0
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid pcie_passthrough.devices entry
+          {{ item.id | default('<unnamed>') }} (raw mapping id + map.id +
+          map.path required)
         quiet: true
       loop: "{{ (pcie_passthrough | default({}, true)).devices | default([], true) }}"
       loop_control:
-        label: "{{ item.name | default('<unnamed>') }}"
+        label: "{{ item.id | default('<unnamed>') }}"
+
+    - name: Validate the host interfaces knobs
+      ansible.builtin.assert:
+        that:
+          - interfaces | default({}, true) is mapping
+          - >-
+            (interfaces | default({}, true)).keys()
+            | difference(['uplinks', 'bridges', 'vlans']) | length == 0
+          - >-
+            (interfaces | default({}, true)).uplinks | default([], true)
+            is sequence
+          - >-
+            (interfaces | default({}, true)).uplinks | default([], true)
+            is not string
+          - >-
+            (interfaces | default({}, true)).uplinks | default([], true)
+            | map(attribute='iface') | list | length
+            == ((interfaces | default({}, true)).uplinks | default([], true) | length)
+          - >-
+            (interfaces | default({}, true)).bridges | default([], true)
+            is sequence
+          - >-
+            (interfaces | default({}, true)).bridges | default([], true)
+            is not string
+          - >-
+            (interfaces | default({}, true)).bridges | default([], true)
+            | map(attribute='iface') | list | length
+            == ((interfaces | default({}, true)).bridges | default([], true) | length)
+          - >-
+            (interfaces | default({}, true)).vlans | default([], true)
+            is sequence
+          - >-
+            (interfaces | default({}, true)).vlans | default([], true)
+            is not string
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid interfaces mapping — use the raw
+          interfaces fields (`iface`, `bridge-ports`, `bridge-vlan-aware`,
+          `bridge-vids`, `address`, `gateway`, `vlan-raw-device`, `vlan-id`)
+          inside the uplinks/bridges/vlans containers.
+        quiet: true

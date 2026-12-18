@@ -1,20 +1,20 @@
 auto lo
 iface lo inet loopback
 
-{% for uplink in host_network.uplinks | default([]) %}
-auto {{ uplink.name }}
-iface {{ uplink.name }} inet manual
+{% for uplink in interfaces.uplinks | default([]) %}
+auto {{ uplink.iface }}
+iface {{ uplink.iface }} inet manual
 {% endfor %}
 
-{% for bridge in host_network.bridges | default([]) %}
-auto {{ bridge.name }}
-iface {{ bridge.name }} inet {{ 'static' if (bridge.address | default('', true) | string | trim | length) > 0 else 'manual' }}
-    bridge-ports {{ bridge.ports | join(' ') }}
+{% for bridge in interfaces.bridges | default([]) %}
+auto {{ bridge.iface }}
+iface {{ bridge.iface }} inet {{ 'static' if (bridge.address | default('', true) | string | trim | length) > 0 else 'manual' }}
+    bridge-ports {{ bridge['bridge-ports'] | join(' ') }}
     bridge-stp off
     bridge-fd 0
-{% if bridge.vlan_aware | default(true) | bool %}
+{% if bridge['bridge-vlan-aware'] | default(true) | bool %}
     bridge-vlan-aware yes
-    bridge-vids {{ bridge.vids | default('2-4094') }}
+    bridge-vids {{ bridge['bridge-vids'] | default('2-4094') }}
 {% endif %}
 {% if (bridge.address | default('', true) | string | trim | length) > 0 %}
     address {{ bridge.address }}
@@ -24,9 +24,9 @@ iface {{ bridge.name }} inet {{ 'static' if (bridge.address | default('', true) 
 {% endif %}
 
 {% endfor %}
-{% for vlan in host_network.vlans | default([]) %}
-auto {{ vlan.parent }}.{{ vlan.id }}
-iface {{ vlan.parent }}.{{ vlan.id }} inet static
+{% for vlan in interfaces.vlans | default([]) %}
+auto {{ vlan['vlan-raw-device'] }}.{{ vlan['vlan-id'] }}
+iface {{ vlan['vlan-raw-device'] }}.{{ vlan['vlan-id'] }} inet static
     address {{ vlan.address }}
 {% if vlan.gateway | default('') | length > 0 %}
     gateway {{ vlan.gateway }}

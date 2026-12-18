@@ -2,7 +2,7 @@
 # Auto-loaded by Terraform/Terragrunt (*.auto.tfvars). GITIGNORED; never commit.
 # Unit '{{ unit }}' — one independent PVE unit (cluster or single node).
 # Single source of truth: the PVE inventory (node name / SSH host / VM-disk
-# storage_id). Regenerate with `make pve` (or `make deploy`).
+# storage). Regenerate with `make pve` (or `make deploy`).
 
 endpoint = "{{ endpoint_scheme }}://{{ unit_endpoint_host }}:{{ endpoint_port }}/"
 
@@ -10,7 +10,7 @@ nodes = {
 {% for node, prof in unit_nodes | dictsort %}
   "{{ node }}" = {
     host       = "{{ prof.host }}"
-    storage_id = "{{ prof.storage_id }}"
+    storage = "{{ prof.storage }}"
   }
 {% endfor %}
 }

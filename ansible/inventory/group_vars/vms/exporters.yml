@@ -1,5 +1,6 @@
 ---
 exporters_defaults:
-  zfs_listen: ":9134"
+  zfs:
+    web.listen-address: ":9134"
 
 exporters_cfg: "{{ exporters_defaults | combine(exporters | default({}, true), recursive=True) }}"

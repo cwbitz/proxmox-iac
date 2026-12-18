@@ -80,8 +80,8 @@
     - name: Assert a valid UPS identifier
       ansible.builtin.assert:
         that:
-          - nut_ups_user is match('^[a-zA-Z0-9_-]+$')
-        fail_msg: "nut.ups_user must match ^[a-zA-Z0-9_-]+$."
+          - nut_ups is match('^[a-zA-Z0-9_-]+$')
+        fail_msg: "nut.ups must match ^[a-zA-Z0-9_-]+$."
 
     - name: Template nut.conf
       ansible.builtin.template:
@@ -141,7 +141,7 @@
       ansible.builtin.meta: flush_handlers
 
     - name: Verify UPS status via upsc
-      ansible.builtin.command: "upsc {{ nut_ups_user }}@127.0.0.1 ups.status"
+      ansible.builtin.command: "upsc {{ nut_ups }}@127.0.0.1 ups.status"
       changed_when: false
       register: nut_upsc_status
       retries: 5

@@ -1,6 +1,6 @@
 ---
 zfs_defaults:
-  arc_max_bytes: 4294967296
+  zfs_arc_max: 4294967296
   datasets: []
   services:
     - zfs-share

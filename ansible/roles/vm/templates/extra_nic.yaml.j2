@@ -1,10 +1,10 @@
 network:
   version: 2
   ethernets:
-    {{ item.name }}:
+    {{ item['set-name'] }}:
       match:
-        macaddress: "{{ item.mac }}"
-      set-name: "{{ item.name }}"
+        macaddress: "{{ item.macaddress }}"
+      set-name: "{{ item['set-name'] }}"
       dhcp4: false
       dhcp6: false
       optional: true

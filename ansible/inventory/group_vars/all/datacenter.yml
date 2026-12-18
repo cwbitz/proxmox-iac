@@ -1,0 +1,11 @@
+---
+datacenter_defaults:
+  language: en
+  console: xtermjs
+  keyboard: en-us
+  tag-style:
+    shape: full
+    ordering: config
+    color-map: ""
+
+datacenter_cfg: "{{ datacenter_defaults | combine(datacenter | default({}, true), recursive=True) }}"
