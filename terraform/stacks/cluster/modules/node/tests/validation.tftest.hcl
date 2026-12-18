@@ -19,20 +19,20 @@ override_resource {
 }
 
 variables {
-  node_hostname      = "pve-test"
-  node               = { host = "192.0.2.10", storage_id = "local-lvm" }
-  image_storage_id   = "local"
-  snippet_storage_id = "local"
-  timezone           = "UTC"
-  ntp_servers        = []
+  node_hostname   = "pve-test"
+  node            = { host = "192.0.2.10", storage = "local-lvm" }
+  image_storage   = "local"
+  snippet_storage = "local"
+  timezone        = "UTC"
+  ntp_servers     = []
   vm_mirrors = {
     package         = { apt = "", pacman = "", suse = "", rhel = "", freebsd = "" }
     docker_registry = []
     github          = ""
   }
-  admin_user     = "admin"
-  admin_password = "change-me"
-  vm_defaults    = {}
+  ciuser      = "admin"
+  cipassword  = "change-me"
+  vm_defaults = {}
   images = {
     "debian-13-generic" = {
       os        = "debian"
@@ -43,10 +43,10 @@ variables {
   }
   vms = {
     vm1 = {
-      vm_id     = 100
-      node_name = "pve-test"
-      image     = "debian-13-generic"
-      tags      = ["role-test", "env-dev"]
+      vmid  = 100
+      node  = "pve-test"
+      image = "debian-13-generic"
+      tags  = ["role-test", "env-dev"]
     }
   }
 }
@@ -60,11 +60,11 @@ run "rejects_both_image_and_nixos" {
   variables {
     vms = {
       vm1 = {
-        vm_id     = 100
-        node_name = "pve-test"
-        image     = "debian-13-generic"
-        nixos     = { packages = [] }
-        tags      = ["role-test", "env-dev"]
+        vmid  = 100
+        node  = "pve-test"
+        image = "debian-13-generic"
+        nixos = { packages = [] }
+        tags  = ["role-test", "env-dev"]
       }
     }
   }
@@ -76,10 +76,10 @@ run "rejects_static_ip_without_gateway" {
   variables {
     vms = {
       vm1 = {
-        vm_id     = 100
-        node_name = "pve-test"
+        vmid      = 100
+        node      = "pve-test"
         image     = "debian-13-generic"
-        ip_cidr   = "192.0.2.21/24"
+        ipconfig0 = { ip = "192.0.2.21/24" }
         tags      = ["role-test", "env-dev"]
       }
     }
@@ -87,15 +87,54 @@ run "rejects_static_ip_without_gateway" {
   expect_failures = [var.vms]
 }
 
+run "accepts_raw_ipconfig0_dhcp" {
+  command = plan
+  variables {
+    vms = {
+      vm1 = {
+        vmid      = 100
+        node      = "pve-test"
+        image     = "debian-13-generic"
+        ipconfig0 = { ip = "dhcp" }
+        tags      = ["role-test", "env-dev"]
+      }
+    }
+  }
+}
+
+run "accepts_raw_scsi0_and_net0" {
+  command = plan
+  variables {
+    vms = {
+      vm1 = {
+        vmid   = 100
+        node   = "pve-test"
+        image  = "debian-13-generic"
+        scsihw = "virtio-scsi-single"
+        scsi0 = {
+          storage  = "local-lvm"
+          size     = 32
+          discard  = "on"
+          iothread = true
+          ssd      = true
+        }
+        net0 = { model = "virtio", bridge = "vmbr0", tag = 40, mac = "BC:24:11:00:00:01" }
+        net1 = { model = "virtio", bridge = "vmbr0", tag = 70 }
+        tags = ["role-test", "env-dev"]
+      }
+    }
+  }
+}
+
 run "rejects_pve_invalid_tag_characters" {
   command = plan
   variables {
     vms = {
       vm1 = {
-        vm_id     = 100
-        node_name = "pve-test"
-        image     = "debian-13-generic"
-        tags      = ["role:docker", "env-prod"]
+        vmid  = 100
+        node  = "pve-test"
+        image = "debian-13-generic"
+        tags  = ["role:docker", "env-prod"]
       }
     }
   }
@@ -107,10 +146,10 @@ run "rejects_duplicate_tag" {
   variables {
     vms = {
       vm1 = {
-        vm_id     = 100
-        node_name = "pve-test"
-        image     = "debian-13-generic"
-        tags      = ["role-docker", "env-prod", "env-prod"]
+        vmid  = 100
+        node  = "pve-test"
+        image = "debian-13-generic"
+        tags  = ["role-docker", "env-prod", "env-prod"]
       }
     }
   }
@@ -122,10 +161,10 @@ run "accepts_no_tags" {
   variables {
     vms = {
       vm1 = {
-        vm_id     = 100
-        node_name = "pve-test"
-        image     = "debian-13-generic"
-        tags      = []
+        vmid  = 100
+        node  = "pve-test"
+        image = "debian-13-generic"
+        tags  = []
       }
     }
   }
@@ -136,10 +175,41 @@ run "accepts_arbitrary_valid_tags" {
   variables {
     vms = {
       vm1 = {
-        vm_id     = 100
-        node_name = "pve-test"
-        image     = "debian-13-generic"
-        tags      = ["team-alpha", "docker", "role-gpu2", "env-prod"]
+        vmid  = 100
+        node  = "pve-test"
+        image = "debian-13-generic"
+        tags  = ["team-alpha", "docker", "role-gpu2", "env-prod"]
+      }
+    }
+  }
+}
+
+run "accepts_raw_cloud_init_and_backup_keys" {
+  command = plan
+  variables {
+    vms = {
+      vm1 = {
+        vmid         = 100
+        node         = "pve-test"
+        image        = "debian-13-generic"
+        ipconfig0    = { ip = "192.0.2.21/24", gw = "192.0.2.1" }
+        nameserver   = "192.0.2.1"
+        searchdomain = "internal"
+        ciuser       = "admin"
+        cipassword   = "change-me"
+        sshkeys      = ""
+        onboot       = true
+        startup      = "order=10"
+        tags         = ["role-test", "env-dev"]
+        backup = {
+          storage  = "pbs-local"
+          schedule = "02:00"
+          prune-backups = {
+            keep-daily   = 7
+            keep-weekly  = 4
+            keep-monthly = 3
+          }
+        }
       }
     }
   }

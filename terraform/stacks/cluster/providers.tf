@@ -8,7 +8,7 @@
 
 provider "proxmox" {
   endpoint  = var.endpoint != "" ? var.endpoint : null
-  insecure  = var.tls_insecure
+  insecure  = var.insecure
   api_token = var.api_token == "" ? null : var.api_token
 
   ssh {

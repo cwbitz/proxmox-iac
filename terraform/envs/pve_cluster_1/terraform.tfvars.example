@@ -6,6 +6,15 @@
 # This file belongs to ONE unit (terraform/envs/pve_cluster_1). To add another
 # independent PVE cluster/node, copy the whole envs/pve_cluster_1 unit directory.
 #
+# PVE-backed operator keys mirror the raw PVE API/config field names and
+# hierarchy: `vmid`, `node`, `cores`, `memory`, `balloon`, `scsihw`, `scsi0`,
+# `net0`..`net3`, `ostype`, `bios`, `machine`, `cpu`, `agent`, `onboot`,
+# `startup`, `tags`, `ipconfig0`, `nameserver`, `searchdomain`, `ciuser`,
+# `cipassword`, `sshkeys`, `vga`, `serial0`, `tpmstate0`. Project-only
+# containers/gates (`vm_defaults`, `vm_backup_defaults`, `image`, `nixos`,
+# `backup`, `upgrade_*`, `node_exporter`, `swap_size_gb`, `extra_runcmd`,
+# `secure_boot`, `passthrough`, `hostpci`) are documented extensions.
+#
 # Addresses below use the RFC 5737 documentation range (192.0.2.0/24) —
 # placeholders. Keep your own IPAM.
 #
@@ -13,7 +22,7 @@
 # (one fully-commented `vms` block per supported OS image).
 #
 # Auto-generated bridge files (do NOT set their keys here):
-#   terraform/envs/pve_cluster_1/ansible.auto.tfvars     -> api_token      (make host-bootstrap)
+#   terraform/envs/pve_cluster_1/ansible.auto.tfvars     -> api_token (make pve)
 #   terraform/envs/pve_cluster_1/inventory.auto.tfvars   -> endpoint/nodes (pve role, from inventory)
 #   terraform/envs/pve_cluster_1/passthrough.auto.tfvars.json -> pci/usb mappings (pve role)
 #
@@ -23,14 +32,14 @@
 
 # PVE connection settings. The endpoint is NOT set here: the pve role emits the
 # unit's single `endpoint` from the inventory (the cluster leader, or the sole
-# node).
-tls_insecure       = true          # [OPTIONAL] skip TLS verification (self-signed PVE cert)
-snippet_storage_id = "local"       # [OPTIONAL] PVE storage with 'Snippets' content
-image_storage_id   = "local"       # [OPTIONAL] PVE storage with 'Import' + 'Iso' content
+# node). `insecure` is the provider's raw TLS-verification toggle.
+insecure        = true            # [OPTIONAL] skip TLS verification (self-signed PVE cert)
+snippet_storage = "local"         # [OPTIONAL] PVE storage id with 'Snippets' content
+image_storage   = "local"         # [OPTIONAL] PVE storage id with 'Import' + 'Iso' content
 
 # --- VM guest-wide settings (cloud-init first boot) ---------------------------
-timezone       = "Asia/Shanghai"   # [OPTIONAL] timezone set inside each VM
-ntp_servers    = []                # [OPTIONAL] e.g. ["ntp.aliyun.com"]; empty => image default
+timezone    = "Asia/Shanghai"     # [OPTIONAL] timezone set inside each VM
+ntp_servers = []                  # [OPTIONAL] e.g. ["ntp.aliyun.com"]; empty => image default
 # --- Guest mirrors / proxies ---------------------------------------------------
 # [OPTIONAL] Guest mirrors/proxies in three categories:
 #   package         = one entry per package manager (apt/pacman/suse/rhel/freebsd);
@@ -53,183 +62,144 @@ vm_mirrors = {
 # vm_image_mirror_root = "https://mirrors.ustc.edu.cn"
 
 # --- Shared VM admin identity (all VMs; per-VM overrides in the vms map) ------
-# Credentials of the user cloud-init creates INSIDE each VM. This is a
-# Terraform-only concern, independent of the PVE host's `ssh_identities.admin.user`.
-# Passwords are hashed at plan time (SHA-512 crypt) before reaching the
-# cloud-init snippet (which stores only the hash); the plaintext stays in this
-# gitignored file and in the state.
-admin_user = "admin"                       # [OPTIONAL] empty => no admin user
-admin_password = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] empty => no admin password
-root_password  = "CHANGE_ME_STRONG_PASSWORD"   # [OPTIONAL] in-VM root password (console/sudo); empty => none
+# Raw PVE cloud-init fields `ciuser`/`cipassword`: the account cloud-init
+# creates INSIDE each VM. Terraform-only and independent of the PVE host's
+# `users.admin.userid` in Ansible. Passwords are hashed at plan time (SHA-512
+# crypt) before reaching the cloud-init snippet (which stores only the hash);
+# the plaintext stays in this gitignored file and in the state.
+ciuser     = "admin"                      # [OPTIONAL] raw PVE ciuser; empty => no admin user
+cipassword = "CHANGE_ME_STRONG_PASSWORD"  # [OPTIONAL] raw PVE cipassword; empty => none
+root_password = "CHANGE_ME_STRONG_PASSWORD" # [OPTIONAL] in-VM root password (console/sudo); empty => none
 
 # Fixed UID:GID for the in-VM admin user. Default 5000:5000 = the "shared data
-# identity": the SAME numeric identity on the PVE host (admin_uid/gid) and
-# inside every VM, so shared data (e.g. NFS exports) keeps consistent ownership.
-# cloud-init sets the user's uid; useradd gives the same-named group the same gid.
-# Per-VM override: vms.<name>.admin_uid / admin_gid.
-admin_uid = 5000                           # [OPTIONAL]
-admin_gid = 5000                           # [OPTIONAL]
+# identity": the SAME numeric identity on the PVE host (users.admin.uid/gid)
+# and inside every VM, so shared data (e.g. NFS exports) keeps consistent
+# ownership. cloud-init sets the user's uid; useradd gives the same-named group
+# the same gid. Per-VM override: vms.<name>.uid / gid.
+uid = 5000                                # [OPTIONAL]
+gid = 5000                                # [OPTIONAL]
 
 # Fleet-wide defaults merged into each VM when the per-VM field is unset.
+# Raw PVE keys: `nameserver` (space-separated), `searchdomain`, `vga`,
+# `serial0`; raw sshd directive: `PermitRootLogin`. Project extensions:
+# `groups`, `shell`, `sshkeys`/`iac_sshkeys`/`root_sshkeys` (public-key file
+# paths), `sshd_hardening_enabled`, `node_exporter`, `upgrade_*`, `swap_size_gb`.
 vm_defaults = {
-  admin_groups           = ["sudo"]                            # [OPTIONAL]
-  admin_ssh_pubkey_file  = "/home/CHANGE_ME_USER/.ssh/id_ed25519.pub"  # [OPTIONAL] admin key; empty = no key on VMs
-  iac_ssh_pubkey_file    = "/home/CHANGE_ME_USER/.ssh/id_ed25519_iac.pub"  # [OPTIONAL] iac automation key (uid/gid 6000, NOPASSWD sudo); empty = no iac user
-  root_ssh_pubkey_file   = "/home/CHANGE_ME_USER/.ssh/id_ed25519.pub"  # [OPTIONAL] root key (key-only root); no fallback to the admin key
-  permit_root_login      = "prohibit-password"                # [OPTIONAL] prohibit-password (key-only root) | no (root SSH off; root key ignored)
+  groups                 = ["sudo"]                                   # [OPTIONAL]
+  sshkeys                = "/home/CHANGE_ME_USER/.ssh/id_ed25519.pub"      # [OPTIONAL] admin key; empty = no key on VMs
+  iac_sshkeys            = "/home/CHANGE_ME_USER/.ssh/id_ed25519_iac.pub"  # [OPTIONAL] iac automation key (uid/gid 6000, NOPASSWD sudo)
+  root_sshkeys           = "/home/CHANGE_ME_USER/.ssh/id_ed25519.pub"      # [OPTIONAL] root key (key-only root); no fallback to the admin key
+  PermitRootLogin        = "prohibit-password"                 # [OPTIONAL] prohibit-password (key-only root) | no (root SSH off)
   sshd_hardening_enabled = false                              # [OPTIONAL] only effective with a pubkey
-  node_exporter          = true                               # [OPTIONAL] install+enable prometheus-node-exporter in every cloud-init VM (default true)
-  dns = {                                                     # [OPTIONAL]
-    domain  = "internal"
-    servers = ["192.0.2.1"]
-  }
+  nameserver             = "192.0.2.1"                        # [OPTIONAL] raw PVE nameserver (space-separated)
+  searchdomain           = "internal"                         # [OPTIONAL] raw PVE searchdomain
+  vga                    = "std"                              # [OPTIONAL] raw PVE vga: std (noVNC) | qxl (SPICE)
+  # serial0              = "socket"                           # [OPTIONAL] raw PVE serial0: "socket" = xterm.js; "" = off
+  node_exporter          = true                               # [OPTIONAL] install+enable prometheus-node-exporter in every cloud-init VM
 }
 
 # Fleet-wide PBS backup default (OPTIONAL). enabled=true auto-adds EVERY VM to a
 # backup job; a per-VM `backup` block overrides it, `backup_enabled=false` opts out.
+# `prune-backups` holds the raw PVE retention keys.
 # vm_backup_defaults = {
 #   enabled      = true
 #   storage      = "pbs-local"
 #   schedule     = "02:00"       # PVE systemd-calendar event; nightly 02:00
-#   keep_daily   = 7
-#   keep_weekly  = 4
-#   keep_monthly = 3
+#   prune-backups = {
+#     keep-daily   = 7
+#     keep-weekly  = 4
+#     keep-monthly = 3
+#   }
 #   mode         = "snapshot"    # snapshot | suspend | stop
 #   compress     = "zstd"        # none | lzo | gzip | zstd
 # }
 
-# [REQUIRED] VM fleet. ip_cidr/gateway are the static-IPAM source of truth;
-# omit them for DHCP. node_name is REQUIRED (the PVE node that runs the VM) and
-# must be a key of the generated `nodes` map. Set EXACTLY ONE of `image` (a key
-# of the `vm_images` catalog in images.tf) or `nixos` (a dedicated per-VM NixOS
-# image built from the flake; see below). Disk storage resolution:
-#   vms.<name>.disk_storage_id  >  nodes.<node_name>.storage_id  (both empty = error)
-# Per-VM overrides (OPTIONAL): admin_user / admin_password / admin_uid / admin_gid /
-# admin_groups / shell /
-# admin_ssh_pubkey_file / iac_ssh_pubkey_file / root_ssh_pubkey_file / sshd_hardening_enabled / node_exporter /
-# dns / machine_type / cpu_type / bios / tpm / secure_boot / nic_model / scsihw /
-# disk_discard / disk_iothread / disk_ssd / hostpci / disk_storage_id / packages /
-# extra_runcmd / nixos.
-# node_exporter (default true) installs+enables prometheus-node-exporter in the
-# guest; set false to skip it entirely. NixOS bakes it into the image (rebuild
-# with `make nixos-images` to change); os="none"/windows ignore it.
-# Per-VM backup (OPTIONAL): backup = { storage, schedule?, keep_*, mode, compress }
-# (storage is a PVE storage id such as "pbs-local" — distinct from the PBS
-# datastore). Alternatively set `backup_enabled = true` to use vm_backup_defaults.
-#
-# Guest tags (OPTIONAL). Operator-supplied tags are validated for FORMAT only:
-# PVE charset (lowercase letters/digits plus '_', '-', '+', '.'; first character
-# must not be '-') and no duplicates. Any PVE-valid tag is accepted — invent as
-# many dimensions as you like (e.g. `team-alpha`).
-# Tag COLORS are not set here — they are presentation, owned by Ansible
-# (`vm_tag_style` in ansible/inventory/host_vars/<pve-host>/main.yml, see
-# docs/ansible-pve.md).
-# Recommended vocabulary (advisory, never enforced):
-#   role-<what the guest IS>   role-storage / role-docker / role-dev / role-builder
-#   env-<lifecycle>            env-prod / env-dev
-# e.g. tags = ["role-docker", "env-prod"]. PVE DISPLAYS them alphabetically
-# (`env-*` first) — the provider sorts the list, so the order in this file is
-# not the order you see. See docs/terraform-vms.md -> Tags.
-# NixOS images: `image = "nixos-generic"` uses the SHARED fallback image (one
-# image for all NixOS VMs). For per-VM packages use the first-class `nixos`
-# block instead of `image`; each such VM gets its OWN image (`<name>.qcow2`)
-# built by `make nixos-images` (which first runs `make nixos-sync`,
-# the generated Terraform -> Nix bridge). The flake source is fixed in Ansible
-# (`ansible/nix-flake`); its shared output is selected by `nixos_templates[].attr`
-# (default `template`) in ansible/inventory/host_vars/<host>/main.yml.
-#
-# MULTI-HOST PLACEMENT: this file is the ONE `vms` map for the unit
-# `pve_cluster_1`. A unit may span several PVE hosts (a cluster): each VM's
-# `node_name` (a key of the generated `nodes` map) selects which host runs it,
-# and the stack fans the map out to one `module "node"` per host. So hosts get
-# DIFFERENT VMs with DIFFERENT attributes from this single file — no per-host
-# tfvars. `vm_id` must be unique within the unit; `ip_cidr` is the unit's IPAM.
-# Two INDEPENDENT clusters are two units (two envs/<unit>/ dirs + states), not
-# two node_names. Example (unit with nodes `pve-node-1` + `pve-node-2`):
-#   pve-web-01  = { vm_id = 210, node_name = "pve-node-1", image = "...", ip_cidr = "192.0.2.21/24", gateway = "192.0.2.1" }
-#   pve-gpu-01  = { vm_id = 310, node_name = "pve-node-2", image = "...", ip_cidr = "192.0.2.31/24", gateway = "192.0.2.1", cores = 8 }
+# [REQUIRED] VM fleet. Raw PVE keys: `vmid`, `node`, `cores`, `memory`,
+# `balloon`, `scsihw`, `scsi0` (`storage`, `size`, `discard`, `iothread`, `ssd`),
+# `net0`..`net3` (`model`, `bridge`, `tag`, `mac`), `ipconfig0` (`ip`, `gw`),
+# `nameserver`, `searchdomain`, `ciuser`, `cipassword`, `sshkeys`, `tags`,
+# `onboot`, `startup` (`order=<n>`), `agent`, `vga`, `serial0`, `machine`,
+# `cpu`, `bios`, `tpmstate0`, `ostype`. `node` is REQUIRED (a key of the
+# generated `nodes` map). Set EXACTLY ONE of `image` (a key of the `vm_images`
+# catalog in images.tf) or `nixos` (a dedicated per-VM NixOS image built from
+# the flake). Disk storage resolution:
+#   vms.<name>.scsi0.storage  >  nodes.<node>.storage  (both empty = error)
+# Leave ipconfig0.ip/gw empty (or `ip = "dhcp"`) for DHCP.
+# Per-VM project extensions: `groups` / `shell` / `sshkeys` / `iac_sshkeys` /
+# `root_sshkeys` / `PermitRootLogin` / `sshd_hardening_enabled` / `node_exporter` /
+# `upgrade_policy` / `upgrade_blacklist` / `upgrade_time` / `swap_size_gb` /
+# `packages` / `extra_runcmd` / `nixos` / `secure_boot` / `passthrough` / `hostpci` /
+# `backup` / `backup_enabled`.
+# Guest tags (OPTIONAL) are format-validated (PVE charset, no duplicates).
+# Recommended vocabulary (advisory): role-<what> / env-<lifecycle>.
+# NixOS: `image = "nixos-generic"` uses the shared fallback image; declare
+# `nixos = { packages = [...] }` for a dedicated per-VM image instead of `image`.
+# MULTI-HOST PLACEMENT: `node` selects which host runs the VM; `vmid` must be
+# unique within the unit. Two independent clusters are two units, not two nodes.
 vms = {
   nas-01 = {
-    vm_id        = 201
-    node_name    = "pve-node-1"
-    image        = "debian-13-generic"
-    cores        = 2
-    memory_mb    = 2048
-    disk_size_gb = 20
-    tags         = ["role-nas", "env-prod"]
-    startup_order = 10
+    vmid      = 201
+    node      = "pve-node-1"
+    image     = "debian-13-generic"
+    cores     = 2
+    memory    = 2048
+    scsi0     = { size = 20 }
+    net0      = { bridge = "vmbr0", tag = 40 }
+    tags      = ["role-nas", "env-prod"]
+    startup   = "order=10"
     # Initial power state at creation: "true" | "false" | "ignored" (default).
-    # Terraform never reconciles the power state afterwards (a manual start or
-    # shutdown survives `make apply`); `on_boot` above controls autostart when
-    # the PVE host boots.
-    started      = "ignored"
-    ip_cidr      = "192.0.2.21/24"   # omit ip_cidr + gateway for DHCP
-    gateway      = "192.0.2.1"
+    # Terraform never reconciles the power state afterwards; `onboot` controls
+    # autostart when the PVE host boots.
+    started   = "ignored"
+    ipconfig0 = { ip = "192.0.2.21/24", gw = "192.0.2.1" }
+    nameserver   = "192.0.2.1"
+    searchdomain = "internal"
     backup = { storage = "pbs-local" }
   }
 
-  # Per-VM NixOS: its own image, with the base tools + these extra nixpkgs
-  # packages (top-level attribute names). Uses `nixos` INSTEAD of `image`.
-  # nixos-vm-01 = {
-  #   vm_id     = 302
-  #   node_name = "pve-node-1"
-  #   nixos     = { packages = ["git", "jq", "python3"], docker = true }
-  #   cores     = 4
-  #   memory_mb = 4096
-  #   ip_cidr   = "192.0.2.22/24"
-  #   gateway   = "192.0.2.1"
-  # }
+  nixos-vm-01 = {
+    vmid    = 302
+    node    = "pve-node-1"
+    nixos   = { packages = ["git", "jq", "python3"] }
+    cores   = 4
+    memory  = 4096
+    ipconfig0 = { ip = "192.0.2.22/24", gw = "192.0.2.1" }
+  }
 
-  # Shared-fallback NixOS: the single `nixos-generic` image, no per-VM packages.
-  # nixos-shared-01 = {
-  #   vm_id     = 303
-  #   node_name = "pve-node-1"
-  #   image     = "nixos-generic"
-  # }
+  nixos-shared-01 = {
+    vmid  = 303
+    node  = "pve-node-1"
+    image = "nixos-generic"
+  }
 
   docker-01 = {
-    vm_id        = 301
-    node_name    = "pve-node-1"
-    image        = "debian-13-generic"
-    cores        = 4
-    memory_mb    = 8192
-    disk_size_gb = 64
-    tags         = ["role-docker", "env-prod"]
-    admin_groups = ["sudo", "docker"]
-    # PCI(e)/USB passthrough by MAPPING NAME. The pve role (passthrough slice)
-    # registers each device from host_vars/<host>/main.yml
-    # `pcie_passthrough.devices` as a PVE resource mapping AND emits the table
-    # to terraform/passthrough.auto.tfvars.json, so you reference a NAME here
-    # (no BDF, no hostpciN). kind defaults to "pci"; use "usb" for USB mappings.
-    # The name is validated against the VM's node at plan time.
+    vmid   = 301
+    node   = "pve-node-1"
+    image  = "debian-13-generic"
+    cores  = 4
+    memory = 8192
+    scsi0  = { size = 64 }
+    net0   = { bridge = "vmbr0", tag = 40 }
+    net1   = { bridge = "vmbr0", tag = 70 }
+    tags   = ["role-docker", "env-prod"]
+    groups = ["sudo", "docker"]
+    # PCI(e)/USB passthrough by MAPPING NAME. The pve role registers each
+    # device declared in host_vars/<host>/main.yml `pcie_passthrough.devices`
+    # as a PVE resource mapping and emits the table to
+    # terraform/envs/<unit>/passthrough.auto.tfvars.json. The name is validated
+    # against the VM's node at plan time.
     # passthrough = [
     #   { name = "gpu" },
     #   { name = "gpu-audio" },
     #   { name = "zigbee-dongle", kind = "usb", usb3 = true },
     # ]
-    # Advanced escape hatch (raw): explicit hostpci slots, one object per hostpciN.
+    # Advanced escape hatch (raw hostpciN fields):
     # hostpci = [
     #   { device = "hostpci0", mapping = "gpu", pcie = true },
     # ]
-    # Per-INSTANCE extra first-boot commands, appended to the base template's
-    # runcmd inside the SAME cloud-config document (cloud-init families only;
-    # a list of shell snippets).
-    #
-    # Per-VM first-boot commands (OPTIONAL). Use only for one-off/ad-hoc setup;
-    # idempotent runtime configuration belongs in the guest layer (`make vms`),
-    # e.g. the `gpu` module for the verified NVIDIA driver + container toolkit
-    # recipe (docs/runbooks.md -> GPU passthrough). AMD/Intel and other
-    # OS/vendor combinations remain operator-managed.
-    # extra_runcmd = [
-    #   "echo one-off for this VM only",
-    # ]
+    extra_runcmd = []
   }
-
-  # Compressed/archive images are prepared on the PVE host and imported via
-  # disk.file_id automatically (e.g. image = "kali-2026.2-genericcloud" or
-  # "freebsd-15.1-basic-cloudinit-ufs"). NixOS: run `make nixos-images`
-  # first, then image = "nixos-generic".
 }
 
 # The local PBS datastore is registered automatically as PVE storage `pbs-local`;
-# per-VM backup jobs reference it via vms.<name>.backup.storage.
+# per-VM backup jobs reference it via `vms.<name>.backup.storage`.

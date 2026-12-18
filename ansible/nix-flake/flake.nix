@@ -89,7 +89,7 @@
         services.prometheus.exporters.node = {
           enable = vm.node_exporter or true;
           # Bind ONE explicit address: the VM's static address from the Terraform
-          # bridge (`ip`, derived from `ip_cidr`), so the exporter never answers on
+          # bridge (`ip`, derived from `ipconfig0.ip`), so the exporter never answers on
           # 0.0.0.0. A VM with no static address (DHCP) has nothing to pin to and
           # keeps nixpkgs' 0.0.0.0 default — the bridge's `dhcp` key says which.
           listenAddress = if (vm.ip or "") != "" then vm.ip else "0.0.0.0";

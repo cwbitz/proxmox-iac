@@ -9,13 +9,13 @@ locals {
   # use explicit null checks here).
   vm_admin = {
     for name, vm in var.vms : name => {
-      admin_user            = vm.admin_user != null ? vm.admin_user : var.admin_user
-      admin_password        = vm.admin_password != null ? vm.admin_password : var.admin_password
+      admin_user            = vm.ciuser != null ? vm.ciuser : var.ciuser
+      admin_password        = vm.cipassword != null ? vm.cipassword : var.cipassword
       admin_groups          = local.vm_admin_groups[name]
-      admin_uid             = vm.admin_uid != null ? vm.admin_uid : var.admin_uid
-      admin_gid             = vm.admin_gid != null ? vm.admin_gid : var.admin_gid
+      admin_uid             = vm.uid != null ? vm.uid : var.uid
+      admin_gid             = vm.gid != null ? vm.gid : var.gid
       shell                 = local.vm_shell[name]
-      admin_ssh_pubkey_file = vm.admin_ssh_pubkey_file != null ? vm.admin_ssh_pubkey_file : (var.vm_defaults.admin_ssh_pubkey_file != null ? var.vm_defaults.admin_ssh_pubkey_file : "")
+      admin_ssh_pubkey_file = vm.sshkeys != null ? vm.sshkeys : (var.vm_defaults.sshkeys != null ? var.vm_defaults.sshkeys : "")
     }
   }
 
@@ -24,7 +24,7 @@ locals {
   # "" (no iac user). The public key is resolved to its contents at plan time.
   vm_iac = {
     for name, vm in var.vms : name => {
-      iac_ssh_pubkey_file = vm.iac_ssh_pubkey_file != null ? vm.iac_ssh_pubkey_file : (var.vm_defaults.iac_ssh_pubkey_file != null ? var.vm_defaults.iac_ssh_pubkey_file : "")
+      iac_ssh_pubkey_file = vm.iac_sshkeys != null ? vm.iac_sshkeys : (var.vm_defaults.iac_sshkeys != null ? var.vm_defaults.iac_sshkeys : "")
     }
   }
   vm_iac_ssh_pubkey = {
@@ -84,7 +84,7 @@ locals {
   }
 
   # Per-family defaults (groups / shell / base packages). A per-VM `packages`
-  # override or a fleet-wide `vm_defaults.admin_groups` / `shell` win.
+  # override or a fleet-wide `vm_defaults.groups` / `shell` win.
   os_family = {
     debian = {
       groups   = ["sudo"]
@@ -146,9 +146,9 @@ locals {
 
   vm_admin_groups = {
     for name, vm in var.vms : name => (
-      vm.admin_groups != null
-      ? vm.admin_groups
-      : (var.vm_defaults.admin_groups != null ? var.vm_defaults.admin_groups : local.os_family[local.vm_os[name]].groups)
+      vm.groups != null
+      ? vm.groups
+      : (var.vm_defaults.groups != null ? var.vm_defaults.groups : local.os_family[local.vm_os[name]].groups)
     )
   }
   vm_shell = {
@@ -167,23 +167,23 @@ locals {
   }
 
   # Resolve the public-key file to its contents (empty => no key on the VM).
-  # `admin_ssh_pubkey_file` is the ADMIN user's key (root has root_ssh_pubkey_file).
+  # `sshkeys` is the ADMIN user's key (root has root_sshkeys).
   vm_ssh_pubkey = {
     for name, admin in local.vm_admin : name => admin.admin_ssh_pubkey_file != "" ? trimspace(file(admin.admin_ssh_pubkey_file)) : ""
   }
 
-  # Effective root identity per VM: per-VM `root_password` / `root_ssh_pubkey_file`
-  # > shared `root_password` / `vm_defaults.root_ssh_pubkey_file` > "" (NO fallback
+  # Effective root identity per VM: per-VM `root_password` / `root_sshkeys`
+  # > shared `root_password` / `vm_defaults.root_sshkeys` > "" (NO fallback
   # to the admin key). Each identity only uses the key the operator explicitly
   # gave it; a missing key is simply not installed (and warned about below).
   vm_root = {
     for name, vm in var.vms : name => {
       root_password = vm.root_password != null ? vm.root_password : var.root_password
       root_ssh_pubkey_file = (
-        vm.root_ssh_pubkey_file != null
-        ? vm.root_ssh_pubkey_file
-        : (var.vm_defaults.root_ssh_pubkey_file != null
-          ? var.vm_defaults.root_ssh_pubkey_file
+        vm.root_sshkeys != null
+        ? vm.root_sshkeys
+        : (var.vm_defaults.root_sshkeys != null
+          ? var.vm_defaults.root_sshkeys
         : "")
       )
     }
@@ -195,7 +195,7 @@ locals {
 
   # Effective root SSH login policy per VM (prohibit-password | no).
   vm_permit_root_login = {
-    for name, vm in var.vms : name => coalesce(vm.permit_root_login, var.vm_defaults.permit_root_login, "prohibit-password")
+    for name, vm in var.vms : name => coalesce(vm.PermitRootLogin, var.vm_defaults.PermitRootLogin, "prohibit-password")
   }
   vm_root_login_allowed = {
     for name, policy in local.vm_permit_root_login : name => policy != "no"
@@ -226,56 +226,64 @@ locals {
     for name, vm in var.vms : name => coalesce(vm.node_exporter, var.vm_defaults.node_exporter, true)
   }
 
-  # The VM's static address without the prefix mask ("" for DHCP): the cloud-init
-  # snippets pin node_exporter's single listen address to it. `ip_cidr` is
-  # `optional(string, "")`, so test the attribute directly — `coalesce(x, "")`
-  # ERRORS on an empty string (it requires a non-empty result).
-  vm_ip = {
-    for name, vm in var.vms : name => (vm.ip_cidr == "" ? "" : split("/", vm.ip_cidr)[0])
+  # Raw PVE `ipconfig0`: static IP with prefix or "" for DHCP (`ip = "dhcp"`
+  # and an omitted object are both DHCP).
+  vm_ipconfig = {
+    for name, vm in var.vms : name => {
+      ip = (trimspace(vm.ipconfig0.ip) == "" || trimspace(vm.ipconfig0.ip) == "dhcp") ? "" : trimspace(vm.ipconfig0.ip)
+      gw = trimspace(vm.ipconfig0.gw)
+    }
   }
 
-  # Effective DNS per VM: per-VM override > vm_defaults.dns > built-in default.
+  # The VM's static address without the prefix mask ("" for DHCP): the cloud-init
+  # snippets pin node_exporter's single listen address to it.
+  vm_ip = {
+    for name, cfg in local.vm_ipconfig : name => (cfg.ip == "" ? "" : split("/", cfg.ip)[0])
+  }
+
+  # Effective raw PVE nameserver / searchdomain per VM: per-VM override >
+  # vm_defaults > built-in default. `nameserver` is a space-separated list.
   vm_dns = {
     for name, vm in var.vms : name => {
-      domain = coalesce(
-        try(vm.dns.domain, null),
-        try(var.vm_defaults.dns.domain, null),
-        "internal",
-      )
-      servers = coalesce(
-        try(vm.dns.servers, null),
-        try(var.vm_defaults.dns.servers, null),
-        [],
-      )
+      domain = vm.searchdomain != null ? vm.searchdomain : var.vm_defaults.searchdomain
+      servers = [
+        for s in split(" ", trimspace(vm.nameserver != null ? vm.nameserver : var.vm_defaults.nameserver)) : s
+        if s != ""
+      ]
     }
   }
 
-  # Effective disk storage per VM: per-VM override > this node's storage_id
-  # (required; no default is applied).
-  vm_storage = {
-    for name, vm in var.vms : name => vm.disk_storage_id != "" ? vm.disk_storage_id : var.node.storage_id
-  }
-
-  # Effective console per VM: per-VM override > vm_defaults.console > family
-  # default. `spice` selects the display device (qxl => SPICE, else `vga` =>
-  # VNC/noVNC). `xtermjs` is the independent serial device and coexists with
-  # either; it defaults to true for OS families that expose a serial console
-  # (getty/serial-getty) and to FALSE for `windows`, whose client OS has no
-  # usable interactive serial console, so an xterm.js tab would be dead weight.
-  vm_console = {
+  # Effective boot-disk (raw PVE `scsi0`) per VM: storage falls back to this
+  # node's raw PVE `storage` id (required; no default is applied).
+  vm_disk = {
     for name, vm in var.vms : name => {
-      xtermjs = (
-        try(vm.console.xtermjs, null) != null
-        ? vm.console.xtermjs
-        : (var.vm_defaults.console.xtermjs != null
-          ? var.vm_defaults.console.xtermjs
-        : local.vm_os[name] != "windows")
-      )
-      spice = try(vm.console.spice, null) != null ? vm.console.spice : var.vm_defaults.console.spice
+      storage  = vm.scsi0.storage != "" ? vm.scsi0.storage : var.node.storage
+      size     = vm.scsi0.size
+      discard  = vm.scsi0.discard
+      iothread = vm.scsi0.iothread
+      ssd      = vm.scsi0.ssd
     }
   }
-  # Display: qxl => SPICE; otherwise VGA, whose VNC clipboard is always on.
-  vm_vga = { for name, c in local.vm_console : name => c.spice ? "qxl" : "std" }
+  vm_storage = {
+    for name, disk in local.vm_disk : name => disk.storage
+  }
+
+  # Effective raw PVE display/serial fields: per-VM override > vm_defaults >
+  # family default. `vga` = std (noVNC) | qxl (SPICE). `serial0` = "socket"
+  # enables xterm.js; "" disables. Unset serial0 defaults to "socket" for OS
+  # families with a serial console and "" for windows.
+  vm_vga = {
+    for name, vm in var.vms : name => coalesce(vm.vga, var.vm_defaults.vga, "std")
+  }
+  vm_serial = {
+    for name, vm in var.vms : name => (
+      vm.serial0 != null
+      ? coalesce(vm.serial0, "")
+      : (var.vm_defaults.serial0 != null
+        ? coalesce(var.vm_defaults.serial0, "")
+      : (local.vm_os[name] != "windows" ? "socket" : ""))
+    )
+  }
 
   # Images referenced by this node's VMs (effective keys: catalog keys plus the
   # synthesized `nixos-<vm>` per-VM NixOS images).
@@ -299,7 +307,11 @@ locals {
   needs_prepare  = length(local.prepare_images) > 0
   needs_prebuilt = length(local.prebuilt_images) > 0
 
-  vm_ostype = { for name, vm in var.vms : name => local.effective_images[local.vm_image_key[name]].ostype }
+  vm_ostype = {
+    for name, vm in var.vms : name => (
+      vm.ostype != null ? vm.ostype : local.effective_images[local.vm_image_key[name]].ostype
+    )
+  }
 
   # Secure Boot (OVMF pre-enrolled keys) is OFF unless a VM opts in explicitly.
   # It is never required to boot a PVE guest (Windows 11 installs/boots without
@@ -361,14 +373,15 @@ locals {
   # Effective PBS backup config per VM (null => no backup job). Precedence:
   # explicit `backup` block > `backup_enabled` (false opts out, true opts in)
   # > the fleet-wide `vm_backup_defaults.enabled`.
+  backup_defaults_prune = var.vm_backup_defaults["prune-backups"] != null ? var.vm_backup_defaults["prune-backups"] : {}
   vm_backup = {
     for name, vm in var.vms : name => (
       vm.backup != null ? {
         storage      = vm.backup.storage
         schedule     = vm.backup.schedule
-        keep_daily   = vm.backup.keep_daily
-        keep_weekly  = vm.backup.keep_weekly
-        keep_monthly = vm.backup.keep_monthly
+        keep_daily   = try(vm.backup["prune-backups"]["keep-daily"], 7)
+        keep_weekly  = try(vm.backup["prune-backups"]["keep-weekly"], 4)
+        keep_monthly = try(vm.backup["prune-backups"]["keep-monthly"], 3)
         mode         = vm.backup.mode
         compress     = vm.backup.compress
         } : (
@@ -376,9 +389,9 @@ locals {
           (vm.backup_enabled == true || var.vm_backup_defaults.enabled) ? {
             storage      = var.vm_backup_defaults.storage
             schedule     = var.vm_backup_defaults.schedule
-            keep_daily   = var.vm_backup_defaults.keep_daily
-            keep_weekly  = var.vm_backup_defaults.keep_weekly
-            keep_monthly = var.vm_backup_defaults.keep_monthly
+            keep_daily   = try(local.backup_defaults_prune["keep-daily"], 7)
+            keep_weekly  = try(local.backup_defaults_prune["keep-weekly"], 4)
+            keep_monthly = try(local.backup_defaults_prune["keep-monthly"], 3)
             mode         = var.vm_backup_defaults.mode
             compress     = var.vm_backup_defaults.compress
           } : null
@@ -613,14 +626,14 @@ check "explicit_ssh_keys" {
       for name, vm in var.vms :
       !local.vm_harden[name] || local.vm_os[name] == "none" || local.vm_admin[name].admin_user == "" || local.vm_ssh_pubkey[name] != ""
     ])
-    error_message = "sshd hardening (key-only login) is enabled, but a VM configures an admin user without `admin_ssh_pubkey_file`. No key is installed (there is no fallback) and password logins are disabled — that admin user will be unreachable over SSH."
+    error_message = "sshd hardening (key-only login) is enabled, but a VM configures an admin user without `sshkeys`. No key is installed (there is no fallback) and password logins are disabled — that admin user will be unreachable over SSH."
   }
   assert {
     condition = alltrue([
       for name, vm in var.vms :
       !local.vm_harden[name] || local.vm_os[name] == "none" || !local.vm_root_login_allowed[name] || local.vm_root_key[name] != ""
     ])
-    error_message = "sshd hardening (key-only login) is enabled with root SSH allowed, but a VM has no `root_ssh_pubkey_file`. Root gets no authorized key (no fallback to the admin key); root stays console/sudo only."
+    error_message = "sshd hardening (key-only login) is enabled with root SSH allowed, but a VM has no `root_sshkeys`. Root gets no authorized key (no fallback to the admin key); root stays console/sudo only."
   }
 }
 

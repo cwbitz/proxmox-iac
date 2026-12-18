@@ -1,6 +1,9 @@
 # Child module: everything Terraform owns on ONE PVE node (VMs + cloud-init
 # snippets + template precheck + per-VM backup jobs + PVE RBAC). The root
 # instantiates it once per node and passes the node's provider configuration.
+#
+# PVE-backed inputs mirror the raw PVE API/config field names; internal locals
+# translate them to the provider's resource schema.
 
 # --- Provider ----------------------------------------------------------------
 
@@ -24,10 +27,10 @@ variable "node_hostname" {
 }
 
 variable "node" {
-  description = "This node's topology: SSH host (image preparation) and VM-disk storage."
+  description = "This node's topology: SSH host (image preparation) and VM-disk storage (raw PVE `storage` id)."
   type = object({
-    host       = string
-    storage_id = string
+    host    = string
+    storage = string
   })
 }
 
@@ -72,8 +75,8 @@ variable "images" {
   }))
 }
 
-variable "image_storage_id" {
-  description = "PVE storage for cached downloads and preprocessed/prebuilt disks (Import + Iso content)."
+variable "image_storage" {
+  description = "PVE storage id for cached downloads and preprocessed/prebuilt disks (Import + Iso content)."
   type        = string
 }
 
@@ -86,52 +89,61 @@ variable "vm_image_mirror_root" {
 variable "vms" {
   description = "The subset of the fleet that runs on this node."
   type = map(object({
-    vm_id              = number
-    node_name          = string
-    ip_cidr            = optional(string, "")
-    gateway            = optional(string, "")
-    cores              = optional(number, 2)
-    memory_mb          = optional(number, 2048)
-    memory_floating_mb = optional(number)
-    disk_storage_id    = optional(string, "")
-    disk_size_gb       = optional(number, 20)
-    scsihw             = optional(string, "virtio-scsi-pci")
-    disk_discard       = optional(bool, true)
-    disk_iothread      = optional(bool, false)
-    disk_ssd           = optional(bool, false)
-    bridge             = optional(string, "vmbr0")
-    vlan_id            = optional(number)
-    nic_model          = optional(string, "virtio")
-    # Extra trunk/access NICs beyond net0 (OPTIONAL). Each entry adds a
-    # network_device with its own VLAN tag, e.g. a second NIC on the dmz segment
-    # so the guest can run a macvlan network without re-tagging its primary
-    # interface.
-    extra_nics = optional(list(object({
-      bridge  = optional(string, "vmbr0")
-      vlan_id = optional(number)
-      mac     = optional(string)
-      model   = optional(string, "virtio")
-    })), [])
-    # PVE guest tags (OPTIONAL). Validated structurally: PVE charset (lowercase
-    # letters/digits plus '_', '-', '+', '.'; must not start with '-') and no
-    # duplicates. See docs/terraform-vms.md -> Tags.
-    tags    = optional(list(string), [])
-    on_boot = optional(bool, false)
-    # Initial power state at creation: "true" | "false" | "ignored" (default).
-    # Terraform never reconciles the power state after creation (manual start /
-    # stop is preserved). Use `on_boot` for host-boot behaviour.
-    started       = optional(string, "ignored")
-    startup_order = optional(number, 0)
-    agent_enabled = optional(bool, true)
-    console = optional(object({
-      xtermjs = optional(bool)
-      spice   = optional(bool)
+    vmid = number
+    node = string
+    ipconfig0 = optional(object({
+      ip = optional(string, "")
+      gw = optional(string, "")
+    }), {})
+    cores   = optional(number, 2)
+    memory  = optional(number, 2048)
+    balloon = optional(number)
+    scsi0 = optional(object({
+      storage  = optional(string, "")
+      size     = optional(number, 20)
+      discard  = optional(string, "on")
+      iothread = optional(bool, false)
+      ssd      = optional(bool, false)
+    }), {})
+    scsihw = optional(string, "virtio-scsi-pci")
+    net0 = optional(object({
+      model  = optional(string, "virtio")
+      bridge = optional(string, "vmbr0")
+      tag    = optional(number)
+      mac    = optional(string)
+    }), {})
+    net1 = optional(object({
+      model  = optional(string, "virtio")
+      bridge = optional(string, "vmbr0")
+      tag    = optional(number)
+      mac    = optional(string)
     }))
-    machine_type = optional(string, "q35")
-    cpu_type     = optional(string, "host")
-    bios         = optional(string, "seabios")
-    tpm          = optional(bool, false)
-    # OVMF Secure Boot (pre-enrolled keys); OFF unless explicitly enabled.
+    net2 = optional(object({
+      model  = optional(string, "virtio")
+      bridge = optional(string, "vmbr0")
+      tag    = optional(number)
+      mac    = optional(string)
+    }))
+    net3 = optional(object({
+      model  = optional(string, "virtio")
+      bridge = optional(string, "vmbr0")
+      tag    = optional(number)
+      mac    = optional(string)
+    }))
+    tags    = optional(list(string), [])
+    onboot  = optional(bool, false)
+    started = optional(string, "ignored")
+    startup = optional(string, "order=0")
+    agent   = optional(bool, true)
+    vga     = optional(string)
+    serial0 = optional(string)
+    machine = optional(string, "q35")
+    cpu     = optional(string, "host")
+    bios    = optional(string, "seabios")
+    tpmstate0 = optional(object({
+      storage = optional(string, "")
+      version = optional(string, "v2.0")
+    }))
     secure_boot = optional(bool)
     hostpci = optional(list(object({
       device  = string
@@ -141,11 +153,6 @@ variable "vms" {
       xvga    = optional(bool, false)
       rombar  = optional(bool, true)
     })), [])
-    # Ergonomic passthrough by MAPPING NAME (from `passthrough.auto.tfvars.json`
-    # -> var.pci_mappings / var.usb_mappings). Each entry resolves to a
-    # `hostpciN` (kind = "pci") or `usb` (kind = "usb") device. The name must
-    # exist in the corresponding mapping table AND belong to this VM's node
-    # (validated below). `kind` defaults to "pci". `index` order = hostpci slot.
     passthrough = optional(list(object({
       name   = string
       kind   = optional(string, "pci")
@@ -154,53 +161,43 @@ variable "vms" {
       rombar = optional(bool, true)
       usb3   = optional(bool, false)
     })), [])
-    # Set EXACTLY ONE of `image` (a `vm_images` catalog key) or `nixos`.
     image = optional(string)
-    # First-class per-VM NixOS: selects a DEDICATED image built from the flake
-    # (file `<name>.qcow2`, iso/none) by the generated bridge, with the base
-    # tools + these extra nixpkgs packages.
     nixos = optional(object({
       packages = optional(list(string), [])
     }))
-    packages = optional(list(string))
-    # Ad-hoc first-boot commands appended to the base runcmd (single document).
-    # Idempotent runtime configuration belongs in the guest layer (`make configure`).
+    ostype                 = optional(string)
+    packages               = optional(list(string))
     extra_runcmd           = optional(list(string), [])
-    admin_user             = optional(string)
-    admin_password         = optional(string)
-    admin_groups           = optional(list(string))
-    admin_uid              = optional(number)
-    admin_gid              = optional(number)
-    shell                  = optional(string)
-    admin_ssh_pubkey_file  = optional(string)
-    iac_ssh_pubkey_file    = optional(string)
+    ciuser                 = optional(string)
+    cipassword             = optional(string)
     root_password          = optional(string)
-    root_ssh_pubkey_file   = optional(string)
-    permit_root_login      = optional(string)
+    uid                    = optional(number)
+    gid                    = optional(number)
+    groups                 = optional(list(string))
+    shell                  = optional(string)
+    sshkeys                = optional(string)
+    iac_sshkeys            = optional(string)
+    root_sshkeys           = optional(string)
+    PermitRootLogin        = optional(string)
     sshd_hardening_enabled = optional(bool)
-    # Per-VM node-exporter toggle (unset => vm_defaults.node_exporter => true).
-    node_exporter = optional(bool)
-    # Per-VM upgrade policy / blacklist / time (unset => vm_defaults.*).
-    upgrade_policy    = optional(string)
-    upgrade_blacklist = optional(list(string))
-    upgrade_time      = optional(string)
-    # Per-VM guest swap size in GiB (unset => vm_defaults.swap_size_gb => 0).
-    # Backed by a /swapfile created at first boot; unsupported for os = "none"
-    # / "windows" (validated). 0 => no swap.
-    swap_size_gb = optional(number)
-    dns = optional(object({
-      domain  = optional(string)
-      servers = optional(list(string))
-    }))
-    backup_enabled = optional(bool)
+    node_exporter          = optional(bool)
+    upgrade_policy         = optional(string)
+    upgrade_blacklist      = optional(list(string))
+    upgrade_time           = optional(string)
+    swap_size_gb           = optional(number)
+    nameserver             = optional(string)
+    searchdomain           = optional(string)
+    backup_enabled         = optional(bool)
     backup = optional(object({
-      storage      = string
-      schedule     = optional(string, "02:00")
-      keep_daily   = optional(number, 7)
-      keep_weekly  = optional(number, 4)
-      keep_monthly = optional(number, 3)
-      mode         = optional(string, "snapshot")
-      compress     = optional(string, "zstd")
+      storage  = string
+      schedule = optional(string, "02:00")
+      mode     = optional(string, "snapshot")
+      compress = optional(string, "zstd")
+      prune-backups = optional(object({
+        keep-daily   = optional(number, 7)
+        keep-weekly  = optional(number, 4)
+        keep-monthly = optional(number, 3)
+      }), {})
     }), null)
   }))
   validation {
@@ -208,7 +205,7 @@ variable "vms" {
       for name, vm in var.vms :
       contains(["true", "false", "ignored"], vm.started)
     ])
-    error_message = "vms.<name>.started must be \"true\", \"false\" or \"ignored\" (Terraform never reconciles the power state after creation; use on_boot for host-boot behaviour)."
+    error_message = "vms.<name>.started must be \"true\", \"false\" or \"ignored\" (Terraform never reconciles the power state after creation; use onboot for host-boot behaviour)."
   }
   validation {
     condition = alltrue([
@@ -261,8 +258,6 @@ variable "vms" {
     error_message = "vms.<name>.swap_size_gb must be >= 0 (GiB; 0 disables swap)."
   }
   validation {
-    # Swap is backed by a guest /swapfile; os = "none" / "windows" have no
-    # cloud-init family template, so swap must stay 0 for them.
     condition = alltrue([
       for name, vm in var.vms :
       coalesce(vm.swap_size_gb, var.vm_defaults.swap_size_gb, 0) == 0 ||
@@ -274,12 +269,13 @@ variable "vms" {
     error_message = "vms.<name>.swap_size_gb is not implemented for os = \"none\" / \"windows\"; leave it 0 for those."
   }
   validation {
-    # Static networking needs BOTH ip_cidr and gateway; DHCP needs neither.
     condition = alltrue([
       for name, vm in var.vms :
-      (try(trimspace(vm.ip_cidr), "") == "") == (try(trimspace(vm.gateway), "") == "")
+      (trimspace(vm.ipconfig0.ip) == "" && trimspace(vm.ipconfig0.gw) == "") ||
+      (trimspace(vm.ipconfig0.ip) == "dhcp" && trimspace(vm.ipconfig0.gw) == "") ||
+      (trimspace(vm.ipconfig0.ip) != "" && trimspace(vm.ipconfig0.ip) != "dhcp" && trimspace(vm.ipconfig0.gw) != "")
     ])
-    error_message = "vms.<name>: set BOTH ip_cidr and gateway (static IP) or NEITHER (DHCP) — defining only one is not allowed."
+    error_message = "vms.<name>.ipconfig0: set BOTH ip and gw (static IP) or NEITHER (DHCP, or ip = \"dhcp\" with empty gw) — defining only one is not allowed."
   }
   validation {
     condition = alltrue([
@@ -300,22 +296,24 @@ variable "vms" {
 # Fleet-wide PBS backup default (mirrors the root variable).
 variable "vm_backup_defaults" {
   type = object({
-    enabled      = optional(bool, false)
-    storage      = optional(string, "pbs-local")
-    schedule     = optional(string, "02:00")
-    keep_daily   = optional(number, 7)
-    keep_weekly  = optional(number, 4)
-    keep_monthly = optional(number, 3)
-    mode         = optional(string, "snapshot")
-    compress     = optional(string, "zstd")
+    enabled  = optional(bool, false)
+    storage  = optional(string, "pbs-local")
+    schedule = optional(string, "02:00")
+    mode     = optional(string, "snapshot")
+    compress = optional(string, "zstd")
+    prune-backups = optional(object({
+      keep-daily   = optional(number, 7)
+      keep-weekly  = optional(number, 4)
+      keep-monthly = optional(number, 3)
+    }), {})
   })
   default = {}
 }
 
 # --- PVE-side knobs -----------------------------------------------------------
 
-variable "snippet_storage_id" {
-  description = "PVE storage for cloud-init snippets."
+variable "snippet_storage" {
+  description = "PVE storage id for cloud-init snippets."
   type        = string
 }
 
@@ -345,30 +343,29 @@ variable "vm_mirrors" {
 }
 
 # --- Shared VM admin identity (per-VM overrides live in `vms`) ----------------
-# These are the credentials of the user created INSIDE each VM by cloud-init.
-# They are a Terraform-only concern and are UNRELATED to the PVE host's
-# `host_ssh_identities.admin.user` (which Ansible owns, along with all PVE RBAC).
+# Raw PVE cloud-init `ciuser` / `cipassword`; project-only `uid`/`gid`/root
+# password extensions stay separate.
 
-variable "admin_user" {
-  description = "Shared cloud-init admin username (per-VM override: vms.<name>.admin_user). Empty => no admin user in the VM."
+variable "ciuser" {
+  description = "Shared cloud-init admin username (raw PVE ciuser; per-VM override: vms.<name>.ciuser). Empty => no admin user in the VM."
   type        = string
   sensitive   = true
 }
 
-variable "admin_password" {
-  description = "Shared cloud-init admin password (per-VM override: vms.<name>.admin_password). Empty => no admin password."
+variable "cipassword" {
+  description = "Shared cloud-init admin password (raw PVE cipassword; per-VM override: vms.<name>.cipassword). Empty => no admin password."
   type        = string
   sensitive   = true
 }
 
-variable "admin_uid" {
-  description = "Fixed UID for the in-VM admin user (shared data identity; matches the PVE host admin UID). Per-VM override: vms.<name>.admin_uid."
+variable "uid" {
+  description = "Fixed UID for the in-VM admin user (shared data identity; matches the PVE host admin UID). Per-VM override: vms.<name>.uid."
   type        = number
   default     = 5000
 }
 
-variable "admin_gid" {
-  description = "Fixed primary GID for the in-VM admin user (matches admin_uid). Per-VM override: vms.<name>.admin_gid."
+variable "gid" {
+  description = "Fixed primary GID for the in-VM admin user (matches uid). Per-VM override: vms.<name>.gid."
   type        = number
   default     = 5000
 }
@@ -383,44 +380,31 @@ variable "root_password" {
 # Fleet-wide defaults merged into each VM when the per-VM field is unset.
 variable "vm_defaults" {
   type = object({
-    # Unset => the per-OS family default is used (sudo/wheel, /bin/bash or /bin/sh).
-    admin_groups           = optional(list(string))
+    groups                 = optional(list(string))
     shell                  = optional(string)
-    admin_ssh_pubkey_file  = optional(string)
-    iac_ssh_pubkey_file    = optional(string)
-    root_ssh_pubkey_file   = optional(string)
-    permit_root_login      = optional(string, "prohibit-password")
+    sshkeys                = optional(string)
+    iac_sshkeys            = optional(string)
+    root_sshkeys           = optional(string)
+    PermitRootLogin        = optional(string, "prohibit-password")
     sshd_hardening_enabled = optional(bool, false)
-    dns = optional(object({
-      domain  = optional(string)
-      servers = optional(list(string))
-    }))
-    console = optional(object({
-      # Unset => the OS-family default (true, except windows => false).
-      xtermjs = optional(bool)
-      spice   = optional(bool, false)
-    }), {})
-    # Install + enable prometheus-node-exporter in every cloud-init VM (default
-    # ON); false omits the cloud-init block. Per-VM override: vms.<name>.node_exporter.
-    node_exporter = optional(bool, true)
-    # Guest OS upgrade policy: off | notify | upgrade | upgrade-reboot (see root
-    # variables.tf). Per-VM override: vms.<name>.upgrade_policy.
-    upgrade_policy = optional(string, "off")
+    nameserver             = optional(string, "")
+    searchdomain           = optional(string, "internal")
+    vga                    = optional(string, "std")
+    serial0                = optional(string)
+    node_exporter          = optional(bool, true)
+    upgrade_policy         = optional(string, "off")
     upgrade_blacklist = optional(list(string), [
       "^docker\\.io$", "^docker-ce", "^docker-ce-cli", "^containerd", "^runc$",
       "^linux-image", "^linux-headers", "^linux-modules", "^nvidia",
     ])
-    # Preferred upgrade / reboot window (HH:MM). Per-VM override: vms.<name>.upgrade_time.
     upgrade_time = optional(string, "03:00")
-    # Guest swap size in GiB, backed by a /swapfile. 0 => no swap. Per-VM
-    # override: vms.<name>.swap_size_gb.
     swap_size_gb = optional(number, 0)
   })
   validation {
     condition = contains(
       ["prohibit-password", "no"],
-      var.vm_defaults.permit_root_login,
+      var.vm_defaults.PermitRootLogin,
     )
-    error_message = "vm_defaults.permit_root_login must be 'prohibit-password' or 'no'."
+    error_message = "vm_defaults.PermitRootLogin must be 'prohibit-password' or 'no'."
   }
 }

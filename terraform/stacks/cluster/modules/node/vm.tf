@@ -26,14 +26,14 @@ resource "proxmox_virtual_environment_vm" "this" {
 
   name            = each.key
   node_name       = var.node_hostname
-  vm_id           = each.value.vm_id
+  vm_id           = each.value.vmid
   tags            = each.value.tags
-  on_boot         = each.value.on_boot
+  on_boot         = each.value.onboot
   started         = each.value.started != "false"
   bios            = each.value.bios
-  machine         = each.value.machine_type
+  machine         = each.value.machine
   scsi_hardware   = each.value.scsihw
-  stop_on_destroy = !each.value.agent_enabled
+  stop_on_destroy = !each.value.agent
 
   # `ignore_changes` must be a STATIC list (Terraform rejects conditionals here),
   # so it is applied to every VM — but it only has an effect for WINDOWS guests:
@@ -48,7 +48,7 @@ resource "proxmox_virtual_environment_vm" "this" {
       machine,
       # Power state is operator-owned: `started` only selects the state at
       # creation. Later applies never start/stop the VM, so a manual start or
-      # shutdown survives `terraform apply`; host-boot behaviour is `on_boot`.
+      # shutdown survives `terraform apply`; host-boot behaviour is `onboot`.
       started,
     ]
 
@@ -88,14 +88,14 @@ resource "proxmox_virtual_environment_vm" "this" {
   cpu {
     cores   = each.value.cores
     sockets = 1
-    type    = each.value.cpu_type
+    type    = each.value.cpu
   }
 
   memory {
-    dedicated = each.value.memory_mb
-    # Balloon minimum (PVE `balloon`); auto-ballooning uses PVE's default
+    dedicated = each.value.memory
+    # Balloon minimum (raw PVE `balloon`); auto-ballooning uses PVE's default
     # `shares` weight, so a value below dedicated lets pvestatd reclaim memory.
-    floating = each.value.memory_floating_mb
+    floating = each.value.balloon
   }
 
   disk {
@@ -103,12 +103,12 @@ resource "proxmox_virtual_environment_vm" "this" {
     # method "import": uncompressed image downloaded as import content.
     import_from = local.vm_image[each.key].method == "import" ? proxmox_download_file.image_import[local.vm_image_key[each.key]].id : null
     # method "iso": prepared/prebuilt disk on an iso-content storage.
-    file_id   = local.vm_image[each.key].method == "iso" ? "${var.image_storage_id}:iso/${local.vm_image[each.key].file_name}" : null
+    file_id   = local.vm_image[each.key].method == "iso" ? "${var.image_storage}:iso/${local.vm_image[each.key].file_name}" : null
     interface = "scsi0"
-    size      = each.value.disk_size_gb
-    discard   = each.value.disk_discard ? "on" : "off"
-    iothread  = each.value.disk_iothread
-    ssd       = each.value.disk_ssd
+    size      = local.vm_disk[each.key].size
+    discard   = local.vm_disk[each.key].discard
+    iothread  = local.vm_disk[each.key].iothread
+    ssd       = local.vm_disk[each.key].ssd
   }
 
   # UEFI firmware ("ovmf") needs an EFI vars disk; created automatically.
@@ -126,12 +126,12 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   # Optional TPM 2.0 state device (Windows 11). Version can only be set at
-  # creation time, so changing `tpm` forces a replacement (documented).
+  # creation time, so changing `tpmstate0` forces a replacement (documented).
   dynamic "tpm_state" {
-    for_each = each.value.tpm ? [1] : []
+    for_each = each.value.tpmstate0 != null ? [1] : []
     content {
-      datastore_id = local.vm_storage[each.key]
-      version      = "v2.0"
+      datastore_id = each.value.tpmstate0.storage != "" ? each.value.tpmstate0.storage : local.vm_storage[each.key]
+      version      = each.value.tpmstate0.version
     }
   }
 
@@ -160,13 +160,19 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   # The provider exposes network_device as a list attribute (not a block).
-  # net0 is the primary NIC; extra_nics add tagged/trunk legs.
-  network_device = concat(
-    [{
-      bridge       = each.value.bridge
-      vlan_id      = each.value.vlan_id
-      model        = each.value.nic_model
-      mac_address  = null
+  # net0 is the primary NIC; net1..net3 are optional extra NICs (raw PVE netN
+  # property strings: model/mac + bridge/tag).
+  network_device = [
+    for nic in [
+      each.value.net0 != null ? each.value.net0 : { model = "virtio", bridge = "vmbr0", tag = null, mac = null },
+      each.value.net1,
+      each.value.net2,
+      each.value.net3,
+      ] : {
+      bridge       = nic.bridge != null ? nic.bridge : "vmbr0"
+      vlan_id      = nic.tag
+      model        = nic.model != null ? nic.model : "virtio"
+      mac_address  = nic.mac
       disconnected = null
       enabled      = null
       firewall     = null
@@ -174,23 +180,8 @@ resource "proxmox_virtual_environment_vm" "this" {
       queues       = null
       rate_limit   = null
       trunks       = null
-    }],
-    [
-      for n in each.value.extra_nics : {
-        bridge       = n.bridge
-        vlan_id      = n.vlan_id
-        model        = n.model
-        mac_address  = n.mac
-        disconnected = null
-        enabled      = null
-        firewall     = null
-        mtu          = null
-        queues       = null
-        rate_limit   = null
-        trunks       = null
-      }
-    ]
-  )
+    } if nic != null
+  ]
 
   # No cloud-init at all for os="none" (TrueNAS/OpenWrt): no drive, no user-data.
   dynamic "initialization" {
@@ -201,9 +192,9 @@ resource "proxmox_virtual_environment_vm" "this" {
         for_each = local.vm_os[each.key] == "freebsd" ? [] : [1]
         content {
           ipv4 {
-            # Empty ip_cidr => DHCP (no static gateway).
-            address = each.value.ip_cidr != "" ? each.value.ip_cidr : "dhcp"
-            gateway = each.value.ip_cidr != "" ? each.value.gateway : null
+            # Empty static ip (or raw `ip=dhcp`) => DHCP (no static gateway).
+            address = local.vm_ipconfig[each.key].ip != "" ? local.vm_ipconfig[each.key].ip : "dhcp"
+            gateway = local.vm_ipconfig[each.key].ip != "" ? local.vm_ipconfig[each.key].gw : null
           }
         }
       }
@@ -214,8 +205,8 @@ resource "proxmox_virtual_environment_vm" "this" {
           servers = local.vm_dns[each.key].servers
         }
       }
-      user_data_file_id    = "${var.snippet_storage_id}:snippets/${each.key}-user-data.yaml"
-      network_data_file_id = local.vm_os[each.key] == "freebsd" ? "${var.snippet_storage_id}:snippets/${each.key}-network-config.yaml" : null
+      user_data_file_id    = "${var.snippet_storage}:snippets/${each.key}-user-data.yaml"
+      network_data_file_id = local.vm_os[each.key] == "freebsd" ? "${var.snippet_storage}:snippets/${each.key}-network-config.yaml" : null
     }
   }
 
@@ -224,14 +215,14 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   dynamic "serial_device" {
-    for_each = local.vm_console[each.key].xtermjs ? [1] : []
+    for_each = local.vm_serial[each.key] != "" ? [1] : []
     content {
-      device = "socket"
+      device = local.vm_serial[each.key]
     }
   }
 
   dynamic "audio_device" {
-    for_each = local.vm_console[each.key].spice ? [1] : []
+    for_each = local.vm_vga[each.key] == "qxl" ? [1] : []
     content {
       device  = "ich9-intel-hda"
       driver  = "spice"
@@ -240,10 +231,10 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   agent {
-    enabled = each.value.agent_enabled
+    enabled = each.value.agent
   }
 
   startup {
-    order = each.value.startup_order
+    order = tonumber(split("=", each.value.startup)[1])
   }
 }

@@ -46,8 +46,8 @@ def run(repo, run_python, tg, *extra):
 def test_lists_only_runtime_managed_vms(tmp_path, run_python):
     build_host_vars(tmp_path, "pve-1", ["vm-1"])
     tg, log = write_fake_tg(tmp_path, {
-        "vm-2": {"vm_id": 102, "node": "pve-1", "ip": "192.0.2.12", "dhcp": False, "tags": ["role-db"]},
-        "vm-1": {"vm_id": 101, "node": "pve-1", "ip": "192.0.2.11", "dhcp": False, "tags": ["role-web"]},
+        "vm-2": {"vmid": 102, "node": "pve-1", "ip": "192.0.2.12", "dhcp": False, "tags": ["role-db"]},
+        "vm-1": {"vmid": 101, "node": "pve-1", "ip": "192.0.2.11", "dhcp": False, "tags": ["role-web"]},
     })
     result = run(tmp_path, run_python, tg)
 
@@ -65,7 +65,7 @@ def test_lists_only_runtime_managed_vms(tmp_path, run_python):
 def test_host_query_returns_vars(tmp_path, run_python):
     build_host_vars(tmp_path, "pve-1", ["vm-1"])
     tg, _ = write_fake_tg(tmp_path, {
-        "vm-1": {"vm_id": 101, "node": "pve-1", "ip": "192.0.2.11", "dhcp": False, "tags": []},
+        "vm-1": {"vmid": 101, "node": "pve-1", "ip": "192.0.2.11", "dhcp": False, "tags": []},
     })
     base = [
         "vm_inventory_dynamic.py",
@@ -85,7 +85,7 @@ def test_host_query_returns_vars(tmp_path, run_python):
 def test_node_host_map_override_is_used(tmp_path, run_python):
     build_host_vars(tmp_path, "pve-inv-1", ["vm-1"])
     tg, _ = write_fake_tg(tmp_path, {
-        "vm-1": {"vm_id": 101, "node": "pve-node-1", "ip": "192.0.2.11", "dhcp": False, "tags": []},
+        "vm-1": {"vmid": 101, "node": "pve-node-1", "ip": "192.0.2.11", "dhcp": False, "tags": []},
     })
     failed = run(tmp_path, run_python, tg)
     assert failed.returncode == 1
@@ -100,7 +100,7 @@ def test_node_host_map_override_is_used(tmp_path, run_python):
 def test_dhcp_runtime_managed_vm_fails(tmp_path, run_python):
     build_host_vars(tmp_path, "pve-1", ["vm-1"])
     tg, _ = write_fake_tg(tmp_path, {
-        "vm-1": {"vm_id": 101, "node": "pve-1", "ip": "", "dhcp": True, "tags": []},
+        "vm-1": {"vmid": 101, "node": "pve-1", "ip": "", "dhcp": True, "tags": []},
     })
     result = run(tmp_path, run_python, tg)
     assert result.returncode == 1
@@ -110,7 +110,7 @@ def test_dhcp_runtime_managed_vm_fails(tmp_path, run_python):
 def test_no_runtime_managed_vms_is_an_error(tmp_path, run_python):
     build_host_vars(tmp_path, "pve-1", [])
     tg, _ = write_fake_tg(tmp_path, {
-        "vm-1": {"vm_id": 101, "node": "pve-1", "ip": "192.0.2.11", "dhcp": False, "tags": []},
+        "vm-1": {"vmid": 101, "node": "pve-1", "ip": "192.0.2.11", "dhcp": False, "tags": []},
     })
     result = run(tmp_path, run_python, tg)
     assert result.returncode == 1
@@ -121,7 +121,7 @@ def test_unknown_output_field_is_rejected(tmp_path, run_python):
     build_host_vars(tmp_path, "pve-1", ["vm-1"])
     tg, _ = write_fake_tg(tmp_path, {
         "vm-1": {
-            "vm_id": 101, "node": "pve-1", "ip": "192.0.2.11",
+            "vmid": 101, "node": "pve-1", "ip": "192.0.2.11",
             "dhcp": False, "tags": [], "root_password": "leak",
         },
     })
@@ -133,7 +133,7 @@ def test_unknown_output_field_is_rejected(tmp_path, run_python):
 def test_missing_vault_is_an_error(tmp_path, run_python):
     build_host_vars(tmp_path, "pve-1", ["vm-1"], vault=False)
     tg, _ = write_fake_tg(tmp_path, {
-        "vm-1": {"vm_id": 101, "node": "pve-1", "ip": "192.0.2.11", "dhcp": False, "tags": []},
+        "vm-1": {"vmid": 101, "node": "pve-1", "ip": "192.0.2.11", "dhcp": False, "tags": []},
     })
     result = run(tmp_path, run_python, tg)
     assert result.returncode == 1
@@ -157,8 +157,8 @@ def test_multiple_units_are_merged_and_duplicates_rejected(tmp_path, run_python)
         (base / "vault.yml").write_text("---\n", encoding="utf-8")
         (guest_dir / "main.yml").write_text("---\n", encoding="utf-8")
     tg, _ = write_fake_tg(tmp_path, {
-        "vm-1": {"vm_id": 101, "node": "pve-1", "ip": "192.0.2.11", "dhcp": False, "tags": []},
-        "vm-2": {"vm_id": 102, "node": "pve-1", "ip": "192.0.2.12", "dhcp": False, "tags": []},
+        "vm-1": {"vmid": 101, "node": "pve-1", "ip": "192.0.2.11", "dhcp": False, "tags": []},
+        "vm-2": {"vmid": 102, "node": "pve-1", "ip": "192.0.2.12", "dhcp": False, "tags": []},
     })
     result = run_python(
         "vm_inventory_dynamic.py", "--list",

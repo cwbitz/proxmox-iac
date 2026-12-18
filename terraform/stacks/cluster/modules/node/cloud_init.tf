@@ -5,7 +5,7 @@ resource "proxmox_virtual_environment_file" "user_data" {
   for_each = { for name, vm in var.vms : name => vm if local.vm_os[name] != "none" }
 
   content_type = "snippets"
-  datastore_id = var.snippet_storage_id
+  datastore_id = var.snippet_storage
   node_name    = var.node_hostname
 
   source_raw {
@@ -21,7 +21,7 @@ resource "proxmox_virtual_environment_file" "freebsd_network" {
   for_each = { for name, vm in var.vms : name => vm if local.vm_os[name] == "freebsd" }
 
   content_type = "snippets"
-  datastore_id = var.snippet_storage_id
+  datastore_id = var.snippet_storage
   node_name    = var.node_hostname
 
   source_raw {
@@ -30,9 +30,9 @@ resource "proxmox_virtual_environment_file" "freebsd_network" {
       version = 2
       ethernets = {
         vtnet0 = {
-          dhcp4     = each.value.ip_cidr == ""
-          addresses = each.value.ip_cidr != "" ? [each.value.ip_cidr] : []
-          gateway4  = each.value.gateway
+          dhcp4     = local.vm_ipconfig[each.key].ip == ""
+          addresses = local.vm_ipconfig[each.key].ip != "" ? [local.vm_ipconfig[each.key].ip] : []
+          gateway4  = local.vm_ipconfig[each.key].gw
           nameservers = {
             addresses = local.vm_dns[each.key].servers
             search    = [local.vm_dns[each.key].domain]

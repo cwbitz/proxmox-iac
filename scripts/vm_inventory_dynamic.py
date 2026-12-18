@@ -26,7 +26,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ALLOWED_FIELDS = {"vm_id", "node", "ip", "dhcp", "tags"}
+ALLOWED_FIELDS = {"vmid", "node", "ip", "dhcp", "tags"}
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -121,16 +121,16 @@ def validate_inventory(value: dict, unit_label: str) -> dict[str, dict]:
         tags = fields["tags"]
         if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
             raise ContractError(f"{unit_label}: vm_inventory[{name}].tags must be a list of strings")
-        vm_id = fields["vm_id"]
-        if not isinstance(vm_id, int) or isinstance(vm_id, bool):
-            raise ContractError(f"{unit_label}: vm_inventory[{name}].vm_id must be an integer")
+        vmid = fields["vmid"]
+        if not isinstance(vmid, int) or isinstance(vmid, bool):
+            raise ContractError(f"{unit_label}: vm_inventory[{name}].vmid must be an integer")
         if ip.strip():
             try:
                 ipaddress.ip_address(ip.strip())
             except ValueError:
                 raise ContractError(f"{unit_label}: vm_inventory[{name}].ip is not a valid IP address ({ip!r})")
         out[name] = {
-            "vm_id": vm_id,
+            "vmid": vmid,
             "node": node.strip(),
             "ip": ip.strip(),
             "dhcp": dhcp,
@@ -171,7 +171,7 @@ def collect(
             if vm["dhcp"] or not vm["ip"]:
                 raise ContractError(
                     f"runtime-managed VM {name!r} has no static IP (DHCP); "
-                    f"set ip_cidr for it in Terraform or remove {guest_main} to opt out"
+                    f"set ipconfig0.ip for it in Terraform or remove {guest_main} to opt out"
                 )
             if not (host_vars_dir / pve_host / "vault.yml").is_file():
                 raise ContractError(

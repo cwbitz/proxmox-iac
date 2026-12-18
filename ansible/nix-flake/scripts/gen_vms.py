@@ -27,11 +27,11 @@ EXPR = (
     "jsonencode([for n, v in var.vms : "
     "{ name = n, packages = v.nixos.packages, "
     "node_exporter = coalesce(v.node_exporter, var.vm_defaults.node_exporter, true), "
-    'ip = (v.ip_cidr == "" ? "" : split("/", v.ip_cidr)[0]), '
+    'ip = ((v.ipconfig0.ip == "" || v.ipconfig0.ip == "dhcp") ? "" : split("/", v.ipconfig0.ip)[0]), '
     'upgrade_policy = coalesce(v.upgrade_policy, var.vm_defaults.upgrade_policy, "off"), '
     'upgrade_time = coalesce(v.upgrade_time, var.vm_defaults.upgrade_time, "03:00"), '
     "swap_size_gb = coalesce(v.swap_size_gb, var.vm_defaults.swap_size_gb, 0), "
-    'dhcp = (v.ip_cidr == "" && v.gateway == "") } '
+    'dhcp = (v.ipconfig0.ip == "" || v.ipconfig0.ip == "dhcp") } '
     "if try(v.nixos, null) != null])"
 )
 
@@ -84,7 +84,7 @@ def normalize(vms: list) -> list:
             try:
                 ipaddress.ip_address(ip)
             except ValueError:
-                raise SystemExit(f"ERROR: {name}: ip_cidr did not yield a valid address ({ip!r})")
+                raise SystemExit(f"ERROR: {name}: ipconfig0.ip did not yield a valid address ({ip!r})")
         upgrade_policy = vm.get("upgrade_policy", "off")
         if upgrade_policy not in ("off", "notify", "upgrade", "upgrade-reboot"):
             raise SystemExit(f"ERROR: {name}.upgrade_policy must be off|notify|upgrade|upgrade-reboot")

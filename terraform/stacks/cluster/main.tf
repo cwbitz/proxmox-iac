@@ -12,16 +12,16 @@ module "node" {
 
   node_hostname = each.key
   node          = each.value
-  vms           = { for name, vm in var.vms : name => vm if vm.node_name == each.key }
+  vms           = { for name, vm in var.vms : name => vm if vm.node == each.key }
 
   images               = var.vm_images
-  image_storage_id     = var.image_storage_id
+  image_storage        = var.image_storage
   vm_image_mirror_root = var.vm_image_mirror_root
-  snippet_storage_id   = var.snippet_storage_id
-  admin_user           = var.admin_user
-  admin_password       = var.admin_password
-  admin_uid            = var.admin_uid
-  admin_gid            = var.admin_gid
+  snippet_storage      = var.snippet_storage
+  ciuser               = var.ciuser
+  cipassword           = var.cipassword
+  uid                  = var.uid
+  gid                  = var.gid
   root_password        = var.root_password
   vm_defaults          = var.vm_defaults
   vm_backup_defaults   = var.vm_backup_defaults
