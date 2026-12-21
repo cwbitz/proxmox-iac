@@ -1,6 +1,6 @@
 ---
 # Static inventory: the PVE bare-metal host(s) only -- VMs are managed by
-# Terraform. `make host-init HOST=<host> UNIT=<cluster> HOST_IP=<ip>` creates this
+# Terraform. `make prep HOST=<host> IP=<ip>` creates this
 # file and appends the host entry to its cluster group, e.g.
 #   pve-1:
 #     ansible_host: 192.0.2.11

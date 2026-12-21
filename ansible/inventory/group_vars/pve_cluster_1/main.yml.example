@@ -2,7 +2,7 @@
 # Policy for ONE cluster unit -- the hosts of the `pve_cluster_1` group in
 # ansible/inventory/hosts.yml (a child of `all_clusters`). A second cluster is a
 # sibling (`pve_cluster_2` + `group_vars/pve_cluster_2/`). Copy to `main.yml`
-# here (`make host-init` does it); read once per unit, so never set per host.
+# here (`make prep` does it); read once per unit, so never set per host.
 # `terraform_env` must equal the group name.
 terraform_env: pve_cluster_1
 # API endpoint the Terraform provider talks to.

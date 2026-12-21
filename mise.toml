@@ -26,21 +26,17 @@ run = "make apply"
 description = "Destroy all Terraform resources"
 run = "make destroy"
 
-[tasks.host-bootstrap]
-description = "Path A: bootstrap the PVE host (base, upgrade, NUT, PBS-local)"
-run = "make host-bootstrap"
-
 [tasks.pve]
-description = "Configure the PVE host (all slices)"
+description = "Converge the PVE host (baseline, upgrade, NUT, PBS-local)"
 run = "make pve"
 
 [tasks.upgrade]
 description = "PVE online dist-upgrade (forced; reboots running VMs)"
 run = "make upgrade"
 
-[tasks.vm-fleet]
-description = "Path B: create the VM fleet (Terraform; alias of apply)"
-run = "make vm-fleet"
+[tasks.create]
+description = "Create the VM fleet (Terraform)"
+run = "make create"
 
 [tasks.deploy]
 description = "End-to-end: PVE host bootstrap -> VM fleet"
@@ -62,10 +58,10 @@ run = "make ssh-agent-load"
 description = "Generate the Ansible vault password (once)"
 run = "make vault-init"
 
-[tasks.vault-edit]
+[tasks.edit]
 description = "Edit a vault file"
-run = "make vault-edit"
+run = "make edit"
 
-[tasks.vault-view]
+[tasks.view]
 description = "View a vault file (read-only)"
-run = "make vault-view"
+run = "make view"
