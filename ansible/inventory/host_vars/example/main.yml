@@ -263,5 +263,5 @@ nixos_templates: []
 #   bridges:
 #     - { iface: vmbr0, bridge-ports: [eno1], bridge-vlan-aware: true, bridge-vids: "2-4094" }
 #   vlans:
-#     - { vlan-raw-device: vmbr0, vlan-id: 40, address: "198.18.40.10/24", gateway: "198.18.40.1" }
+#     - { vlan-raw-device: vmbr0, vlan-id: 40, address: "10.0.40.10/24", gateway: "10.0.40.1" }
 interfaces: {}
