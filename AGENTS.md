@@ -423,10 +423,11 @@ Two layers, and only one of them is executable:
 ## Rebuilt hosts
 
 A reinstalled host changes its SSH host key, and the cached facts belong to the
-old machine. Run the first deploy with `FORCE=1`: `bootstrap`, `pve` and `deploy` then accept the
-changed key (printing the fingerprint), drop `.cache/facts`, back the target
-host's `vault.yml` up under `backup/vaults/<host>/` and prune the PVE exporter
-token the old host created (`vault_pve_exporter_token_secret`).
-the dry-run path keeps the vault untouched; the backup under
-`backup/vaults/<host>/` is the recovery path. `FORCE=1` is the single, fingerprint-verified override. The
-convention is documented in `ansible-scaffold/docs/rebuild.md`.
+old machine. Run the first deploy with `FORCE=1`: `bootstrap`, `pve` and
+`deploy` then accept the changed key (printing the fingerprint), drop
+`.cache/facts`, back the target host's `vault.yml` up under
+`backup/vaults/<host>/` and prune the PVE exporter token the old host created
+(`vault_pve_exporter_token_secret`). The dry-run path keeps the vault untouched;
+the backup under `backup/vaults/<host>/` is the recovery path. `FORCE=1` is the
+single, fingerprint-verified override. The convention is documented in
+`ansible-scaffold/docs/rebuild.md`.
