@@ -182,6 +182,49 @@
         fail_msg: "{{ inventory_hostname }}: invalid pcie_passthrough mapping"
         quiet: true
 
+    - name: Validate the USB passthrough knobs
+      ansible.builtin.assert:
+        that:
+          - >-
+            (usb_passthrough | default({}, true)).keys()
+            | difference(['enabled', 'devices']) | length == 0
+          - (usb_passthrough | default({}, true)).enabled | default(false) is boolean
+          - (usb_passthrough | default({}, true)).devices | default([], true) is sequence
+          - (usb_passthrough | default({}, true)).devices | default([], true) is not string
+          - (usb_passthrough | default({}, true)).devices | default([], true) is not mapping
+          - >-
+            ((usb_passthrough | default({}, true)).devices | default([], true)
+             | map(attribute='id') | list | length)
+            == (((usb_passthrough | default({}, true)).devices | default([], true) | map(attribute='id') | unique | list | length))
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid usb_passthrough mapping — use
+          enabled (bool) and devices (list with unique raw PVE mapping ids).
+        quiet: true
+
+    - name: Validate USB passthrough devices
+      ansible.builtin.assert:
+        that:
+          - item is mapping
+          - item.keys() | difference(['id', 'map', 'description']) | length == 0
+          - item.id is defined and item.id is string and (item.id | length) > 0
+          - item.id is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')
+          - item.map is defined and item.map is mapping
+          - item.map.keys() | difference(['id', 'path']) | length == 0
+          - item.map.id is defined and item.map.id is string
+          - item.map.id is match('^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$')
+          - >-
+            (item.map.path | default('', true) | string) == ''
+            or (item.map.path | string) is match('^[0-9]+-[0-9]+(\.[0-9]+)*$')
+          - item.description | default('', true) is string
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid usb_passthrough.devices entry
+          {{ item.id | default('<unnamed>') }} (raw mapping id, map.id
+          vendor:product; map.path optional bus-port path; description optional)
+        quiet: true
+      loop: "{{ (usb_passthrough | default({}, true)).devices | default([], true) }}"
+      loop_control:
+        label: "{{ item.id | default('<unnamed>') }}"
+
     - name: Validate the IOMMU knobs
       ansible.builtin.assert:
         that:

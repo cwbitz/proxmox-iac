@@ -9,7 +9,8 @@ the generated tables become ``var.pci_mappings`` / ``var.usb_mappings``.
 
 PCI map fields: ``id`` (vendor:device), ``node``, ``path`` (BDF),
 ``subsystem-id``, ``iommugroup`` (PVE uses no dash).
-USB map fields: ``id`` (vendor:product), ``node``, ``path`` (bus-port).
+USB map fields: ``id`` (vendor:product), ``node``, optional ``path`` (bus-port;
+empty when the mapping matches by vendor:product on any port).
 """
 
 import json

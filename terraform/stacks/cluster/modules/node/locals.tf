@@ -352,7 +352,7 @@ locals {
       for p in vm.passthrough : {
         mapping = p.name
         usb3    = p.usb3
-      } if p.kind == "usb"
+      } if p.kind == "usb" && contains(keys(var.usb_mappings), p.name)
     ]
   }
 

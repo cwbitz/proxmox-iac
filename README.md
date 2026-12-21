@@ -45,7 +45,7 @@ Core design decisions:
 - **Raw PVE operator schema**: Ansible host_vars and Terraform `vms`/top-level
   tfvars use raw PVE API/config field names and hierarchy (`users.<id>.userid`/
   `enable`/`roleid`, `datacenter.language`/`console`/`keyboard`/`tag-style`,
-  `sshd.PermitRootLogin` etc., `interfaces`, `storage`, `nut`, `pcie_passthrough`
+  `sshd.PermitRootLogin` etc., `interfaces`, `storage`, `nut`, `pcie_passthrough`, `usb_passthrough`
   `id`/`map.id`/`map.path`; VM `vmid`, `node`, `cores`, `memory`, `scsi0`,
   `net0`..`net3`, `ipconfig0`, `nameserver`, `searchdomain`, `ciuser`,
   `cipassword`, `sshkeys`, `ostype`, `bios`, `machine`, `cpu`, `agent`,

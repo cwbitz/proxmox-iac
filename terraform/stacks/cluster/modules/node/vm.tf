@@ -57,25 +57,28 @@ resource "proxmox_virtual_environment_vm" "this" {
     # update in place and leave the OLD OS disk (see vm_image_identity above).
     replace_triggered_by = [terraform_data.vm_image_identity[each.key]]
 
-    # `passthrough` entries must reference a mapping that exists in the table
+    # PCI `passthrough` entries must reference a mapping that exists in the table
     # Ansible generated (terraform/passthrough.auto.tfvars.json) ...
     precondition {
       condition = alltrue([
         for p in each.value.passthrough :
-        p.kind == "usb"
-        ? contains(keys(var.usb_mappings), p.name)
-        : contains(keys(var.pci_mappings), p.name)
+        p.kind == "usb" || contains(keys(var.pci_mappings), p.name)
       ])
-      error_message = "vms.<name>.passthrough references a mapping name that does not exist in the generated PVE resource-mapping tables. Run `make pve --tags passthrough` (or `--tags terraform_bridge`) to refresh terraform/passthrough.auto.tfvars.json, or fix the name."
+      error_message = "vms.<name>.passthrough references a PCI mapping name that does not exist in the generated PVE resource-mapping tables. Run `make pve --tags passthrough` (or `--tags terraform_bridge`) to refresh terraform/passthrough.auto.tfvars.json, or fix the name."
     }
 
-    # ... and that mapping must belong to THIS VM's node.
+    # ... that mapping must belong to THIS VM's node. USB entries are gated on
+    # presence: an absent/unplugged USB device has no registered mapping and is
+    # skipped (no `usb` device attached) instead of failing the plan.
     precondition {
       condition = alltrue([
         for p in each.value.passthrough :
-        (p.kind == "usb"
-          ? try(var.usb_mappings[p.name].node, "")
-        : try(var.pci_mappings[p.name].node, "")) == var.node_hostname
+        p.kind == "usb"
+        ? (
+          !contains(keys(var.usb_mappings), p.name)
+          || try(var.usb_mappings[p.name].node, "") == var.node_hostname
+        )
+        : try(var.pci_mappings[p.name].node, "") == var.node_hostname
       ])
       error_message = "vms.<name>.passthrough references a PVE resource mapping that belongs to a DIFFERENT node than the VM. Place the VM on that node or choose a mapping registered on this node."
     }

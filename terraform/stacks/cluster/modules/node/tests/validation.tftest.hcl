@@ -214,3 +214,41 @@ run "accepts_raw_cloud_init_and_backup_keys" {
     }
   }
 }
+
+run "accepts_registered_usb_passthrough" {
+  command = plan
+  variables {
+    usb_mappings = {
+      "estkme-dot" = {
+        node   = "pve-test"
+        path   = ""
+        device = "0bda:0165"
+      }
+    }
+    vms = {
+      vm1 = {
+        vmid        = 100
+        node        = "pve-test"
+        image       = "debian-13-generic"
+        tags        = ["role-test", "env-dev"]
+        passthrough = [{ name = "estkme-dot", kind = "usb" }]
+      }
+    }
+  }
+}
+
+run "skips_absent_usb_passthrough_mapping" {
+  command = plan
+  variables {
+    usb_mappings = {}
+    vms = {
+      vm1 = {
+        vmid        = 100
+        node        = "pve-test"
+        image       = "debian-13-generic"
+        tags        = ["role-test", "env-dev"]
+        passthrough = [{ name = "estkme-dot", kind = "usb" }]
+      }
+    }
+  }
+}

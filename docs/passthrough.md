@@ -60,3 +60,25 @@ hardware menu and troubleshooting: `runbooks.md` -> PCIe / USB passthrough.
   added (the only opt-in PVE-host ZFS usage is a ZFS-backed PBS datastore,
   `pbs_datastore.fs: zfs`); the **docker host VM gets the GPU** (separate `gpu` +
   `gpu-audio` mappings, since one PVE mapping resolves to a single device).
+
+- **USB passthrough (pve role passthrough slice, opt-in)**: the same slice
+  manages USB devices (PC/SC readers, cellular modems, dongles) through
+  `usb_passthrough` in `host_vars/<host>/main.yml` (`enabled`, `devices[]` with
+  raw mapping `id`, `map.id` = `<vendor:product>`, optional `map.path` =
+  `<bus-port>`, optional `description`). The host scans `/sys/bus/usb/devices`
+  by vendor:product, so **omit `map.path` to match the device on any USB port**
+  (PVE's USB mapping matches by `id` alone and only uses `path` when present).
+  Each present device is registered/updated as a PVE USB resource mapping
+  (`pvesh create|set /cluster/mapping/usb`, description marker `Managed by
+  Ansible (pve usb passthrough)`); absent devices are **skipped with a warning**
+  and any Ansible-managed mapping for them is removed so a VM start does not
+  fail while the device is unplugged. Removing a device from `devices`, or
+  setting `enabled: false`, deletes every Ansible-managed USB mapping (manual
+  mappings without the marker are preserved); the refreshed bridge table
+  (`var.usb_mappings`) then makes Terraform drop the VM's `usb` entry on the
+  next apply. VMs reference a USB mapping by name with
+  `vms.<name>.passthrough = [{ name = "estkme-dot", kind = "usb" }]`; missing
+  USB mappings are soft-skipped at plan time (unlike PCI mappings, which remain
+  strict). Reader and modem are both USB devices at this layer (the modem's
+  tty/cdc-wdm nodes appear inside the guest once the USB device is passed);
+  a purely PCIe-attached module needs `pcie_passthrough` instead.

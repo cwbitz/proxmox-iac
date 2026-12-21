@@ -415,7 +415,10 @@
           'ls /sys/kernel/iommu_groups'.
       when: pcie_prereqs_ok
 
+- name: Configure USB passthrough
+  ansible.builtin.import_tasks: usb_passthrough.yml
+  tags: [passthrough, usb_passthrough]
+
 - name: Refresh the Terraform resource-mapping bridge (PCI/USB passthrough)
   ansible.builtin.import_tasks: mapping_bridge.yml
   tags: [passthrough, mapping_bridge]
-  when: pcie_passthrough_enabled | default(false)

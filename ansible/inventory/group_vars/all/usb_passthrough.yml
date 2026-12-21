@@ -1,0 +1,8 @@
+---
+usb_passthrough_defaults:
+  enabled: false
+  devices: []
+
+usb_passthrough_cfg: "{{ usb_passthrough_defaults | combine(usb_passthrough | default({}, true), recursive=True) }}"
+usb_passthrough_enabled: "{{ usb_passthrough_cfg.enabled }}"
+usb_passthrough_devices: "{{ usb_passthrough_cfg.devices }}"

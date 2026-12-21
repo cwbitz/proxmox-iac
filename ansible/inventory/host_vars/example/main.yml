@@ -213,6 +213,24 @@ pcie_passthrough:
 # and fails on a driver that also owns a host device (boot disk, console GPU,
 # management NIC, onboard audio), unless you accept the risk with
 # `vfio_blacklist_allow_host_shared_drivers: true`.
+usb_passthrough:
+  # [OPTIONAL] false = the slice is a no-op and removes Ansible-managed USB mappings.
+  enabled: false
+  # One entry per USB device (reader, dongle, cellular modem). `id` is the raw
+  # PVE USB mapping id referenced by `vms.<name>.passthrough = [{ name = "...",
+  # kind = "usb" }]`; `map.id` is the raw vendor:product ID. Leave `map.path`
+  # unset to match the device on ANY USB port by vendor:product (no port drift);
+  # set it only for a deliberately port-pinned device.
+  devices:
+    - id: estkme-dot
+      map:
+        # e.g. "0bda:0165" (from `lsusb`)
+        id: "<vendor:product>"
+    - id: usb-modem
+      map:
+        id: "<vendor:product>"
+      # [OPTIONAL] Free-text description appended to the role marker.
+      description: ""
 iommu:
   # [OPTIONAL] Adds iommu=pt to the kernel cmdline.
   passthrough: true

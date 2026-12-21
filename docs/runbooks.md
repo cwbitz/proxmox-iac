@@ -1094,8 +1094,8 @@ The host role has an opt-in **passthrough** slice. It prepares the PVE host and
 registers PVE resource mappings; VMs then reference a device by mapping
 **name**. Configuration lives in `host_vars/<host>/main.yml`
 (`pcie_passthrough.enabled`, `pcie_passthrough.devices`,
-`vfio_blacklist_drivers`); a complete desensitized device menu is in
-`host_vars/example/main.yml`.
+`vfio_blacklist_drivers`, `usb_passthrough.enabled`, `usb_passthrough.devices`);
+a complete desensitized device menu is in `host_vars/example/main.yml`.
 
 ```bash
 make pve TAGS=base,passthrough       # base + passthrough
@@ -1470,26 +1470,59 @@ the host loses the disks behind it, so verify before you flip it.
 
 ### USB passthrough
 
-Individual USB devices (dongles, radios, license keys) use PVE's **USB** resource
-mappings — a different table from PCI:
+Individual USB devices (PC/SC smart-card readers, cellular modems, dongles,
+radios, license keys) use PVE's **USB resource mappings** — a different table
+from PCI. Declare them in `host_vars/<host>/main.yml`; the `passthrough` slice
+creates, updates and removes the mappings for you (same slice as PCIe; run it
+with `make pve TAGS=base,passthrough`):
 
-```bash
-lsusb                 # vendor:product
-lsusb -t              # bus-port path (stable per physical port)
-# register (today: manual; the role auto-creates PCI mappings only)
-pvesh create /cluster/mapping/usb --id zigbee \
-  --map 'id=<vendor:product>,node=<node>,path=<bus-port>'
+```yaml
+usb_passthrough:
+  enabled: true
+  devices:
+    - id: estkme-dot        # mapping name used by Terraform
+      map:
+        id: "0bda:0165"     # vendor:product from `lsusb`
+        # path omitted on purpose: matches the device on ANY USB port
+    - id: usb-modem
+      map:
+        id: "<vendor:product>"
 ```
 
-The bridge already exports `/cluster/mapping/usb` into `usb_mappings`, so a VM
-references it the same way:
+The role scans `/sys/bus/usb/devices` for each `map.id` (vendor:product) and
+registers a PVE mapping with `id=<vendor:product>,node=<node>`; **without
+`map.path` the mapping matches the device on any USB port** (PVE only uses
+`path` when it is present). Both a USB CCID reader and a USB cellular modem are
+USB devices at this layer; a pure PCIe/M.2 module is not and belongs under
+`pcie_passthrough`. Free-text `description` is optional and is appended to the
+role's marker so the role can clean it up later; manual mappings without the
+marker are never removed.
+
+Gate behaviour:
+
+- **Device absent**: the role warns, skips registration for that device, and
+  removes any Ansible-managed mapping for it; the bridge (`var.usb_mappings`)
+  no longer contains it and Terraform soft-skips (`no usb entry`) instead of
+  failing the plan.
+- **`enabled: false` or device removed from `devices`**: the role deletes the
+  Ansible-managed PVE USB mappings, refreshes the bridge, and the next
+  `make create` removes the VM's `usb` entry (a running VM may need a
+  stop/start or reboot for QEMU to detach the device).
+
+Reference a mapping by name in the VM's `passthrough` list:
 
 ```hcl
-passthrough = [{ name = "zigbee", kind = "usb", usb3 = true }]
+passthrough = [
+  { name = "estkme-dot", kind = "usb" },
+  { name = "usb-modem", kind = "usb", usb3 = true },
+]
 ```
 
-Alternatively `usb { host = "<vendor:product>" }` (vendor:product) works without a
-mapping but is not validated by the bridge; prefer the mapping.
+The bridge exports `/cluster/mapping/usb` into `var.usb_mappings`; the mapping
+name is checked against the VM's node when present. Missing USB mappings are
+soft-gated (skipped); missing PCI mappings still fail at plan time. The raw
+`usb { host = "<vendor:product>" }` escape hatch is not used by this project —
+prefer the mapping so the role and bridge stay authoritative.
 
 ### Common passthrough hardware
 

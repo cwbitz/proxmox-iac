@@ -184,14 +184,18 @@ vms = {
     tags   = ["role-docker", "env-prod"]
     groups = ["sudo", "docker"]
     # PCI(e)/USB passthrough by MAPPING NAME. The pve role registers each
-    # device declared in host_vars/<host>/main.yml `pcie_passthrough.devices`
-    # as a PVE resource mapping and emits the table to
+    # PCI device declared in host_vars/<host>/main.yml `pcie_passthrough.devices`
+    # or USB device declared in `usb_passthrough.devices` as a PVE resource
+    # mapping and emits the table to
     # terraform/envs/<unit>/passthrough.auto.tfvars.json. The name is validated
-    # against the VM's node at plan time.
+    # against the VM's node at plan time. USB entries are soft-gated: when the
+    # device is absent or `usb_passthrough.enabled: false`, its mapping is
+    # removed and Terraform skips the `usb` device instead of failing the plan.
     # passthrough = [
     #   { name = "gpu" },
     #   { name = "gpu-audio" },
-    #   { name = "zigbee-dongle", kind = "usb", usb3 = true },
+    #   { name = "estkme-dot", kind = "usb" },       # USB reader
+    #   { name = "usb-modem", kind = "usb", usb3 = true },
     # ]
     # Advanced escape hatch (raw hostpciN fields):
     # hostpci = [

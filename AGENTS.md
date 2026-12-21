@@ -111,7 +111,8 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   `bridge-vlan-aware`, `bridge-vids`, `address`, `gateway`, `vlan-raw-device`,
   `vlan-id`), NUT (`nut.driver`, `port`, `desc`, `ups`,
   `default.battery.charge.low`, `override.battery.charge.low`), PCI mappings
-  (`pcie_passthrough.devices[].{id,map.id,map.path}`), and VM config (`vmid`,
+  (`pcie_passthrough.devices[].{id,map.id,map.path}`), USB mappings
+  (`usb_passthrough.devices[].{id,map.id,map.path,description}`), and VM config (`vmid`,
   `node`, `cores`, `memory`, `balloon`, `scsihw`, `scsi0`, `net0`..`net3`,
   `ostype`, `ipconfig0`, `nameserver`, `searchdomain`, `ciuser`, `cipassword`,
   `sshkeys`, `bios`, `machine`, `cpu`, `agent`, `onboot`, `startup`, `tags`,
@@ -170,7 +171,7 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   (e.g. `pbs_datastore_fs`), so the role still runs when the knob is absent.
   **Nested operator domains**: knobs of one subsystem are grouped into a single
   mapping in `host_vars/<host>/main.yml` (`nut`, `pbs_datastore`,
-  `pcie_passthrough`, `iommu`, `sshd`, `datacenter`, `interfaces`, `mirrors`)
+  `pcie_passthrough`, `usb_passthrough`, `iommu`, `sshd`, `datacenter`, `interfaces`, `mirrors`)
   plus the user wiring (`users`) in `roles/users/defaults` and
   `group_vars/all/main.yml`. The committed
   `group_vars/all/<domain>.yml` owns that domain's fallbacks

@@ -17,7 +17,11 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   `groups`/`shell`, `uid`/`gid`, `iac_sshkeys`/`root_sshkeys`,
   `PermitRootLogin`, `sshd_hardening_enabled`, `node_exporter`, `upgrade_*`,
   `swap_size_gb`, `packages`, `extra_runcmd`, `secure_boot`, `passthrough`,
-  `hostpci`, `backup`/`backup_enabled`.
+  `hostpci`, `backup`/`backup_enabled`. `passthrough` entries with
+  `kind = "usb"` are soft-gated against the generated `usb_mappings`: an
+  absent/unplugged USB device (or `usb_passthrough.enabled: false`) drops the
+  `usb` entry from the VM instead of failing the plan; PCI entries remain
+  strict.
 - **Terraform-managed VMs (image import, no PVE templates)**: add an entry to
   the `vms` map in `terraform/envs/<unit>/terraform.tfvars` (keep your own IPAM; the
   `ipconfig0.ip` values in this file are the code-side source of truth — omit

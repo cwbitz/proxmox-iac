@@ -41,6 +41,12 @@ validated by `playbooks/validate_knobs.yml`).
   (`map.id` = `<vendor:device>`, `map.path` = `<BDF>`); `enabled` / `strict` /
   `ignore_msrs` are gates/diagnostics. `iommu` holds project kernel-cmdline
   toggles (`passthrough`, `unsafe_interrupts`).
+- **USB passthrough** (`usb_passthrough`, structural container): each device
+  uses the raw PVE mapping `id` plus raw `map` properties (`map.id` =
+  `<vendor:product>`, optional `map.path` = `<bus-port>`; omit `path` to match
+  the device on any USB port) and optional `description`; `enabled` is the
+  slice gate. Missing devices are skipped and Ansible-managed mappings are
+  removed when a device disappears or the gate is disabled.
 - **PBS datastore** (`pbs_datastore`): raw PBS `path` plus project disk
   controls (`device_id`, `fs`, `format`, `format_force`).
 - **Base/upgrade toggles** (`remove_enterprise_repo`,
