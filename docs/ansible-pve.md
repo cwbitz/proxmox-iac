@@ -246,6 +246,12 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   NO PVE identity. Terraform only consumes `api_token` and never creates
   users/ACLs/tokens (no import / self-reference problem); pvesh/pveum never
   creates PAM OS users (OS-layer, Ansible users slice does).
+- **Disabled-slice cleanup**: setting `install_node_exporter: false` stops and
+  disables `prometheus-node-exporter` and removes `/etc/default/prometheus-node-exporter`;
+  `install_pve_exporter: false` stops/disables `pve-exporter` and removes its unit
+  and `/etc/pve-exporter/pve.yml` (the virtualenv is retained); `nut.enabled: false`
+  stops/disables `nut-server`/`nut-client` and removes the generated `/etc/nut`
+  configuration files (packages are retained).
 - **PVE API exporter (monitoring slice, `install_pve_exporter`)**: renders a
   read-only `prometheus-pve-exporter` service (`pve-exporter`, pinned release
   installed into `/opt/pve-exporter/venv`, config `/etc/pve-exporter/pve.yml`

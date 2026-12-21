@@ -1,0 +1,33 @@
+---
+- name: Stat the PVE exporter unit file
+  ansible.builtin.stat:
+    path: /etc/systemd/system/pve-exporter.service
+  register: pve_exporter_cleanup_unit
+
+- name: Stop and disable the PVE exporter unit
+  ansible.builtin.systemd_service:
+    name: pve-exporter
+    state: stopped
+    enabled: false
+    daemon_reload: true
+  failed_when: false
+  when:
+    - pve_exporter_cleanup_unit.stat.exists | default(false)
+    - not ansible_check_mode
+
+- name: Remove the PVE exporter unit and configuration file
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/pve-exporter.service
+    - "{{ pve_exporter_config_dir }}/pve.yml"
+  register: pve_exporter_cleanup_files
+  when: not ansible_check_mode
+
+- name: Reload systemd after removing the PVE exporter unit
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when:
+    - not ansible_check_mode
+    - pve_exporter_cleanup_files.changed | default(false)

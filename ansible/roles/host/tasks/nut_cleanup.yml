@@ -1,0 +1,30 @@
+---
+- name: Stat the NUT service unit
+  ansible.builtin.stat:
+    path: /lib/systemd/system/nut-server.service
+  register: nut_cleanup_unit
+
+- name: Stop and disable the NUT services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop:
+    - nut-server
+    - nut-client
+  failed_when: false
+  when:
+    - nut_cleanup_unit.stat.exists | default(false)
+    - not ansible_check_mode
+
+- name: Remove the generated NUT configuration files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/nut/nut.conf
+    - /etc/nut/ups.conf
+    - /etc/nut/upsd.conf
+    - /etc/nut/upsd.users
+    - /etc/nut/upsmon.conf
+  when: not ansible_check_mode
