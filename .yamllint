@@ -26,3 +26,4 @@ ignore:
   - "ansible/.cache/"
   - "**/vault.yml"
   - "**/vault.yml.example"
+  - "backup/"

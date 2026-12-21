@@ -105,3 +105,4 @@ Thumbs.db
 # Only the shared editor settings are tracked; everything else is local.
 .vscode/*
 !.vscode/settings.json
+backup/
