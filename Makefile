@@ -10,10 +10,7 @@ export TG_TF_PATH := $(TF_BACKEND)
 
 TAGS ?=
 
-REBUILD ?=
-REBUILD_PRUNE_SECRETS ?= 1
-REBUILD_BACKUP_DIR ?= backup/vaults
-REBUILD_VAULT_KEYS := vault_pve_exporter_token_secret
+HOST_RETURNED_VAULT_KEYS := vault_pve_exporter_token_secret
 KNOWN_HOSTS ?= $(HOME)/.ssh/known_hosts
 VMS_NODE_HOST_MAP ?=
 VMS_INVENTORY := $(CURDIR)/scripts/vm_inventory_dynamic.py
@@ -42,6 +39,8 @@ INV      := $(ANS_DIR)/inventory/hosts.yml
 export ANSIBLE_VAULT_PASSWORD_FILE := $(HOME)/.config/projects/proxmox-iac/ansible_vault_password
 
 HOST    ?=
+FORCE ?=
+FORCE_PRUNE := $(if $(filter dry-run,$(MAKECMDGOALS)),0,1)
 IP      ?=
 
 comma := ,
@@ -375,31 +374,31 @@ lint: vault-init validate-knobs install
 
 .PHONY: rebuild-reset
 rebuild-reset: vault-init
-	@set -e; if [ -n "$(REBUILD)" ]; then \
-		echo "REBUILD=1: a changed host key will be accepted, cached facts and generated state are dropped"; \
+	@set -e; if [ -n "$(FORCE)" ]; then \
+		echo "FORCE=1: a changed host key will be accepted, cached facts and generated state are dropped"; \
 		rm -rf .cache/facts; \
-		if [ "$(REBUILD_PRUNE_SECRETS)" != "1" ]; then \
+		if [ "$(FORCE_PRUNE)" != "1" ]; then \
 			echo "           leaving host-returned vault secrets untouched"; \
 		else \
 			hosts="$(DEPLOY_LIST)"; \
 			set -- $$hosts; \
 			if [ "$$#" -ne 1 ]; then \
 				if [ "$$#" -eq 0 ]; then \
-					echo "ERROR: REBUILD=1 could not resolve a deployable host from $(INV) (every host is is_test_host: true or the inventory is empty); pass HOST=<name>." >&2; \
+					echo "ERROR: FORCE=1 could not resolve a deployable host from $(INV) (every host is is_test_host: true or the inventory is empty); pass HOST=<name>." >&2; \
 				else \
-					echo "ERROR: REBUILD=1 requires a single HOST=<name> to prune host-returned vault secrets (the selection has $$# hosts)." >&2; \
+					echo "ERROR: FORCE=1 requires a single HOST=<name> to prune host-returned vault secrets (the selection has $$# hosts)." >&2; \
 				fi; \
 				exit 1; \
 			fi; \
 			host="$$1"; \
 			if ! ansible-inventory -i $(INV) --list 2>/dev/null | H="$$host" python3 -c 'import json,os,sys; h=json.load(sys.stdin).get("_meta",{}).get("hostvars",{}); sys.exit(0 if os.environ["H"] in h else 1)'; then \
-				echo "ERROR: REBUILD=1 HOST=$$host is not an exact inventory host." >&2; exit 1; \
+				echo "ERROR: FORCE=1 HOST=$$host is not an exact inventory host." >&2; exit 1; \
 			fi; \
 			vault="$(ANS_DIR)/inventory/host_vars/$$host/vault.yml"; \
 			if [ -f "$$vault" ]; then \
 				python3 scripts/prune_rebuild_secrets.py "$$vault" \
-					--backup-dir "$(REBUILD_BACKUP_DIR)/$$host" \
-					$(foreach key,$(REBUILD_VAULT_KEYS),--key $(key)); \
+					--backup-dir "backup/vaults/$$host" \
+					$(foreach key,$(HOST_RETURNED_VAULT_KEYS),--key $(key)); \
 			else \
 				echo "           no vault at $$vault; nothing to prune"; \
 			fi; \
@@ -428,8 +427,8 @@ hostkeys: vault-init
 	printf '%s\n' "$$keys" | awk '{print $$2" "$$3}' > "$$pub"; \
 	ssh-keygen -lf "$$pub" 2>/dev/null | sed 's/^/  fingerprint: /' >&2 || true; \
 		if [ -n "$$old" ] && [ -n "$$(comm -23 <(printf '%s\n' "$$old") <(printf '%s\n' "$$new"))" ]; then \
-			if [ "$(FORCE)" != "1" ] && [ "$(REBUILD)" != "1" ]; then \
-				echo "ERROR: host key changed for $$key; verify the fingerprint, then re-run with FORCE=1 (or REBUILD=1 after a host rebuild)" >&2; failures=1; continue; \
+			if [ "$(FORCE)" != "1" ]; then \
+				echo "ERROR: host key changed for $$key; verify the fingerprint, then re-run with FORCE=1" >&2; failures=1; continue; \
 			fi; \
 			echo "  changed: replacing the recorded key" >&2; \
 		fi; \
@@ -534,7 +533,7 @@ view: vault-init ## Print one host's vault; HOST=<name> required when the invent
 			|| { printf '%s\n' "$(VAULT_PASSWORD_HINT)" >&2; exit 1; }; \
 	else cat "$$f"; fi
 
-deploy: pve create ## Converge the PVE host, then create the cluster's VMs; HOST=<name> narrows the Ansible half (test hosts are skipped unless named), REBUILD=1 after a rebuild
+deploy: pve create ## Converge the PVE host, then create the cluster's VMs; HOST=<name> narrows the Ansible half (test hosts are skipped unless named), FORCE=1 after a rebuild
 	@echo "deploy done: PVE host + VM fleet provisioned"
 
 .PHONY: validate-knobs
