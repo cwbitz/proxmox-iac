@@ -141,7 +141,7 @@ make agent-setup     # ssh-agent = Keychain 3 (auto-installed); wire it into ~/.
 
 # 4) PVE day-0 (auto-connects as root on a fresh host, 'iac' otherwise):
 #    fill root credentials ONCE:
-make edit      # add vault_host_root_password to host_vars/<host>/vault.yml
+make edit      # add vault_user_root_pam_password to host_vars/<host>/vault.yml
 #    Keychain provides the ssh-agent; load the PVE keys into it:
 make ssh-agent-load
 make deploy
@@ -155,7 +155,7 @@ make create
 > A localhost probe picks the connection user **per host**, trying `root` first
 > (password, then the root key via the Keychain ssh-agent) and then the `iac`
 > automation user (password then agent key); a host with no working credential
-> fails loudly. `vault_host_root_password` lives in `host_vars/<host>/vault.yml`; KEY
+> fails loudly. `vault_user_root_pam_password` lives in `host_vars/<host>/vault.yml`; KEY
 > auth (root and iac) uses the Keychain ssh-agent. It
 > creates the standard users — `iac` (the single automation account: key-first,
 > NOPASSWD sudo, used by Ansible AND the provider) and an optional `admin` user

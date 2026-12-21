@@ -64,7 +64,7 @@ make install         # collections + sshpass + passlib + Keychain 3 (passlib ins
 #    if reachable, otherwise root (password then agent key). After
 #    hardening, root PASSWORD login stops working — subsequent runs use the
 #    'iac' user (or a root key loaded in the Keychain ssh-agent).
-make edit      # add vault_host_root_password to host_vars/<host>/vault.yml
+make edit      # add vault_user_root_pam_password to host_vars/<host>/vault.yml
 #    Keychain provides the agent; `make ssh-agent-load` loads the PVE keys.
 make deploy
 
@@ -115,8 +115,8 @@ The PVE host keeps its user-facing variables in TWO files:
   a configured root key under `no` is ignored with a warning.
 - `ansible/inventory/host_vars/<host>/vault.yml` — encrypted per-host
   vault (gitignored, NOT committed) holding the `vault_*` values
-  (operator-set) and auto-generated `vault_host_admin_password` /
-  `vault_host_iac_password`.
+  (operator-set) and auto-generated `vault_user_admin_pam_password` /
+  `vault_user_iac_pam_password`.
   Copy `host_vars/example/vault.yml.example` to create it.
 
 **The PVE host uses `host_vars/<host>/main.yml`.** Terraform-managed VMs are
@@ -439,8 +439,8 @@ make deploy    # bootstrap.yml (iac) + site.yml: base, guarded upgrade,
 ```
 - The bootstrap play selects the connection user PER HOST by a localhost probe,
   trying the `iac` user first (password then agent key with sudo) and then root
-  (`vault_host_root_password`, then the root key via the Keychain ssh-agent). A host
-  with no working credential fails loudly. `vault_host_root_password` lives in
+  (`vault_user_root_pam_password`, then the root key via the Keychain ssh-agent). A host
+  with no working credential fails loudly. `vault_user_root_pam_password` lives in
   `host_vars/<host>/vault.yml`; KEY auth (root and iac) uses the Keychain
   ssh-agent (keys loaded by `make ssh-agent-load`). After bootstrap, `site.yml`
   uses the static `iac` account from `group_vars/all`.

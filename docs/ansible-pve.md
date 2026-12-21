@@ -76,8 +76,8 @@ validated by `playbooks/validate_knobs.yml`).
 - **Connection selection (bootstrap probe, then static iac)**: `bootstrap.yml`
   starts with a localhost play that probes EVERY host in `groups['all_clusters']`
   and picks a working credential per host, in order: `iac` password
-  (`vault_host_iac_password`) with sudo, `iac` key via the Keychain ssh-agent
-  with sudo, `root` password (`vault_host_root_password`), then `root` key via
+  (`vault_user_iac_pam_password`) with sudo, `iac` key via the Keychain ssh-agent
+  with sudo, `root` password (`vault_user_root_pam_password`), then `root` key via
   the Keychain ssh-agent. All key probes use `BatchMode`; root/iac KEY auth
   always goes through the agent. `make ssh-agent-load` loads the PVE OS-user private keys;
   the private-key paths are recorded explicitly in `users.<id>.ssh.private_key`
@@ -180,8 +180,8 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   `inventory/host_vars/<host>/main.yml` (operator-maintained; see the example).
   The shared SSH connection wiring lives in `inventory/group_vars/all/main.yml`.
   Only credentials stay in the encrypted per-host `vault.yml`
-  (`vault_host_root_password`, the generated
-  `vault_host_{admin,iac}_password`); every non-secret value — account names,
+  (`vault_user_root_pam_password`, the generated
+  `vault_user_{admin,iac}_pam_password`); every non-secret value — account names,
   key paths, UIDs, toggles — is inline in `main.yml`, never mirrored through
   the vault. Role defaults must NOT hardcode user paths/values. VMs are
   configured identically via Terraform `ciuser` / `cipassword` shared defaults
@@ -217,10 +217,10 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   existing values, and prints generated secrets at run end. **Vault-key naming
   (MANDATORY)**: every vault key is prefixed `vault_`, including the per-host
   auto-generated OS-user passwords. Vault keys are therefore
-  `vault_host_admin_password` / `vault_host_iac_password` (per-host,
+  `vault_user_admin_pam_password` / `vault_user_iac_pam_password` (per-host,
   auto-generated only when the account is provisioned AND uses password auth:
   admin when `users.admin.create` is set, iac when no public key is set),
-  `vault_host_root_password` (operator-set, per-host vault),
+  `vault_user_root_pam_password` (operator-set, per-host vault),
   `vault_pbs_backup_password` / `vault_nut_slave_password` /
   `vault_nut_admin_password` (the per-host vault, auto-generated). The `vault_*`
   name is echoed verbatim into the helper's `secrets_list` and all
