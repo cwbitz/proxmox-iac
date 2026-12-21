@@ -104,7 +104,7 @@ define SSH_AGENT_PREPARE
 	$(ANS_PLAY) -i $(INV) $(SSH_AGENT_LOAD_PLAYBOOK)
 endef
 
-HELP_TARGETS := install prep key edit view \
+HELP_TARGETS := install prep key edit view rotate \
                 pve create configure deploy \
                 help
 
@@ -545,3 +545,21 @@ deploy: pve create ## Converge the PVE host, then create the cluster's VMs; HOST
 .PHONY: validate-knobs
 validate-knobs: vault-init
 	@if [ -f $(INV) ]; then $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/validate_knobs.yml; else echo "validate-knobs: $(INV) missing, skipped"; fi
+
+SECRET ?=
+ROTATE_POSITIONAL := $(filter-out rotate,$(MAKECMDGOALS))
+ROTATE_SECRETS := $(strip $(subst $(comma), ,$(SECRET)) $(ROTATE_POSITIONAL))
+ifneq ($(filter rotate,$(MAKECMDGOALS)),)
+$(foreach secret,$(ROTATE_POSITIONAL),$(eval $(secret):; @:))
+endif
+ROTATE_VAULT_KEYS := vault_honk_ui_secret vault_host_admin_password vault_host_iac_password vault_nut_admin_password vault_nut_slave_password vault_pbs_backup_password vault_pve_exporter_token_secret
+ROTATE_APPLY := pve
+
+.PHONY: rotate
+rotate: vault-init ## Rotate project-generated vault secrets; make rotate <SECRET>... HOST=<host> (default: all generated)
+	@set -e; hosts="$(strip $(subst $(comma), ,$(DEPLOY_HOSTS)))"; set -- $$hosts; if [ "$$#" -ne 1 ]; then echo "ERROR: rotate needs exactly one HOST; pass HOST=<host>." >&2; exit 2; fi; host="$$1"; \
+	python3 $(CURDIR)/scripts/rotate_vault.py "$(ANS_DIR)/inventory/host_vars/$$host/vault.yml" \
+		--backup-dir "backup/vaults/$$host" \
+		--allowed "$(ROTATE_VAULT_KEYS)" \
+		$(if $(ROTATE_SECRETS),--keys "$(ROTATE_SECRETS)",--keys "$(ROTATE_VAULT_KEYS)"); \
+	$(MAKE) --no-print-directory $(ROTATE_APPLY) HOST="$$host"
