@@ -12,9 +12,9 @@
 - name: Resolve which per-host user passwords to generate
   ansible.builtin.set_fact:
     pve_user_secrets: >-
-      {{ ([{'var': 'vault_host_admin_password', 'type': 'hex', 'length': 24}]
+      {{ ([{'var': 'vault_user_admin_pam_password', 'type': 'hex', 'length': 24}]
           if (users.admin.create | default(false) | bool) else [])
-         + ([{'var': 'vault_host_iac_password', 'type': 'hex', 'length': 24}]
+         + ([{'var': 'vault_user_iac_pam_password', 'type': 'hex', 'length': 24}]
             if (users.iac.ssh.public_key | default('', true) | string | length == 0) else []) }}
 
 - name: Ensure per-host user secrets exist in the encrypted vault
@@ -43,7 +43,7 @@
     msg: >-
       users.iac.ssh.public_key is unset and sshd.PasswordAuthentication is "yes", so
       password authentication stays enabled: the 'iac' user logs in with its
-      generated password only (vault_host_iac_password). Setting a key is
+      generated password only (vault_user_iac_pam_password). Setting a key is
       recommended.
   when:
     - sshd_cfg.PasswordAuthentication | default("no") | string == "yes"
@@ -109,7 +109,7 @@
     create_home: true
     home: /home/iac
     password: >-
-      {{ (vault_host_iac_password | password_hash('sha512'))
+      {{ (vault_user_iac_pam_password | password_hash('sha512'))
          if (users.iac.ssh.public_key | default('', true) | string | length == 0) else omit }}
     update_password: on_create
   no_log: true
@@ -187,7 +187,7 @@
         home: "/home/{{ users_admin_username }}"
         groups: "{{ users.admin.groups | default('sudo', true) }}"
         append: true
-        password: "{{ vault_host_admin_password | password_hash('sha512') }}"
+        password: "{{ vault_user_admin_pam_password | password_hash('sha512') }}"
         update_password: on_create
       no_log: true
 

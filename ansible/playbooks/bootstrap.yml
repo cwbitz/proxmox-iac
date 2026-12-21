@@ -93,7 +93,7 @@
           Host '{{ probe_result.probe_host }}': no working SSH credential. Tried
           the 'iac' user (password, then SSH-agent key with sudo) and 'root'
           (password, then SSH-agent key). Load the keys into the SSH agent
-          (`ssh-add`) or set vault_host_root_password in
+          (`ssh-add`) or set vault_user_root_pam_password in
           host_vars/<host>/vault.yml (`make edit`), then re-run.
         success_msg: "{{ probe_result.probe_host }}: connecting as {{ probe_result.stdout | trim }}"
       loop: "{{ pve_probe.results }}"

@@ -179,7 +179,7 @@ bootstrap: vault-init rebuild-reset validate-knobs install hostkeys agent-prepar
 	@test -n "$(DEPLOY_HOSTS)" || { echo "ERROR: every host is is_test_host: true; pass HOST=<name> to target a test host deliberately." >&2; exit 1; }
 	@echo ""
 	@echo "!! Bootstrap probes each PVE host: root password -> root agent key -> iac password -> iac agent key"
-	@echo "!! Root PASSWORD (fresh host): vault_host_root_password in host_vars/<host>/vault.yml"
+	@echo "!! Root PASSWORD (fresh host): vault_user_root_pam_password in host_vars/<host>/vault.yml"
 	@echo "!! KEY auth uses the Keychain ssh-agent (started automatically when needed)"
 	@echo ""
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/bootstrap.yml $(ANSIBLE_FLAGS)
@@ -559,7 +559,7 @@ ROTATE_SECRETS := $(strip $(subst $(comma), ,$(SECRET)) $(ROTATE_POSITIONAL))
 ifneq ($(filter rotate,$(MAKECMDGOALS)),)
 $(foreach secret,$(ROTATE_POSITIONAL),$(eval $(secret):; @:))
 endif
-ROTATE_VAULT_KEYS := vault_honk_ui_secret vault_host_admin_password vault_host_iac_password vault_nut_admin_password vault_nut_slave_password vault_pbs_backup_password vault_pve_exporter_token_secret
+ROTATE_VAULT_KEYS := vault_honk_ui_secret vault_user_admin_pam_password vault_user_iac_pam_password vault_nut_admin_password vault_nut_slave_password vault_pbs_backup_password vault_pve_exporter_token_secret
 ROTATE_APPLY := pve
 
 .PHONY: rotate
