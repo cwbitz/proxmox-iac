@@ -8,9 +8,16 @@
 - name: ZFS ARC
   ansible.builtin.include_tasks: arc.yml
 
+- name: Check the ZFS share service units
+  ansible.builtin.stat:
+    path: "/lib/systemd/system/{{ item if item.endswith('.service') else item ~ '.service' }}"
+  loop: "{{ zfs_cfg.services }}"
+  register: vm_zfs_share_units
+
 - name: Ensure the ZFS share services are enabled and running
   ansible.builtin.systemd:
-    name: "{{ item }}"
+    name: "{{ item.item }}"
     enabled: true
     state: started
-  loop: "{{ zfs_cfg.services }}"
+  loop: "{{ vm_zfs_share_units.results }}"
+  when: item.stat.exists

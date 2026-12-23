@@ -4,6 +4,7 @@
     argv: [uname, -r]
   register: honk_kernel_release
   changed_when: false
+  check_mode: false
 
 - name: Assert honk's kernel requirement
   ansible.builtin.assert:
@@ -19,6 +20,7 @@
   register: honk_bpffs
   changed_when: false
   failed_when: false
+  check_mode: false
 
 - name: Mount bpffs
   ansible.builtin.command:
@@ -64,6 +66,7 @@
     owner: root
     group: root
     mode: "0644"
+    timeout: 120
 
 - name: Unpack the honk release archive
   ansible.builtin.unarchive:
@@ -71,6 +74,7 @@
     dest: /usr/local/src
     remote_src: true
     creates: "/usr/local/src/{{ honk_cfg.archive_dir }}/honk-core"
+  when: not ansible_check_mode
 
 - name: Install the honk-core binary
   ansible.builtin.copy:
@@ -81,6 +85,7 @@
     group: root
     mode: "0755"
   notify: Restart honk
+  when: not ansible_check_mode
 
 - name: Render the transit netplan stanza
   ansible.builtin.template:
@@ -102,6 +107,7 @@
   ansible.builtin.command:
     argv: [ip, -o, link, show, "{{ honk_cfg.lan_interface }}"]
   changed_when: false
+  when: not ansible_check_mode
 
 - name: Require the transit address to be assigned
   ansible.builtin.command:
@@ -109,6 +115,7 @@
   register: honk_transit_addr
   changed_when: false
   failed_when: honk_cfg.transit_address not in honk_transit_addr.stdout
+  when: not ansible_check_mode
 
 - name: Set the primary default route metric
   ansible.builtin.lineinfile:
@@ -153,6 +160,7 @@
   ansible.builtin.command:
     argv: [ip, -o, link, show, "{{ honk_cfg.egress_interface }}"]
   changed_when: false
+  when: not ansible_check_mode
 
 - name: Require the egress address to be assigned
   ansible.builtin.command:
@@ -160,6 +168,7 @@
   register: honk_egress_addr
   changed_when: false
   failed_when: honk_cfg.egress_address not in honk_egress_addr.stdout
+  when: not ansible_check_mode
 
 - name: Require the egress default route
   ansible.builtin.command:
@@ -167,13 +176,15 @@
   register: honk_egress_route
   changed_when: false
   failed_when: honk_cfg.egress_interface not in honk_egress_route.stdout
+  when: not ansible_check_mode
 
 - name: Require the management route through the primary gateway
   ansible.builtin.command:
-    argv: [ip, -4, route, get, 10.0.10.1]
+    argv: [ip, -4, route, get, "{{ honk_cfg.management_network.split('/')[0] }}"]
   register: honk_management_route
   changed_when: false
   failed_when: honk_cfg.primary_gateway not in honk_management_route.stdout
+  when: not ansible_check_mode
 
 - name: Check the layered honk configuration directory
   ansible.builtin.stat:
@@ -263,7 +274,7 @@
 
 - name: Download missing honk geodata assets
   ansible.builtin.get_url:
-    url: "{{ honk_cfg.geodata_base_url }}/{{ item }}.dat"
+    url: "{{ honk_geodata_base_url }}/{{ item }}.dat"
     dest: "/usr/share/honk/{{ item }}.dat"
     owner: root
     group: root
@@ -271,10 +282,12 @@
     force: false
     timeout: 60
   loop: [geoip, geosite]
-  when: >-
-    honk_geodata_stat.results
-    | selectattr('item', 'equalto', '/usr/share/honk/' ~ item ~ '.dat')
-    | selectattr('stat.exists') | list | length == 0
+  when:
+    - not ansible_check_mode
+    - >-
+      honk_geodata_stat.results
+      | selectattr('item', 'equalto', item)
+      | selectattr('stat.exists') | list | length == 0
   notify: Restart honk
 
 - name: Verify the honk geodata assets
@@ -295,6 +308,7 @@
   loop: "{{ honk_geodata_files.results }}"
   loop_control:
     label: "{{ item.item }}"
+  when: not ansible_check_mode
 
 - name: Render the honk systemd unit
   ansible.builtin.template:
@@ -330,12 +344,21 @@
     mode: "0644"
   register: honk_egress_nat_unit
 
+- name: Check the honk unit files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/systemd/system/honk-egress-nat.service
+    - /etc/systemd/system/honk-core.service
+  register: honk_unit_files
+
 - name: Enable and start the honk egress SNAT
   ansible.builtin.systemd:
     name: honk-egress-nat
     enabled: true
     state: "{{ 'restarted' if (honk_egress_nat is changed or honk_egress_nat_unit is changed) else 'started' }}"
     daemon_reload: true
+  when: honk_unit_files.results[0].stat.exists
 
 - name: Enable and start honk
   ansible.builtin.systemd:
@@ -343,7 +366,9 @@
     enabled: true
     state: started
     daemon_reload: true
-  when: honk_cfg.enabled | bool
+  when:
+    - honk_cfg.enabled | bool
+    - honk_unit_files.results[1].stat.exists
 
 - name: Stop and disable honk
   ansible.builtin.systemd:
@@ -351,19 +376,25 @@
     enabled: false
     state: stopped
     daemon_reload: true
-  when: not (honk_cfg.enabled | bool)
+  when:
+    - not (honk_cfg.enabled | bool)
+    - honk_unit_files.results[1].stat.exists
 
 - name: Read the honk version
   ansible.builtin.command:
     argv: [/usr/local/bin/honk-core, --version]
   register: honk_version
   changed_when: false
-  when: honk_cfg.enabled | bool
+  when:
+    - honk_cfg.enabled | bool
+    - not ansible_check_mode
 
 - name: Report the honk version
   ansible.builtin.debug:
     msg: "{{ honk_version.stdout }}"
-  when: honk_cfg.enabled | bool
+  when:
+    - honk_cfg.enabled | bool
+    - not ansible_check_mode
 
 - name: Require honk to be running
   ansible.builtin.command:
@@ -371,4 +402,6 @@
   register: honk_active
   changed_when: false
   failed_when: honk_active.stdout | trim != 'active'
-  when: honk_cfg.enabled | bool
+  when:
+    - honk_cfg.enabled | bool
+    - not ansible_check_mode

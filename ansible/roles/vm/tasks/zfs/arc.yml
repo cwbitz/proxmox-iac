@@ -11,8 +11,11 @@
     src: /sys/module/zfs/parameters/zfs_arc_max
   register: vm_arc_live
   changed_when: false
+  when: not ansible_check_mode
 
 - name: Apply the ARC cap at runtime
   ansible.builtin.shell: "echo {{ zfs_cfg.zfs_arc_max }} > /sys/module/zfs/parameters/zfs_arc_max"
-  when: (vm_arc_live.content | b64decode | trim) != (zfs_cfg.zfs_arc_max | string)
+  when:
+    - not ansible_check_mode
+    - (vm_arc_live.content | b64decode | trim) != (zfs_cfg.zfs_arc_max | string)
   changed_when: true
