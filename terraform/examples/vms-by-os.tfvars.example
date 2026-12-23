@@ -8,12 +8,16 @@
 #
 # PVE-backed keys mirror raw PVE VM config fields:
 #   vmid, node, cores, memory, balloon, scsihw, scsi0, net0..net3, ipconfig0,
-#   nameserver, searchdomain, ciuser, cipassword, sshkeys, tags, onboot,
-#   startup (`order=<n>`), agent, machine, cpu, bios, vga, serial0, tpmstate0,
-#   ostype. Project-only extensions: image/nixos, groups/shell/uid/gid,
-#   iac_sshkeys/root_sshkeys, PermitRootLogin, sshd_hardening_enabled,
-#   node_exporter, upgrade_policy/blacklist/time, swap_size_gb, packages,
-#   extra_runcmd, secure_boot, passthrough/hostpci, backup/backup_enabled.
+#   nameserver, searchdomain, tags, onboot, startup (`order=<n>`), agent,
+#   machine, cpu, bios, vga, serial0, tpmstate0, ostype. Guest identity/policy
+#   follow the shared iac `users` schema: `users.admin.username` / `password` /
+#   `ssh.public_key` / uid/gid/groups/shell, `users.root.password` /
+#   `ssh.public_key` (Terraform does not create the `iac` account; each iac
+#   project provisions its own), and per-VM `sshd.<directive>`
+#   (PermitRootLogin/PasswordAuthentication/KbdInteractiveAuthentication).
+#   Project-only extensions: image/nixos, node_exporter,
+#   upgrade_policy/blacklist/time, swap_size_gb, packages, extra_runcmd,
+#   secure_boot, passthrough/hostpci, backup.
 #
 # Image keys come from the `vm_images` catalog in terraform/stacks/cluster/images.tf:
 #   method "import" = official uncompressed qcow2, imported directly
@@ -24,7 +28,7 @@
 #     Suggested minimums below.
 #   * node MUST be a key of the pve-role-generated `nodes` map.
 #   * omit ipconfig0 (or set ip = "dhcp") for DHCP; set both ip and gw for static.
-#   * passwords (cipassword / root_password) are hashed by Terraform; the snippet
+#   * passwords (`users.<role>.password`) are hashed by Terraform; the snippet
 #     stores only the SHA-512 crypt hash.
 #   * `packages` overrides the per-OS-family default bootstrap package list.
 #   * prometheus-node-exporter is installed+enabled by default for every
@@ -34,28 +38,33 @@
 #     net0={ model="virtio", bridge="vmbr0" }, scsihw="virtio-scsi-pci",
 #     scsi0.discard="on", scsi0.iothread=false, scsi0.ssd=false.
 #   * `tags` is OPTIONAL; every entry here uses ["role-demo", "env-dev"].
+#   * Every VM sets its own `sshd` (no default in `vm_defaults`). Terraform
+#     does not create the `iac` account; each iac project does.
 # ============================================================================
 
 # --- Global settings (shown here for context; usually set once) --------------
 # insecure           = true
 # image_storage      = "local"          # PVE storage with Import + Iso content
 # snippet_storage    = "local"          # PVE storage with Snippets content
-# timezone           = "Asia/Shanghai"
-# ntp_servers        = []               # e.g. ["ntp.aliyun.com"]
-# vm_mirrors = { package = { apt = "ustc", pacman = "ustc", suse = "ustc", rhel = "ustc", freebsd = "" } }
-# ciuser             = "admin"          # raw PVE ciuser; empty => no admin user
-# cipassword         = "CHANGE_ME_STRONG_PASSWORD"
-# root_password      = "CHANGE_ME_STRONG_PASSWORD"
-# uid = 5000                            # shared data identity; matches host admin
-# gid = 5000                            # its primary GID
 # vm_defaults = {
-#   groups                 = ["sudo"]
-#   shell                  = "/bin/bash"
-#   sshkeys                = "~/.ssh/id_ed25519.pub"
-#   iac_sshkeys            = "~/.ssh/id_ed25519_iac.pub"
-#   root_sshkeys           = "~/.ssh/id_ed25519.pub"
-#   PermitRootLogin        = "prohibit-password" # or "no"
-#   sshd_hardening_enabled = true
+#   timezone    = "Asia/Shanghai"
+#   ntp_servers = []                    # e.g. ["ntp.aliyun.com"]
+#   vm_mirrors = { package = { apt = "ustc", pacman = "ustc", suse = "ustc", rhel = "ustc", freebsd = "" } }
+#   users = {
+#     root = {
+#       password = "CHANGE_ME_STRONG_PASSWORD"
+#       ssh      = { public_key = "~/.ssh/id_ed25519.pub" }
+#     }
+#     admin = {
+#       username = "admin"          # empty => no admin user
+#       password = "CHANGE_ME_STRONG_PASSWORD"
+#       ssh      = { public_key = "~/.ssh/id_ed25519.pub" }
+#       uid      = 5000             # shared data identity; matches host admin
+#       gid      = 5000             # its primary GID
+#       groups   = ["sudo"]
+#       shell    = "/bin/bash"
+#     }
+#   }
 #   nameserver             = "192.0.2.1"
 #   searchdomain           = "internal"
 #   vga                    = "std"
@@ -63,7 +72,7 @@
 #   node_exporter          = true
 # }
 # vm_backup_defaults = {
-#   enabled       = true
+#   enable        = true
 #   storage       = "pbs-local"
 #   schedule      = "02:00"
 #   mode          = "snapshot"
@@ -86,6 +95,11 @@ vms = {
     tags      = ["role-demo", "env-dev"]
     onboot    = false
     startup   = "order=0"
+    sshd = {
+      PermitRootLogin              = "no"
+      PasswordAuthentication       = "no"
+      KbdInteractiveAuthentication = "no"
+    }
     # ipconfig0 = { ip = "192.0.2.101/24", gw = "192.0.2.1" }
   }
 

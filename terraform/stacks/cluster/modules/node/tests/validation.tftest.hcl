@@ -23,16 +23,27 @@ variables {
   node            = { host = "192.0.2.10", storage = "local-lvm" }
   image_storage   = "local"
   snippet_storage = "local"
-  timezone        = "UTC"
-  ntp_servers     = []
-  vm_mirrors = {
-    package         = { apt = "", pacman = "", suse = "", rhel = "", freebsd = "" }
-    docker_registry = []
-    github          = ""
+  vm_defaults = {
+    timezone    = "UTC"
+    ntp_servers = []
+    vm_mirrors = {
+      package = {
+        apt     = ""
+        pacman  = ""
+        suse    = ""
+        rhel    = ""
+        freebsd = ""
+      }
+      docker_registry = []
+      github          = ""
+    }
+    users = {
+      admin = {
+        username = "admin"
+        password = "change-me"
+      }
+    }
   }
-  ciuser      = "admin"
-  cipassword  = "change-me"
-  vm_defaults = {}
   images = {
     "debian-13-generic" = {
       os        = "debian"
@@ -53,6 +64,53 @@ variables {
 
 run "valid_config_plans" {
   command = plan
+}
+
+run "renders_admin_uid_gid_for_every_os_family" {
+  command = plan
+  variables {
+    images = {
+      debian  = { os = "debian", method = "import", url = "https://example.invalid/d.qcow2", file_name = "d.qcow2" }
+      kali    = { os = "kali", method = "import", url = "https://example.invalid/k.qcow2", file_name = "k.qcow2" }
+      rhel    = { os = "rhel", method = "import", url = "https://example.invalid/r.qcow2", file_name = "r.qcow2" }
+      suse    = { os = "suse", method = "import", url = "https://example.invalid/s.qcow2", file_name = "s.qcow2" }
+      arch    = { os = "arch", method = "import", url = "https://example.invalid/a.qcow2", file_name = "a.qcow2" }
+      freebsd = { os = "freebsd", method = "import", url = "https://example.invalid/f.qcow2", file_name = "f.qcow2" }
+      windows = { os = "windows", method = "import", url = "https://example.invalid/w.qcow2", file_name = "w.qcow2" }
+    }
+    vms = {
+      debian  = { vmid = 101, node = "pve-test", image = "debian" }
+      kali    = { vmid = 102, node = "pve-test", image = "kali" }
+      rhel    = { vmid = 103, node = "pve-test", image = "rhel" }
+      suse    = { vmid = 104, node = "pve-test", image = "suse" }
+      arch    = { vmid = 105, node = "pve-test", image = "arch" }
+      freebsd = { vmid = 106, node = "pve-test", image = "freebsd" }
+      windows = { vmid = 107, node = "pve-test", image = "windows" }
+      nixos   = { vmid = 108, node = "pve-test", nixos = {} }
+    }
+  }
+}
+
+run "accepts_partial_per_vm_overrides" {
+  command = plan
+  variables {
+    vms = {
+      vm1 = {
+        vmid        = 100
+        node        = "pve-test"
+        image       = "debian-13-generic"
+        tags        = ["role-test", "env-dev"]
+        timezone    = "Asia/Shanghai"
+        ntp_servers = ["192.0.2.123"]
+        vm_mirrors  = { package = { apt = "https://mirror.example.invalid" } }
+        users = {
+          admin = { ssh = { public_key = "" } }
+          root  = { password = "change-me" }
+        }
+        sshd = { PermitRootLogin = "no" }
+      }
+    }
+  }
 }
 
 run "rejects_both_image_and_nixos" {
@@ -195,12 +253,23 @@ run "accepts_raw_cloud_init_and_backup_keys" {
         ipconfig0    = { ip = "192.0.2.21/24", gw = "192.0.2.1" }
         nameserver   = "192.0.2.1"
         searchdomain = "internal"
-        ciuser       = "admin"
-        cipassword   = "change-me"
-        sshkeys      = ""
-        onboot       = true
-        startup      = "order=10"
-        tags         = ["role-test", "env-dev"]
+        users = {
+          admin = {
+            username = "admin"
+            password = "change-me"
+            ssh = {
+              public_key = ""
+            }
+          }
+        }
+        sshd = {
+          PermitRootLogin              = "no"
+          PasswordAuthentication       = "no"
+          KbdInteractiveAuthentication = "no"
+        }
+        onboot  = true
+        startup = "order=10"
+        tags    = ["role-test", "env-dev"]
         backup = {
           storage  = "pbs-local"
           schedule = "02:00"

@@ -7,6 +7,7 @@ disable_root: false
 
 users:
   - name: ${admin_user}
+    primary_group: ${admin_user}
     groups: [${admin_groups}]
     uid: ${admin_uid}
     shell: ${shell}
@@ -17,14 +18,6 @@ users:
     ssh_authorized_keys:
       - ${admin_ssh_key}
 %{ endif }
-%{ if iac_ssh_key != "" }
-  - name: iac
-    uid: 6000
-    shell: /bin/bash
-    lock_passwd: true
-    ssh_authorized_keys:
-      - ${iac_ssh_key}
-%{ endif }
   - name: root
     lock_passwd: false
     hashed_passwd: "${root_password_hash}"
@@ -33,19 +26,14 @@ users:
       - ${root_ssh_key}
 %{ endif }
 
-%{ if hardening || length(docker_registry_mirrors) > 0 || github_mirror != "" || iac_ssh_key != "" }
+%{ if hardening || length(docker_registry_mirrors) > 0 || github_mirror != "" }
 write_files:
-%{ if iac_ssh_key != "" }
-  - path: /etc/sudoers.d/iac
-    permissions: "0440"
-    content: |
-      iac ALL=(ALL) NOPASSWD:ALL
-%{ endif }
 %{ if hardening }
   - path: /etc/ssh/sshd_config.d/99-security-hardening.conf
     content: |
-      PasswordAuthentication no
       PermitRootLogin ${permit_root_login}
+      PasswordAuthentication ${password_authentication}
+      KbdInteractiveAuthentication ${kbd_interactive_authentication}
 %{ endif }
 %{ if length(docker_registry_mirrors) > 0 }
   # Docker Hub registry mirrors (global vm_docker_registry_mirrors).
@@ -63,6 +51,7 @@ write_files:
 %{ endif }
 
 bootcmd:
+  - [cloud-init-per, once, admin-group, sh, -c, 'if [ -n "${admin_user}" ]; then if getent group "${admin_user}" >/dev/null 2>&1; then groupmod -g ${admin_gid} "${admin_user}"; else groupadd -g ${admin_gid} "${admin_user}"; fi; fi']
   - [cloud-init-per, once, ensure-growpart, sh, -c, 'command -v growpart >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq cloud-guest-utils) >/dev/null 2>&1 || true']
 
 runcmd:

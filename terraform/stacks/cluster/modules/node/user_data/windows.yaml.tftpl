@@ -9,6 +9,8 @@
 #
 # Supported directives (cloudbase-init subset): write_files, set_timezone,
 # set_hostname, ntp, groups, users, runcmd.
+# Windows accounts use SIDs; POSIX uid/gid do not apply and are not rendered in
+# the cloudbase-init user payload.
 set_hostname: ${hostname}
 set_timezone: ${timezone}
 %{ if length(ntp_servers) > 0 }

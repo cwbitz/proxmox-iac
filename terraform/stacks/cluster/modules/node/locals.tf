@@ -9,32 +9,14 @@ locals {
   # use explicit null checks here).
   vm_admin = {
     for name, vm in var.vms : name => {
-      admin_user            = vm.ciuser != null ? vm.ciuser : var.ciuser
-      admin_password        = vm.cipassword != null ? vm.cipassword : var.cipassword
+      admin_user            = try(vm.users.admin.username, null) != null ? vm.users.admin.username : var.vm_defaults.users.admin.username
+      admin_password        = sensitive(try(vm.users.admin.password, null) != null ? vm.users.admin.password : var.vm_defaults.users.admin.password)
       admin_groups          = local.vm_admin_groups[name]
-      admin_uid             = vm.uid != null ? vm.uid : var.uid
-      admin_gid             = vm.gid != null ? vm.gid : var.gid
+      admin_uid             = try(vm.users.admin.uid, null) != null ? vm.users.admin.uid : var.vm_defaults.users.admin.uid
+      admin_gid             = try(vm.users.admin.gid, null) != null ? vm.users.admin.gid : var.vm_defaults.users.admin.gid
       shell                 = local.vm_shell[name]
-      admin_ssh_pubkey_file = vm.sshkeys != null ? vm.sshkeys : (var.vm_defaults.sshkeys != null ? var.vm_defaults.sshkeys : "")
+      admin_ssh_pubkey_file = try(vm.users.admin.ssh.public_key, null) != null ? vm.users.admin.ssh.public_key : var.vm_defaults.users.admin.ssh.public_key
     }
-  }
-
-  # Effective IAC automation identity per VM: the guest layer connects as this
-  # account (uid/gid 6000, NOPASSWD sudo). Per-VM override > shared default >
-  # "" (no iac user). The public key is resolved to its contents at plan time.
-  vm_iac = {
-    for name, vm in var.vms : name => {
-      iac_ssh_pubkey_file = vm.iac_sshkeys != null ? vm.iac_sshkeys : (var.vm_defaults.iac_sshkeys != null ? var.vm_defaults.iac_sshkeys : "")
-    }
-  }
-  vm_iac_ssh_pubkey = {
-    for name, iac in local.vm_iac : name => iac.iac_ssh_pubkey_file != "" ? trimspace(file(iac.iac_ssh_pubkey_file)) : ""
-  }
-  # The iac user is rendered by the Debian-family cloud-init templates (the
-  # families the apt/systemd guest layer supports). Other families ignore the
-  # key, so it must not count as an authorized key for sshd hardening.
-  vm_iac_supported = {
-    for name, vm in var.vms : name => contains(["debian", "kali"], local.vm_os[name])
   }
 
   # Effective image selection per VM. A VM sets EITHER `image` (a `vm_images`
@@ -83,8 +65,9 @@ locals {
     )
   }
 
-  # Per-family defaults (groups / shell / base packages). A per-VM `packages`
-  # override or a fleet-wide `vm_defaults.groups` / `shell` win.
+  # Per-family defaults (groups / shell / base packages). A per-VM
+  # `users.admin.groups` / `users.admin.shell` override or the shared
+  # `users.admin.*` default wins.
   os_family = {
     debian = {
       groups   = ["sudo"]
@@ -146,16 +129,16 @@ locals {
 
   vm_admin_groups = {
     for name, vm in var.vms : name => (
-      vm.groups != null
-      ? vm.groups
-      : (var.vm_defaults.groups != null ? var.vm_defaults.groups : local.os_family[local.vm_os[name]].groups)
+      try(vm.users.admin.groups, null) != null
+      ? vm.users.admin.groups
+      : (var.vm_defaults.users.admin.groups != null ? var.vm_defaults.users.admin.groups : local.os_family[local.vm_os[name]].groups)
     )
   }
   vm_shell = {
     for name, vm in var.vms : name => (
-      vm.shell != null
-      ? vm.shell
-      : (var.vm_defaults.shell != null ? var.vm_defaults.shell : local.os_family[local.vm_os[name]].shell)
+      try(vm.users.admin.shell, null) != null
+      ? vm.users.admin.shell
+      : (var.vm_defaults.users.admin.shell != null ? var.vm_defaults.users.admin.shell : local.os_family[local.vm_os[name]].shell)
     )
   }
   vm_packages = {
@@ -166,25 +149,45 @@ locals {
     )
   }
 
+  # Effective guest-wide defaults per VM: per-VM override > vm_defaults.
+  vm_timezone = {
+    for name, vm in var.vms : name => vm.timezone != null ? vm.timezone : var.vm_defaults.timezone
+  }
+  vm_ntp_servers = {
+    for name, vm in var.vms : name => vm.ntp_servers != null ? vm.ntp_servers : var.vm_defaults.ntp_servers
+  }
+  vm_mirrors = {
+    for name, vm in var.vms : name => {
+      package = {
+        apt     = try(vm.vm_mirrors.package.apt, null) != null ? vm.vm_mirrors.package.apt : var.vm_defaults.vm_mirrors.package.apt
+        pacman  = try(vm.vm_mirrors.package.pacman, null) != null ? vm.vm_mirrors.package.pacman : var.vm_defaults.vm_mirrors.package.pacman
+        suse    = try(vm.vm_mirrors.package.suse, null) != null ? vm.vm_mirrors.package.suse : var.vm_defaults.vm_mirrors.package.suse
+        rhel    = try(vm.vm_mirrors.package.rhel, null) != null ? vm.vm_mirrors.package.rhel : var.vm_defaults.vm_mirrors.package.rhel
+        freebsd = try(vm.vm_mirrors.package.freebsd, null) != null ? vm.vm_mirrors.package.freebsd : var.vm_defaults.vm_mirrors.package.freebsd
+      }
+      docker_registry = try(vm.vm_mirrors.docker_registry, null) != null ? vm.vm_mirrors.docker_registry : var.vm_defaults.vm_mirrors.docker_registry
+      github          = try(vm.vm_mirrors.github, null) != null ? vm.vm_mirrors.github : var.vm_defaults.vm_mirrors.github
+    }
+  }
+
   # Resolve the public-key file to its contents (empty => no key on the VM).
-  # `sshkeys` is the ADMIN user's key (root has root_sshkeys).
+  # `users.admin.ssh.public_key` is the ADMIN user's key (root has
+  # `users.root.ssh.public_key`).
   vm_ssh_pubkey = {
     for name, admin in local.vm_admin : name => admin.admin_ssh_pubkey_file != "" ? trimspace(file(admin.admin_ssh_pubkey_file)) : ""
   }
 
-  # Effective root identity per VM: per-VM `root_password` / `root_sshkeys`
-  # > shared `root_password` / `vm_defaults.root_sshkeys` > "" (NO fallback
-  # to the admin key). Each identity only uses the key the operator explicitly
-  # gave it; a missing key is simply not installed (and warned about below).
+  # Effective root identity per VM: per-VM `users.root`
+  # > vm_defaults.users.root > "" (NO fallback to the admin key). Each identity
+  # only uses the key the operator explicitly gave it; a missing key is simply
+  # not installed (and warned about below).
   vm_root = {
     for name, vm in var.vms : name => {
-      root_password = vm.root_password != null ? vm.root_password : var.root_password
+      root_password = sensitive(try(vm.users.root.password, null) != null ? vm.users.root.password : var.vm_defaults.users.root.password)
       root_ssh_pubkey_file = (
-        vm.root_sshkeys != null
-        ? vm.root_sshkeys
-        : (var.vm_defaults.root_sshkeys != null
-          ? var.vm_defaults.root_sshkeys
-        : "")
+        try(vm.users.root.ssh.public_key, null) != null
+        ? vm.users.root.ssh.public_key
+        : var.vm_defaults.users.root.ssh.public_key
       )
     }
   }
@@ -193,9 +196,17 @@ locals {
     for name, root in local.vm_root : name => root.root_ssh_pubkey_file != "" ? trimspace(file(root.root_ssh_pubkey_file)) : ""
   }
 
-  # Effective root SSH login policy per VM (prohibit-password | no).
+  # Effective sshd policy per VM: per-VM override > vm_defaults.sshd default.
+  vm_sshd = {
+    for name, vm in var.vms : name => {
+      PermitRootLogin              = coalesce(try(vm.sshd.PermitRootLogin, null), var.vm_defaults.sshd.PermitRootLogin, "prohibit-password")
+      PasswordAuthentication       = coalesce(try(vm.sshd.PasswordAuthentication, null), var.vm_defaults.sshd.PasswordAuthentication, "no")
+      KbdInteractiveAuthentication = coalesce(try(vm.sshd.KbdInteractiveAuthentication, null), var.vm_defaults.sshd.KbdInteractiveAuthentication, "no")
+    }
+  }
+  # Effective root SSH login policy per VM (yes | prohibit-password | no).
   vm_permit_root_login = {
-    for name, vm in var.vms : name => coalesce(vm.PermitRootLogin, var.vm_defaults.PermitRootLogin, "prohibit-password")
+    for name, policy in local.vm_sshd : name => policy.PermitRootLogin
   }
   vm_root_login_allowed = {
     for name, policy in local.vm_permit_root_login : name => policy != "no"
@@ -208,15 +219,10 @@ locals {
     for name, root in local.vm_root : name => (local.vm_root_login_allowed[name] && local.vm_root_ssh_pubkey[name] != "") ? local.vm_root_ssh_pubkey[name] : ""
   }
 
-  # A VM gets sshd hardening only when it has at least one authorized key
-  # (admin, iac or root); otherwise hardening would lock everyone out.
+  # A VM gets the sshd policy only when it has at least one authorized key
+  # (admin or root); otherwise it would lock everyone out.
   vm_has_key = {
-    for name, admin in local.vm_admin : name => local.vm_ssh_pubkey[name] != "" || (local.vm_iac_supported[name] && local.vm_iac_ssh_pubkey[name] != "") || local.vm_root_key[name] != ""
-  }
-
-  # Effective sshd hardening per VM: per-VM override > shared default > false.
-  vm_harden = {
-    for name, vm in var.vms : name => coalesce(vm.sshd_hardening_enabled, var.vm_defaults.sshd_hardening_enabled, false)
+    for name, admin in local.vm_admin : name => local.vm_ssh_pubkey[name] != "" || local.vm_root_key[name] != ""
   }
 
   # Effective node-exporter toggle per VM: per-VM override > fleet default >
@@ -371,8 +377,7 @@ locals {
   ])
 
   # Effective PBS backup config per VM (null => no backup job). Precedence:
-  # explicit `backup` block > `backup_enabled` (false opts out, true opts in)
-  # > the fleet-wide `vm_backup_defaults.enabled`.
+  # explicit `backup` block > the fleet-wide `vm_backup_defaults.enable`.
   backup_defaults_prune = var.vm_backup_defaults["prune-backups"] != null ? var.vm_backup_defaults["prune-backups"] : {}
   vm_backup = {
     for name, vm in var.vms : name => (
@@ -385,17 +390,15 @@ locals {
         mode         = vm.backup.mode
         compress     = vm.backup.compress
         } : (
-        vm.backup_enabled == false ? null : (
-          (vm.backup_enabled == true || var.vm_backup_defaults.enabled) ? {
-            storage      = var.vm_backup_defaults.storage
-            schedule     = var.vm_backup_defaults.schedule
-            keep_daily   = try(local.backup_defaults_prune["keep-daily"], 7)
-            keep_weekly  = try(local.backup_defaults_prune["keep-weekly"], 4)
-            keep_monthly = try(local.backup_defaults_prune["keep-monthly"], 3)
-            mode         = var.vm_backup_defaults.mode
-            compress     = var.vm_backup_defaults.compress
-          } : null
-        )
+        var.vm_backup_defaults.enable ? {
+          storage      = var.vm_backup_defaults.storage
+          schedule     = var.vm_backup_defaults.schedule
+          keep_daily   = try(local.backup_defaults_prune["keep-daily"], 7)
+          keep_weekly  = try(local.backup_defaults_prune["keep-weekly"], 4)
+          keep_monthly = try(local.backup_defaults_prune["keep-monthly"], 3)
+          mode         = var.vm_backup_defaults.mode
+          compress     = var.vm_backup_defaults.compress
+        } : null
       )
     )
   }
@@ -419,33 +422,34 @@ locals {
       local.vm_os[name] == "none" ? "" : templatefile(
         "${path.module}/user_data/${local.vm_os[name]}.yaml.tftpl",
         {
-          hostname                = name
-          timezone                = var.timezone
-          ntp_servers             = var.ntp_servers
-          mirror_root             = local.vm_package_mirror[name]
-          docker_registry_mirrors = var.vm_mirrors.docker_registry
-          github_mirror           = trimsuffix(var.vm_mirrors.github, "/")
-          rhel_mirror_root        = local.package_mirror["rhel"]
-          rhel_mirror_roots       = {}
-          freebsd_pkg_mirror      = local.package_mirror["freebsd"] == "" ? "" : "${local.package_mirror["freebsd"]}/freebsd-pkg"
-          packages                = local.vm_packages[name]
-          admin_user              = admin.admin_user
-          admin_password          = admin.admin_password
-          admin_uid               = admin.admin_uid
-          admin_gid               = admin.admin_gid
-          admin_password_hash     = local.vm_admin_password_hash[name]
-          admin_groups            = join(", ", admin.admin_groups)
-          admin_groups_json       = jsonencode(admin.admin_groups)
-          shell                   = admin.shell
-          root_password           = local.vm_root[name].root_password
-          root_password_hash      = local.vm_root_password_hash[name]
-          admin_ssh_key           = local.vm_ssh_pubkey[name]
-          iac_ssh_key             = local.vm_iac_ssh_pubkey[name]
-          root_ssh_key            = local.vm_root_key[name]
-          root_login_allowed      = local.vm_root_login_allowed[name]
-          permit_root_login       = local.vm_permit_root_login[name]
-          hardening               = local.vm_has_key[name] && local.vm_harden[name]
-          node_exporter           = local.vm_node_exporter[name]
+          hostname                       = name
+          timezone                       = local.vm_timezone[name]
+          ntp_servers                    = local.vm_ntp_servers[name]
+          mirror_root                    = local.vm_package_mirror[name]
+          docker_registry_mirrors        = local.vm_mirrors[name].docker_registry
+          github_mirror                  = trimsuffix(local.vm_mirrors[name].github, "/")
+          rhel_mirror_root               = trimsuffix(local.vm_mirrors[name].package.rhel, "/")
+          rhel_mirror_roots              = {}
+          freebsd_pkg_mirror             = local.vm_mirrors[name].package.freebsd == "" ? "" : "${trimsuffix(local.vm_mirrors[name].package.freebsd, "/")}/freebsd-pkg"
+          packages                       = local.vm_packages[name]
+          admin_user                     = admin.admin_user
+          admin_password                 = admin.admin_password
+          admin_uid                      = admin.admin_uid
+          admin_gid                      = admin.admin_gid
+          admin_password_hash            = local.vm_admin_password_hash[name]
+          admin_groups                   = join(", ", admin.admin_groups)
+          admin_groups_json              = jsonencode(admin.admin_groups)
+          shell                          = admin.shell
+          root_password                  = local.vm_root[name].root_password
+          root_password_hash             = local.vm_root_password_hash[name]
+          admin_ssh_key                  = local.vm_ssh_pubkey[name]
+          root_ssh_key                   = local.vm_root_key[name]
+          root_login_allowed             = local.vm_root_login_allowed[name]
+          permit_root_login              = local.vm_permit_root_login[name]
+          password_authentication        = local.vm_sshd[name].PasswordAuthentication
+          kbd_interactive_authentication = local.vm_sshd[name].KbdInteractiveAuthentication
+          hardening                      = local.vm_has_key[name]
+          node_exporter                  = local.vm_node_exporter[name]
           # The pinned node_exporter listen address ("" on a DHCP VM: nothing to
           # pin, the distro default 0.0.0.0 stays).
           ip                  = local.vm_ip[name]
@@ -457,26 +461,16 @@ locals {
     )
   }
 
-  # `vm_mirrors.package` carries the mirror base URL per package manager;
-  # "" => that manager keeps its official repositories.
-  package_mirror = {
-    for k, v in var.vm_mirrors.package : k => v == "" ? "" : trimsuffix(v, "/")
-  }
-  # OS family -> package manager.
-  family_package_manager = {
-    debian  = "apt"
-    kali    = "apt"
-    rhel    = "rhel"
-    suse    = "suse"
-    arch    = "pacman"
-    freebsd = "freebsd"
-  }
-  # Per-VM package mirror root ("" for families without a package manager).
+  # Per-VM package mirror base URL ("" => that manager keeps its official
+  # repositories; "" for families without a package manager).
   vm_package_mirror = {
     for name, vm in var.vms : name => (
-      lookup(local.family_package_manager, local.vm_os[name], "") == ""
-      ? ""
-      : local.package_mirror[lookup(local.family_package_manager, local.vm_os[name], "")]
+      contains(["debian", "kali"], local.vm_os[name]) ? trimsuffix(local.vm_mirrors[name].package.apt, "/") :
+      local.vm_os[name] == "arch" ? trimsuffix(local.vm_mirrors[name].package.pacman, "/") :
+      local.vm_os[name] == "rhel" ? trimsuffix(local.vm_mirrors[name].package.rhel, "/") :
+      local.vm_os[name] == "suse" ? trimsuffix(local.vm_mirrors[name].package.suse, "/") :
+      local.vm_os[name] == "freebsd" ? trimsuffix(local.vm_mirrors[name].package.freebsd, "/") :
+      ""
     )
   }
 
@@ -616,24 +610,24 @@ locals {
 
 # --- Key/credential warnings (non-fatal) --------------------------------------
 # Each identity uses ONLY the key the operator explicitly configured for it (no
-# admin -> root fallback). When sshd hardening (key-only login) is enabled but a
-# configured identity has no key, the key is ignored AND we surface a check
-# warning so the operator knows that login path will be unreachable. Check
-# failures do not block plan/apply.
+# admin -> root fallback). When the guest sshd policy is active (the VM has at
+# least one authorized key) but a configured identity has no key, we surface a
+# check warning so the operator knows that login path will be unreachable.
+# Check failures do not block plan/apply.
 check "explicit_ssh_keys" {
   assert {
     condition = alltrue([
       for name, vm in var.vms :
-      !local.vm_harden[name] || local.vm_os[name] == "none" || local.vm_admin[name].admin_user == "" || local.vm_ssh_pubkey[name] != ""
+      !local.vm_has_key[name] || local.vm_os[name] == "none" || local.vm_admin[name].admin_user == "" || local.vm_ssh_pubkey[name] != ""
     ])
-    error_message = "sshd hardening (key-only login) is enabled, but a VM configures an admin user without `sshkeys`. No key is installed (there is no fallback) and password logins are disabled — that admin user will be unreachable over SSH."
+    error_message = "The guest sshd policy is applied because the VM has an authorized key, but its admin user has no `users.admin.ssh.public_key`. No key is installed (there is no fallback) and password logins may be disabled — that admin user will be unreachable over SSH."
   }
   assert {
     condition = alltrue([
       for name, vm in var.vms :
-      !local.vm_harden[name] || local.vm_os[name] == "none" || !local.vm_root_login_allowed[name] || local.vm_root_key[name] != ""
+      !local.vm_has_key[name] || local.vm_os[name] == "none" || !local.vm_root_login_allowed[name] || local.vm_root_key[name] != "" || local.vm_root[name].root_password != ""
     ])
-    error_message = "sshd hardening (key-only login) is enabled with root SSH allowed, but a VM has no `root_sshkeys`. Root gets no authorized key (no fallback to the admin key); root stays console/sudo only."
+    error_message = "The guest sshd policy allows root SSH login, but the VM has neither `users.root.ssh.public_key` nor `users.root.password`. Root gets no authorized credential (no fallback to the admin key); root stays console/sudo only."
   }
 }
 
