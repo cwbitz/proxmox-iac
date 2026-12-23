@@ -188,7 +188,7 @@ pve: bootstrap ## Converge the PVE host: baseline, guarded upgrade, NUT and PBS;
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml $(ANSIBLE_FLAGS)
 
 
-configure: ## Apply the guest runtime modules over SSH; HOST=<name> selects the PVE hosts whose guests to configure
+configure: vault-init agent-prepare ## Apply the guest runtime modules over SSH; HOST=<name> selects the PVE hosts whose guests to configure
 	@set -e; \
 	export VMS_UNIT_DIRS='$(CURDIR)/$(UNIT_DIR)' VMS_NODE_HOST_MAP='$(VMS_NODE_HOST_MAP)' VMS_HOST_VARS_DIR='$(CURDIR)/$(ANS_DIR)/inventory/host_vars'; \
 	if [ -n "$(HOST)" ]; then \
@@ -202,7 +202,7 @@ configure: ## Apply the guest runtime modules over SSH; HOST=<name> selects the 
 		test -n "$$guests" || { echo "ERROR: the dynamic VM inventory has no guests (check host_vars/<pve_host>/vms/<guest>/main.yml)." >&2; exit 1; }; \
 		limit=""; \
 	fi; \
-	$(ANS_PLAY) -i $(INV) -i $(VMS_INVENTORY) $(ANS_DIR)/playbooks/vms.yml $$limit
+	$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) -i $(VMS_INVENTORY) $(ANS_DIR)/playbooks/vms.yml $$limit
 
 keychain-fetch:
 	@set -e; \
