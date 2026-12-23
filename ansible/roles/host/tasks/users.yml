@@ -1,7 +1,35 @@
 ---
-- name: Resolve the admin OS username from the PVE userid
+- name: Resolve the admin OS username
   ansible.builtin.set_fact:
-    users_admin_username: "{{ (users.admin.userid | default('', true) | string).split('@')[0] }}"
+    users_admin_username: >-
+      {{ ((users | default({}, true)).get('admin', {}) or {}).get('username', '')
+         | default('', true) | string | trim }}
+
+- name: Check whether the iac OS account already exists
+  ansible.builtin.getent:
+    database: passwd
+    key: iac
+    fail_key: false
+  register: host_iac_lookup
+  check_mode: false
+
+- name: Check whether the admin OS account already exists
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ users_admin_username }}"
+    fail_key: false
+  register: host_admin_lookup
+  check_mode: false
+  when: users_admin_username | default('', true) | string | trim | length > 0
+
+- name: Record whether the iac and admin OS accounts already exist
+  ansible.builtin.set_fact:
+    host_iac_exists: >-
+      {{ 'iac' in (host_iac_lookup.ansible_facts.getent_passwd | default({})) }}
+    host_admin_exists: >-
+      {{ (users_admin_username | default('', true) | string | trim | length > 0)
+         and (users_admin_username in ((host_admin_lookup.ansible_facts | default({}))
+              .getent_passwd | default({}))) }}
 
 - name: Check whether sudo is installed
   ansible.builtin.stat:
@@ -31,9 +59,11 @@
   ansible.builtin.set_fact:
     pve_user_secrets: >-
       {{ ([{'var': 'vault_user_admin_pam_password', 'type': 'hex', 'length': 24}]
-          if (users.admin.create | default(false) | bool) else [])
+          if ((users_admin_username | default('', true) | string | trim | length > 0)
+              and not (host_admin_exists | bool)) else [])
          + ([{'var': 'vault_user_iac_pam_password', 'type': 'hex', 'length': 24}]
-            if (users.iac.ssh.public_key | default('', true) | string | length == 0) else []) }}
+            if ((users.iac.ssh.public_key | default('', true) | string | length == 0)
+                and not (host_iac_exists | bool)) else []) }}
 
 - name: Ensure per-host user secrets exist in the encrypted vault
   ansible.builtin.include_role:
@@ -50,16 +80,16 @@
     that:
       - users.iac.ssh.public_key | default('', true) | string | length > 0
     fail_msg: >-
-      users.iac.ssh.public_key is unset, but sshd.PasswordAuthentication is 'no' and
+      users.iac.ssh.public_key is unset, but system.sshd.PasswordAuthentication is 'no' and
       sets 'PasswordAuthentication no' — the 'iac' user would become
       unreachable over SSH. Set users.iac.ssh.public_key to the path of the
       'iac' public key, or (not recommended) disable
-      sshd.PasswordAuthentication: "yes" to keep password login.
+      system.sshd.PasswordAuthentication: "yes" to keep password login.
 
 - name: Warn when the iac public key is optional and unset (password-only)
   ansible.builtin.debug:
     msg: >-
-      users.iac.ssh.public_key is unset and sshd.PasswordAuthentication is "yes", so
+      users.iac.ssh.public_key is unset and system.sshd.PasswordAuthentication is "yes", so
       password authentication stays enabled: the 'iac' user logs in with its
       generated password only (vault_user_iac_pam_password). Setting a key is
       recommended.
@@ -119,6 +149,7 @@
   ansible.builtin.group:
     name: iac
     gid: "{{ users.iac.gid | default(6000, true) }}"
+  when: not (host_iac_exists | bool)
 
 - name: Create the iac automation user
   ansible.builtin.user:
@@ -133,6 +164,7 @@
          if (users.iac.ssh.public_key | default('', true) | string | length == 0) else omit }}
     update_password: on_create
   no_log: true
+  when: not (host_iac_exists | bool)
 
 - name: Install the iac user's public key (when configured)
   ansible.posix.authorized_key:
@@ -152,35 +184,46 @@
 - name: Install the root SSH key (key-only root)
   when: (sshd_cfg.PermitRootLogin | default('no')) != 'no'
   block:
-    - name: Assert the root public key file is configured
+    - name: Assert the root public or private key is configured
       ansible.builtin.assert:
         that:
-          - users.root.ssh.public_key | default('', true) | string | length > 0
+          - >-
+            (((((users | default({}, true)).get('root') | default({}, true)).ssh
+               | default({}, true)).public_key | default('', true) | string | length) > 0)
+            or (((((users | default({}, true)).get('root') | default({}, true)).ssh
+                  | default({}, true)).private_key | default('', true) | string | length) > 0)
         fail_msg: >-
           Set users.root.ssh.public_key to the path of the root user's public key
           on the control node (users.root.ssh.public_key in the per-host
-          main.yml), or set sshd.PermitRootLogin: no (host_vars/<host>/main.yml)
+          main.yml), or point users.root.ssh.private_key at an already installed
+          root key, or set system.sshd.PermitRootLogin: no (host_vars/<host>/main.yml)
           to disable root SSH entirely.
 
     - name: Install the root user's public key
       ansible.posix.authorized_key:
         user: root
-        key: "{{ lookup('file', users.root.ssh.public_key) }}"
+        key: "{{ lookup('file', (((users | default({}, true)).get('root') | default({}, true)).ssh | default({}, true)).public_key) }}"
         state: present
+      when: >-
+        ((((users | default({}, true)).get('root') | default({}, true)).ssh
+          | default({}, true)).public_key | default('', true) | string | length) > 0
 
 - name: Warn that a configured root key is ignored (root SSH disabled)
   ansible.builtin.debug:
     msg: >-
-      sshd.PermitRootLogin=no: root SSH login is DISABLED, so the configured root
-      public key '{{ users.root.ssh.public_key }}' is IGNORED (not installed).
-      Set sshd.PermitRootLogin: prohibit-password (host_vars/<host>/main.yml)
+      system.sshd.PermitRootLogin=no: root SSH login is DISABLED, so the configured root
+      public key
+      '{{ ((((users | default({}, true)).get('root') | default({}, true)).ssh | default({}, true)).public_key) }}'
+      is IGNORED (not installed).
+      Set system.sshd.PermitRootLogin: prohibit-password (host_vars/<host>/main.yml)
       to enable key-only root, or remove users.root.ssh.public_key.
   when:
     - (sshd_cfg.PermitRootLogin | default('no')) == 'no'
-    - users.root.ssh.public_key | default('', true) | string | length > 0
+    - ((((users | default({}, true)).get('root') | default({}, true)).ssh
+        | default({}, true)).public_key | default('', true) | string | length > 0)
 
 - name: Provision the admin user
-  when: users.admin.create | default(false) | bool
+  when: users_admin_username | default('', true) | string | trim | length > 0
   block:
     - name: Assert the admin user name is set and valid
       ansible.builtin.assert:
@@ -188,7 +231,7 @@
           - users_admin_username | default('', true) | string | trim | length > 0
           - users_admin_username is match('^[a-z_][a-z0-9_-]*[$]?$')
         fail_msg: >-
-          users.admin.create is true, so users_admin_username must be a valid Linux
+          An admin account is configured, so users_admin_username must be a valid Linux
           username (lowercase letters, digits, '-', '_', optional trailing '$');
           got '{{ users_admin_username | default("") }}'.
 
@@ -196,6 +239,7 @@
       ansible.builtin.group:
         name: "{{ users_admin_username }}"
         gid: "{{ users.admin.gid | default(5000, true) }}"
+      when: not (host_admin_exists | bool)
 
     - name: Create the admin user
       ansible.builtin.user:
@@ -207,9 +251,12 @@
         home: "/home/{{ users_admin_username }}"
         groups: "{{ users.admin.groups | default('sudo', true) }}"
         append: true
-        password: "{{ vault_user_admin_pam_password | default('', true) | password_hash('sha512') }}"
+        password: >-
+          {{ (vault_user_admin_pam_password | default('', true) | password_hash('sha512'))
+             if (vault_user_admin_pam_password | default('', true) | length > 0) else omit }}
         update_password: on_create
       no_log: true
+      when: not (host_admin_exists | bool)
 
     - name: Install the admin user's public key (when configured)
       ansible.posix.authorized_key:

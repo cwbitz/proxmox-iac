@@ -1,11 +1,44 @@
 ---
 datacenter_defaults:
-  language: en
-  console: xtermjs
-  keyboard: en-us
-  tag-style:
-    shape: full
-    ordering: config
-    color-map: ""
+  options:
+    console: xtermjs
+    keyboard: en-us
+    tag-style:
+      shape: full
+      ordering: config
+      color-map: {}
+  permissions:
+    users:
+      root:
+        enable: false
+      iac:
+        userid: iac@pve
+        enable: true
+      admin:
+        userid: ""
+        enable: false
+        acl: []
+  resource_mappings:
+    pci:
+      enable: false
+      strict: false
+      devices: []
+    usb:
+      enable: false
+      devices: []
+  storage:
+    vm_disks: ""
 
 datacenter_cfg: "{{ datacenter_defaults | combine(datacenter | default({}, true), recursive=True) }}"
+datacenter_options_cfg: "{{ datacenter_cfg.options }}"
+datacenter_permissions_users: "{{ datacenter_cfg.permissions.users }}"
+datacenter_resource_mappings: "{{ datacenter_cfg.resource_mappings }}"
+datacenter_mappings_pci: "{{ datacenter_resource_mappings.pci }}"
+datacenter_mappings_pci_enable: "{{ datacenter_mappings_pci.enable }}"
+datacenter_mappings_pci_devices: "{{ datacenter_mappings_pci.devices }}"
+datacenter_mappings_pci_strict: "{{ datacenter_mappings_pci.strict }}"
+datacenter_mappings_usb: "{{ datacenter_resource_mappings.usb }}"
+datacenter_mappings_usb_enable: "{{ datacenter_mappings_usb.enable }}"
+datacenter_mappings_usb_devices: "{{ datacenter_mappings_usb.devices }}"
+datacenter_storage_cfg: "{{ datacenter_cfg.storage }}"
+datacenter_storage_vm_disks: "{{ datacenter_cfg.storage.vm_disks }}"

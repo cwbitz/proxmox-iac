@@ -1,11 +1,11 @@
 auto lo
 iface lo inet loopback
 
-{% for uplink in interfaces.uplinks | default([]) %}
+{% for uplink in host_network_interfaces.uplinks | default([]) %}
 iface {{ uplink.iface }} inet manual
 {% endfor %}
 
-{% for bridge in interfaces.bridges | default([]) %}
+{% for bridge in host_network_interfaces.bridges | default([]) %}
 auto {{ bridge.iface }}
 iface {{ bridge.iface }} inet {{ 'static' if (bridge.address | default('', true) | string | trim | length) > 0 else 'manual' }}
     bridge-ports {{ bridge['bridge-ports'] | join(' ') }}
@@ -23,7 +23,7 @@ iface {{ bridge.iface }} inet {{ 'static' if (bridge.address | default('', true)
 {% endif %}
 
 {% endfor %}
-{% for vlan in interfaces.vlans | default([]) %}
+{% for vlan in host_network_interfaces.vlans | default([]) %}
 auto {{ vlan['vlan-raw-device'] }}.{{ vlan['vlan-id'] }}
 iface {{ vlan['vlan-raw-device'] }}.{{ vlan['vlan-id'] }} inet static
     address {{ vlan.address }}

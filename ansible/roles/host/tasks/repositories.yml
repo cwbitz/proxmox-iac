@@ -36,7 +36,7 @@
     read_whole_file: true
     file_type: file
   register: proxmox_enterprise_sources
-  when: remove_enterprise_repo
+  when: not (system_apt_pve_enterprise_enable | bool)
 
 - name: Remove Proxmox enterprise apt source files
   ansible.builtin.file:
@@ -46,7 +46,7 @@
   loop_control:
     label: "{{ item.path }}"
   register: proxmox_enterprise_removed
-  when: remove_enterprise_repo
+  when: not (system_apt_pve_enterprise_enable | bool)
 
 - name: Enable no-subscription repository
   ansible.builtin.apt_repository:
@@ -54,7 +54,7 @@
     filename: pve-no-subscription
     state: present
   register: no_subscription_repo
-  when: no_subscription_repo_enabled
+  when: system_apt_pve_no_subscription_enable | bool
 
 - name: Configure the Debian base apt mirror
   ansible.builtin.import_tasks: mirror.yml
@@ -74,7 +74,7 @@
 
 - name: Install base host packages
   ansible.builtin.apt:
-    name: "{{ extra_packages }}"
+    name: "{{ system_packages }}"
     state: present
     update_cache: true
     cache_valid_time: 3600

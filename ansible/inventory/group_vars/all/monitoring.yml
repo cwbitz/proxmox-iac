@@ -1,0 +1,10 @@
+---
+monitoring_defaults:
+  node_exporter:
+    enable: true
+  pve_exporter:
+    enable: true
+
+monitoring_cfg: "{{ monitoring_defaults | combine(monitoring | default({}, true), recursive=True) }}"
+monitoring_node_exporter_enable: "{{ monitoring_cfg.node_exporter.enable }}"
+monitoring_pve_exporter_enable: "{{ monitoring_cfg.pve_exporter.enable }}"

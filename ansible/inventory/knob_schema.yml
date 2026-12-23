@@ -1,39 +1,11 @@
 ---
 operator_knob_schema:
-  is_test_host: "is_test_host is not defined or is_test_host is boolean"
-  users: "users is not defined or users is mapping"
-  theme: "theme is not defined or theme is string"
   datacenter: "datacenter is not defined or datacenter is mapping"
-  sshd: "sshd is not defined or sshd is mapping"
-  remove_enterprise_repo: "remove_enterprise_repo is not defined or remove_enterprise_repo is boolean"
-  no_subscription_repo_enabled: "no_subscription_repo_enabled is not defined or no_subscription_repo_enabled is boolean"
-  remove_subscription_nag: "remove_subscription_nag is not defined or remove_subscription_nag is boolean"
-  install_node_exporter: "install_node_exporter is not defined or install_node_exporter is boolean"
-  install_pve_exporter: "install_pve_exporter is not defined or install_pve_exporter is boolean"
-  extra_packages: >-
-    extra_packages is not defined or ((extra_packages is sequence) and not (extra_packages is string) and not (extra_packages is mapping))
-  run_dist_upgrade: "run_dist_upgrade is not defined or run_dist_upgrade is boolean"
-  upgrade_autoremove: "upgrade_autoremove is not defined or upgrade_autoremove is boolean"
-  reboot_on_kernel_upgrade: "reboot_on_kernel_upgrade is not defined or reboot_on_kernel_upgrade is boolean"
-  require_fresh_install: "require_fresh_install is not defined or require_fresh_install is boolean"
-  reboot_timeout: "reboot_timeout is not defined or ((reboot_timeout is number) and not (reboot_timeout is boolean))"
-  show_pveversion: "show_pveversion is not defined or show_pveversion is boolean"
-  remove_old_kernels: "remove_old_kernels is not defined or remove_old_kernels is boolean"
-  timezone: "timezone is not defined or timezone is string"
-  mirrors: >-
-    mirrors is not defined
-    or ((mirrors is mapping)
-        and ((mirrors.keys() | difference(['apt']) | length) == 0)
-        and ((((mirrors | default({}, true)).apt | default('', true)) | string | trim) == ''
-             or (((mirrors | default({}, true)).apt | string) is match('^https?://[^\s]+/debian/?$'))))
+  webui: "webui is not defined or webui is mapping"
+  users: "users is not defined or users is mapping"
+  system: "system is not defined or system is mapping"
+  monitoring: "monitoring is not defined or monitoring is mapping"
   nut: "nut is not defined or nut is mapping"
-  storage: >-
-    (storage is not defined or storage is string) and (storage is defined) and ((storage | default('', true) | string |
-    trim | length) > 0)
-  pbs_datastore: "pbs_datastore is not defined or pbs_datastore is mapping"
-  pcie_passthrough: "pcie_passthrough is not defined or pcie_passthrough is mapping"
-  usb_passthrough: "usb_passthrough is not defined or usb_passthrough is mapping"
-  iommu: "iommu is not defined or iommu is mapping"
-  nixos_templates: >-
-    nixos_templates is not defined or ((nixos_templates is sequence) and not (nixos_templates is string) and not (nixos_templates is mapping))
-  interfaces: "interfaces is not defined or interfaces is mapping"
+  pbs: "pbs is not defined or pbs is mapping"
+  nixos: "nixos is not defined or nixos is mapping"
+  host_network: "host_network is not defined or host_network is mapping"

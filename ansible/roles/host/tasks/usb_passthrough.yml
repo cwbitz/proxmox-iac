@@ -4,7 +4,9 @@
     - name: Resolve the PVE node name and USB passthrough devices
       ansible.builtin.set_fact:
         usb_passthrough_node: "{{ ansible_facts.hostname | default(inventory_hostname) }}"
-        usb_passthrough_declared: "{{ usb_passthrough_devices | default([], true) if (usb_passthrough_enabled | default(false) | bool) else [] }}"
+        usb_passthrough_declared: >-
+          {{ datacenter_mappings_usb_devices | default([], true)
+             if (datacenter_mappings_usb_enable | default(false) | bool) else [] }}
 
     - name: Probe declared USB passthrough devices by vendor:product
       ansible.builtin.shell:
@@ -55,7 +57,7 @@
           without map.path on {{ usb_passthrough_node }}:
           {{ (usb_device_probe.results | default([]) | map(attribute='stdout') | map('trim')
               | select('search', '^multiple:') | list) | join(', ') }}.
-          Set usb_passthrough.devices[].map.path to pin the intended USB port,
+          Set datacenter.resource_mappings.usb.devices[].map.path to pin the intended USB port,
           or use devices with distinct vendor:product IDs.
         quiet: true
       when: (usb_passthrough_declared | default([], true)) | length > 0
@@ -104,7 +106,7 @@
           No new mapping is registered. An existing Ansible-managed mapping is
           kept so runtime USB hotplug can reattach without a VM restart.
       when:
-        - usb_passthrough_enabled | default(false) | bool
+        - datacenter_mappings_usb_enable | default(false) | bool
         - (usb_passthrough_absent_ids | default('[]', true) | from_json) | length > 0
 
     - name: List existing PVE USB resource mappings

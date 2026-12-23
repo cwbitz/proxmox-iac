@@ -1,6 +1,6 @@
 ---
 nut_defaults:
-  enabled: true
+  enable: true
   ups: ups
   driver: ""
   port: auto
@@ -9,7 +9,7 @@ nut_defaults:
   override.battery.charge.low: 30
 
 nut_cfg: "{{ nut_defaults | combine(nut | default({}, true), recursive=True) }}"
-install_nut: "{{ nut_cfg.enabled }}"
+install_nut: "{{ nut_cfg.enable }}"
 nut_ups: "{{ nut_cfg.ups }}"
 nut_driver: "{{ nut_cfg.driver }}"
 nut_port: "{{ nut_cfg.port }}"

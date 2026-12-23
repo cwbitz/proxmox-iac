@@ -4,21 +4,21 @@
   gather_facts: false
   become: true
   vars:
-    nb_hostname: "{{ nixos_builder_hostname | default('nixos-builder') }}"
-    nb_storage: "{{ nixos_builder_storage | default('local-lvm') }}"
-    nb_disk: "{{ nixos_builder_disk_gb | default(32) }}"
-    nb_cores: "{{ nixos_builder_cores | default(8) }}"
-    nb_memory: "{{ nixos_builder_memory_mb | default(8192) }}"
-    nb_swap: "{{ nixos_builder_swap_mb | default(2048) }}"
-    nb_bridge: "{{ nixos_builder_bridge | default('vmbr0') }}"
-    nb_ip: "{{ nixos_builder_ip | default('dhcp') }}"
-    nb_cidr: "{{ nixos_builder_cidr | default(24) }}"
-    nb_gw: "{{ nixos_builder_gateway | default('', true) }}"
-    nb_ns: "{{ nixos_builder_nameservers | default('', true) }}"
-    nb_features: "{{ nixos_builder_features | default('nesting=1,keyctl=1') }}"
-    nb_template_pattern: "{{ nixos_builder_template_pattern | default('debian-13-standard_.*_amd64\\.tar\\.zst') }}"
-    nb_keep: "{{ nixos_builder_keep | default(false) }}"
-    nb_format: "{{ nixos_builder_format | default('openstack') }}"
+    nb_hostname: "{{ nixos_cfg.builder.hostname }}"
+    nb_storage: "{{ nixos_cfg.builder.storage }}"
+    nb_disk: "{{ nixos_cfg.builder.disk_gb }}"
+    nb_cores: "{{ nixos_cfg.builder.cores }}"
+    nb_memory: "{{ nixos_cfg.builder.memory_mb }}"
+    nb_swap: "{{ nixos_cfg.builder.swap_mb }}"
+    nb_bridge: "{{ nixos_cfg.builder.bridge }}"
+    nb_ip: "{{ nixos_cfg.builder.ip }}"
+    nb_cidr: "{{ nixos_cfg.builder.cidr }}"
+    nb_gw: "{{ nixos_cfg.builder.gateway }}"
+    nb_ns: "{{ nixos_cfg.builder.nameservers }}"
+    nb_features: "{{ nixos_cfg.builder.features }}"
+    nb_template_pattern: "{{ nixos_cfg.builder.template_pattern }}"
+    nb_keep: "{{ nixos_cfg.builder.keep }}"
+    nb_format: "{{ nixos_cfg.builder.format }}"
     nb_build_dir: "/root/nix-flake"
     nb_out: "/out"
     nb_local_tgz: "/tmp/proxmox-iac-nix-flake.tgz"
@@ -51,7 +51,7 @@
     - name: Determine the builder VMID (override, else auto in 80000-89999)
       ansible.builtin.shell: |
         set -euo pipefail
-        override="{{ nixos_builder_vmid | default('', true) }}"
+        override="{{ nixos_cfg.builder.vmid }}"
         if [ -n "$override" ]; then printf '%s\n' "$override"; exit 0; fi
         existing=$(pct list | awk 'NR>1 {print $1, $NF}' | grep -E "[[:space:]]{{ nb_hostname }}$" | awk '{print $1}' | head -1 || true)
         if [ -n "$existing" ]; then printf '%s\n' "$existing"; exit 0; fi
@@ -76,8 +76,8 @@
       ansible.builtin.set_fact:
         nb_substituters: "{{ nix_substituters | default([]) | join(' ') }}"
         nb_builds: >-
-          {{ ((nixos_templates | default([], true) | map(attribute='name') | list)
-              | zip(nixos_templates | default([], true)
+          {{ ((nixos_cfg.templates | default([], true) | map(attribute='name') | list)
+              | zip(nixos_cfg.templates | default([], true)
                     | map(attribute='attr', default='template') | list)
               | list)
              + ((((nixos_bridge | default({})).vms | default([]) | map(attribute='name') | list))
@@ -87,9 +87,9 @@
     - name: Assert at least one shared NixOS template is configured (the flake source)
       ansible.builtin.assert:
         that:
-          - nixos_templates | default([], true) | length > 0
+          - nixos_cfg.templates | default([], true) | length > 0
         fail_msg: >-
-          Configure at least one entry in nixos_templates (host_vars/<host>/main.yml)
+          Configure at least one entry in nixos_cfg.templates (host_vars/<host>/main.yml)
           as the flake source; the shared fallback `nixos-generic` entry also
           provides the per-VM images' flake base.
 
@@ -111,7 +111,7 @@
           - nb_tmpl.stdout | default('') | length > 0
         fail_msg: >-
           No LXC template matched '{{ nb_template_pattern }}'. Check `pveam
-          available --section system` / network, or set nixos_builder_template_pattern.
+          available --section system` / network, or set nixos.builder.template_pattern.
 
     - name: Check whether the LXC template is present locally
       ansible.builtin.stat:
@@ -185,7 +185,7 @@
           fi
           sleep 2
         done
-        echo "ERROR: builder container has no default route after 120s (check nixos_builder_ip / DHCP)" >&2
+        echo "ERROR: builder container has no default route after 120s (check nixos.builder.ip / DHCP)" >&2
         exit 1
       changed_when: false
 

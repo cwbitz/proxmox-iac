@@ -51,10 +51,10 @@
     that:
       - unit_host_count >= 3
     fail_msg: >-
-      Unit '{{ item }}' sets cluster_mode_enabled=true but has only
+      Unit '{{ item }}' sets cluster_mode_enable=true but has only
       {{ unit_host_count }} host(s): a 2-node corosync cluster has no fault-tolerant
       quorum (corosync-qdevice would be needed). Add hosts to the unit's cluster
-      group, or set cluster_mode_enabled: false.
+      group, or set cluster_mode_enable: false.
     success_msg: "unit '{{ item }}': {{ unit_host_count }} hosts (quorum OK)"
   loop: "{{ cluster_units }}"
   loop_control:
@@ -65,5 +65,5 @@
     unit_first_host: >-
       {{ host_env | dict2items | selectattr('value', 'equalto', item)
          | map(attribute='key') | list | sort | first }}
-  when: hostvars[unit_first_host].cluster_mode_enabled | default(false) | bool
+  when: hostvars[unit_first_host].cluster_mode_enable | default(false) | bool
   run_once: true

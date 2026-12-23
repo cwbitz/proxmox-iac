@@ -4,14 +4,14 @@
     name: prometheus-node-exporter
     state: present
     lock_timeout: "{{ package_lock_timeout }}"
-  when: install_node_exporter | default(true)
+  when: monitoring_node_exporter_enable
 
 - name: Create node_exporter textfile directory
   ansible.builtin.file:
     path: /var/lib/prometheus/node-exporter
     state: directory
     mode: "0755"
-  when: install_node_exporter | default(true)
+  when: monitoring_node_exporter_enable
 
 - name: Configure node exporter
   ansible.builtin.copy:
@@ -19,14 +19,14 @@
       ARGS="{{ node_exporter_args }}"
     dest: /etc/default/prometheus-node-exporter
     mode: "0644"
-  when: install_node_exporter | default(true)
+  when: monitoring_node_exporter_enable
   notify: Restart node exporter
 
 - name: Check the node exporter unit file
   ansible.builtin.stat:
     path: /lib/systemd/system/prometheus-node-exporter.service
   register: node_exporter_unit
-  when: install_node_exporter | default(true)
+  when: monitoring_node_exporter_enable
 
 - name: Ensure node exporter is running
   ansible.builtin.systemd_service:
@@ -34,7 +34,7 @@
     state: started
     enabled: true
   when:
-    - install_node_exporter | default(true)
+    - monitoring_node_exporter_enable
     - node_exporter_unit.stat.exists
 
 - name: Stop and disable the node exporter when monitoring is disabled
@@ -44,11 +44,11 @@
     enabled: false
   failed_when: false
   when:
-    - not (install_node_exporter | default(true) | bool)
+    - not (monitoring_node_exporter_enable | bool)
     - not ansible_check_mode
 
 - name: Remove the node exporter configuration when monitoring is disabled
   ansible.builtin.file:
     path: /etc/default/prometheus-node-exporter
     state: absent
-  when: not (install_node_exporter | default(true) | bool)
+  when: not (monitoring_node_exporter_enable | bool)

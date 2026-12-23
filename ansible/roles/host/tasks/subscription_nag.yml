@@ -7,7 +7,7 @@
   changed_when: false
   check_mode: false
   failed_when: nag_files.rc > 1
-  when: remove_subscription_nag
+  when: not (system_subscription_nag | bool)
 
 - name: Patch subscription popup check (older pattern)
   ansible.builtin.replace:
@@ -16,7 +16,7 @@
     replace: "false"
     backup: true
   loop: "{{ nag_files.stdout_lines | default([]) }}"
-  when: remove_subscription_nag
+  when: not (system_subscription_nag | bool)
   notify: Restart pveproxy
 
 - name: Patch subscription popup check (PVE >= 8.1 pattern)
@@ -26,5 +26,5 @@
     replace: "false"
     backup: true
   loop: "{{ nag_files.stdout_lines | default([]) }}"
-  when: remove_subscription_nag
+  when: not (system_subscription_nag | bool)
   notify: Restart pveproxy

@@ -22,12 +22,12 @@
   changed_when: false
   failed_when: false
   check_mode: false
-  when: require_fresh_install
+  when: system_upgrade_require_fresh_install | bool
 
 - name: Decide whether to run the upgrade
   ansible.builtin.set_fact:
     run_upgrade: >-
-      {{ (not require_fresh_install) or
+      {{ (not (system_upgrade_require_fresh_install | bool)) or
          (running_guests is defined and
           running_guests.stdout | int == 0) }}
 
@@ -36,7 +36,7 @@
     msg: >-
       Running guests detected -- dist-upgrade skipped by the fresh-install
       guard. Use 'make upgrade' to force on production nodes.
-  when: require_fresh_install and not run_upgrade
+  when: system_upgrade_require_fresh_install | bool and not run_upgrade
 
 - name: Perform online upgrade
   when: run_upgrade
@@ -54,13 +54,13 @@
         cache_valid_time: 0
         dpkg_options: force-confold,force-confdef
         lock_timeout: "{{ package_lock_timeout }}"
-      when: run_dist_upgrade
+      when: system_upgrade.dist_upgrade | bool
 
     - name: Autoremove orphaned packages
       ansible.builtin.apt:
         autoremove: true
         lock_timeout: "{{ package_lock_timeout }}"
-      when: upgrade_autoremove
+      when: system_upgrade.autoremove | bool
 
     - name: Find newest installed kernel image
       ansible.builtin.shell:
@@ -75,9 +75,9 @@
 
     - name: Reboot if a new kernel was installed
       ansible.builtin.reboot:
-        reboot_timeout: "{{ reboot_timeout }}"
+        reboot_timeout: "{{ system_upgrade.reboot_timeout }}"
       when:
-        - reboot_on_kernel_upgrade
+        - system_upgrade.reboot_on_kernel_upgrade | bool
         - not ansible_check_mode
         - newest_kernel.stdout | length > 0
         - newest_kernel.stdout != kernel_before.stdout
@@ -95,7 +95,7 @@
       failed_when: false
       register: kernel_packages
       check_mode: false
-      when: remove_old_kernels
+      when: system_upgrade.remove_old_kernels | bool
 
     - name: Compute stale kernels (older than the running one, not the newest)
       ansible.builtin.set_fact:
@@ -104,7 +104,7 @@
              | reject('search', kernel_after.stdout)
              | reject('search', newest_kernel.stdout)
              | list }}
-      when: remove_old_kernels
+      when: system_upgrade.remove_old_kernels | bool
 
     - name: Purge stale Proxmox kernels
       ansible.builtin.apt:
@@ -113,7 +113,7 @@
         autoremove: true
         lock_timeout: "{{ package_lock_timeout }}"
       when:
-        - remove_old_kernels
+        - system_upgrade.remove_old_kernels | bool
         - stale_kernels is defined
         - stale_kernels | length > 0
         - newest_kernel.stdout | length > 0
@@ -124,9 +124,9 @@
       changed_when: false
       register: pveversion_value
       check_mode: false
-      when: show_pveversion
+      when: system_upgrade.pveversion | bool
 
     - name: Print PVE version summary
       ansible.builtin.debug:
         var: pveversion_value.stdout_lines
-      when: show_pveversion
+      when: system_upgrade.pveversion | bool
