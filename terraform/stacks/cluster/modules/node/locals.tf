@@ -461,15 +461,6 @@ locals {
     )
   }
 
-  # OS family -> package manager.
-  family_package_manager = {
-    debian  = "apt"
-    kali    = "apt"
-    rhel    = "rhel"
-    suse    = "suse"
-    arch    = "pacman"
-    freebsd = "freebsd"
-  }
   # Per-VM package mirror base URL ("" => that manager keeps its official
   # repositories; "" for families without a package manager).
   vm_package_mirror = {
