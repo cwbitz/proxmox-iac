@@ -32,11 +32,68 @@
     lock_timeout: "{{ package_lock_timeout }}"
   when: not vm_gpu_cuda_repo.stat.exists
 
+- name: Read the running kernel release
+  ansible.builtin.command:
+    argv: [uname, -r]
+  register: vm_gpu_kernel_release
+  changed_when: false
+  check_mode: false
+
+- name: Check whether the kernel headers for the running kernel are installed
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - -W
+      - -f=${Status}
+      - "linux-headers-{{ vm_gpu_kernel_release.stdout | trim }}"
+  register: vm_gpu_kernel_headers_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check whether the kernel headers package exists for the running kernel
+  ansible.builtin.command:
+    argv:
+      - apt-cache
+      - show
+      - "linux-headers-{{ vm_gpu_kernel_release.stdout | trim }}"
+  register: vm_gpu_running_kernel_headers
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: (vm_gpu_kernel_headers_installed.stdout | trim) != 'install ok installed'
+
 - name: Install the kernel headers for the running kernel
   ansible.builtin.apt:
-    name: "linux-headers-{{ ansible_kernel }}"
+    name: "linux-headers-{{ vm_gpu_kernel_release.stdout | trim }}"
     state: present
     lock_timeout: "{{ package_lock_timeout }}"
+  when:
+    - (vm_gpu_kernel_headers_installed.stdout | trim) != 'install ok installed'
+    - (vm_gpu_running_kernel_headers.rc | default(1)) == 0
+
+- name: Install the current Debian kernel and matching headers when the running kernel has no headers package
+  ansible.builtin.apt:
+    name:
+      - linux-image-amd64
+      - linux-headers-amd64
+    state: present
+    lock_timeout: "{{ package_lock_timeout }}"
+  register: vm_gpu_kernel_packages
+  when:
+    - (vm_gpu_kernel_headers_installed.stdout | trim) != 'install ok installed'
+    - (vm_gpu_running_kernel_headers.rc | default(1)) != 0
+
+- name: Report the pending kernel reboot for the GPU driver
+  ansible.builtin.debug:
+    msg: >-
+      The running kernel {{ vm_gpu_kernel_release.stdout | trim }} has no
+      matching headers package; installed the current Debian kernel with
+      linux-headers-amd64. Reboot this guest once before the NVIDIA kernel
+      module can load.
+  when:
+    - (vm_gpu_kernel_headers_installed.stdout | trim) != 'install ok installed'
+    - (vm_gpu_running_kernel_headers.rc | default(1)) != 0
 
 - name: Install the NVIDIA open driver without upgrading an installed branch
   ansible.builtin.apt:
@@ -158,6 +215,6 @@
   ansible.builtin.debug:
     msg: >-
       The NVIDIA driver is installed but not active yet. Reboot this guest once
-      (`make config` does not reboot); containers can then use
+      (`make configure` does not reboot); containers can then use
       `--runtime=nvidia -e NVIDIA_VISIBLE_DEVICES=all`.
   when: vm_gpu_active.rc | default(1) != 0

@@ -22,11 +22,56 @@
     cache_valid_time: 3600
     lock_timeout: "{{ package_lock_timeout }}"
 
+- name: Read the running kernel release
+  ansible.builtin.command:
+    argv: [uname, -r]
+  register: vm_zfs_kernel_release
+  changed_when: false
+  check_mode: false
+
+- name: Check whether the kernel headers for the running kernel are installed
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - -W
+      - -f=${Status}
+      - "linux-headers-{{ vm_zfs_kernel_release.stdout | trim }}"
+  register: vm_zfs_kernel_headers_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Check whether the kernel headers package exists for the running kernel
+  ansible.builtin.command:
+    argv:
+      - apt-cache
+      - show
+      - "linux-headers-{{ vm_zfs_kernel_release.stdout | trim }}"
+  register: vm_zfs_running_kernel_headers
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: (vm_zfs_kernel_headers_installed.stdout | trim) != 'install ok installed'
+
 - name: Install the kernel headers for the running kernel
   ansible.builtin.apt:
-    name: "linux-headers-{{ ansible_kernel }}"
+    name: "linux-headers-{{ vm_zfs_kernel_release.stdout | trim }}"
     state: present
     lock_timeout: "{{ package_lock_timeout }}"
+  when:
+    - (vm_zfs_kernel_headers_installed.stdout | trim) != 'install ok installed'
+    - (vm_zfs_running_kernel_headers.rc | default(1)) == 0
+
+- name: Install the current Debian kernel and matching headers when the running kernel has no headers package
+  ansible.builtin.apt:
+    name:
+      - linux-image-amd64
+      - linux-headers-amd64
+    state: present
+    lock_timeout: "{{ package_lock_timeout }}"
+  when:
+    - (vm_zfs_kernel_headers_installed.stdout | trim) != 'install ok installed'
+    - (vm_zfs_running_kernel_headers.rc | default(1)) != 0
 
 - name: Install ZFS from trixie-backports
   ansible.builtin.apt:
@@ -34,6 +79,14 @@
     state: present
     default_release: "{{ zfs_default_release }}"
     lock_timeout: "{{ package_lock_timeout }}"
+
+- name: Reboot into the newly installed kernel before loading ZFS
+  ansible.builtin.reboot:
+    reboot_timeout: 600
+  when:
+    - (vm_zfs_kernel_headers_installed.stdout | trim) != 'install ok installed'
+    - (vm_zfs_running_kernel_headers.rc | default(1)) != 0
+    - not ansible_check_mode
 
 - name: Ensure the ZFS module is loaded
   community.general.modprobe:
