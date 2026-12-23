@@ -367,7 +367,7 @@
     state: started
     daemon_reload: true
   when:
-    - honk_cfg.enabled | bool
+    - honk_cfg.enable | bool
     - honk_unit_files.results[1].stat.exists
 
 - name: Stop and disable honk
@@ -377,7 +377,7 @@
     state: stopped
     daemon_reload: true
   when:
-    - not (honk_cfg.enabled | bool)
+    - not (honk_cfg.enable | bool)
     - honk_unit_files.results[1].stat.exists
 
 - name: Read the honk version
@@ -386,14 +386,14 @@
   register: honk_version
   changed_when: false
   when:
-    - honk_cfg.enabled | bool
+    - honk_cfg.enable | bool
     - not ansible_check_mode
 
 - name: Report the honk version
   ansible.builtin.debug:
     msg: "{{ honk_version.stdout }}"
   when:
-    - honk_cfg.enabled | bool
+    - honk_cfg.enable | bool
     - not ansible_check_mode
 
 - name: Require honk to be running
@@ -403,5 +403,5 @@
   changed_when: false
   failed_when: honk_active.stdout | trim != 'active'
   when:
-    - honk_cfg.enabled | bool
+    - honk_cfg.enable | bool
     - not ansible_check_mode

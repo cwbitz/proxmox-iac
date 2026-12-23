@@ -50,7 +50,7 @@
     state: restarted
     daemon_reload: true
   when:
-    - honk_cfg.enabled | bool
+    - honk_cfg.enable | bool
     - not ansible_check_mode
 
 - name: Restart sshd

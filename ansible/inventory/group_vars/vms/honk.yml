@@ -1,6 +1,6 @@
 ---
 honk_defaults:
-  enabled: true
+  enable: true
   version: "v0.1.0-beta.7"
   asset_name: "honk-core-v0.1.0-beta.7-x86_64-unknown-linux-musl-full.tar.gz"
   archive_dir: "honk-core-v0.1.0-beta.7-x86_64-unknown-linux-musl-full"

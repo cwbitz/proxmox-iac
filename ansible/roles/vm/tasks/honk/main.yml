@@ -2,7 +2,7 @@
 - name: Validate the honk knobs
   ansible.builtin.assert:
     that:
-      - honk_cfg.enabled is boolean
+      - honk_cfg.enable is boolean
       - honk_cfg.version is string and honk_cfg.version | length > 0
       - honk_cfg.asset_name is string and honk_cfg.asset_name | length > 0
       - honk_cfg.archive_dir is string and honk_cfg.archive_dir | length > 0
