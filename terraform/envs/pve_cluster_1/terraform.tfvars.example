@@ -9,11 +9,13 @@
 # PVE-backed operator keys mirror the raw PVE API/config field names and
 # hierarchy: `vmid`, `node`, `cores`, `memory`, `balloon`, `scsihw`, `scsi0`,
 # `net0`..`net3`, `ostype`, `bios`, `machine`, `cpu`, `agent`, `onboot`,
-# `startup`, `tags`, `ipconfig0`, `nameserver`, `searchdomain`, `ciuser`,
-# `cipassword`, `sshkeys`, `vga`, `serial0`, `tpmstate0`. Project-only
-# containers/gates (`vm_defaults`, `vm_backup_defaults`, `image`, `nixos`,
-# `backup`, `upgrade_*`, `node_exporter`, `swap_size_gb`, `extra_runcmd`,
-# `secure_boot`, `passthrough`, `hostpci`) are documented extensions.
+# `startup`, `tags`, `ipconfig0`, `nameserver`, `searchdomain`, `vga`,
+# `serial0`, `tpmstate0`. Guest identity/policy mirror the shared iac `users`
+# hierarchy (`users.admin.username` / `users.<role>.ssh.public_key`,
+# `sshd.<directive>`). Project-only containers (`vm_defaults`,
+# `vm_backup_defaults`, `image`, `nixos`, `backup`, `upgrade_*`,
+# `node_exporter`, `swap_size_gb`, `extra_runcmd`, `secure_boot`, `passthrough`,
+# `hostpci`) are documented extensions.
 #
 # Addresses below use the RFC 5737 documentation range (192.0.2.0/24) —
 # placeholders. Keep your own IPAM.
@@ -90,50 +92,14 @@ vm_defaults = {
   # serial0    = "socket"    # [OPTIONAL] raw PVE serial0: "socket" = xterm.js; "" = off
   node_exporter = true       # [OPTIONAL] install+enable prometheus-node-exporter in every cloud-init VM
 }
+
 # [OPTIONAL] Base-image download ROOT. Empty => every `vm_images` entry must
 # carry its own `url` (public mirrors host package repos, NOT cloud images).
-
 # vm_image_mirror_root = "https://mirrors.ustc.edu.cn"
 
-# --- Shared VM admin identity (all VMs; per-VM overrides in the vms map) ------
-# Raw PVE cloud-init fields `ciuser`/`cipassword`: the account cloud-init
-# creates INSIDE each VM. Terraform-only and independent of the PVE host's
-# `users.admin.userid` in Ansible. Passwords are hashed at plan time (SHA-512
-# crypt) before reaching the cloud-init snippet (which stores only the hash);
-# the plaintext stays in this gitignored file and in the state.
-ciuser     = "admin"                      # [OPTIONAL] raw PVE ciuser; empty => no admin user
-cipassword = "CHANGE_ME_STRONG_PASSWORD"  # [OPTIONAL] raw PVE cipassword; empty => none
-root_password = "CHANGE_ME_STRONG_PASSWORD" # [OPTIONAL] in-VM root password (console/sudo); empty => none
-
-# Fixed UID:GID for the in-VM admin user. Default 5000:5000 = the "shared data
-# identity": the SAME numeric identity on the PVE host (users.admin.uid/gid)
-# and inside every VM, so shared data (e.g. NFS exports) keeps consistent
-# ownership. cloud-init sets the user's uid; useradd gives the same-named group
-# the same gid. Per-VM override: vms.<name>.uid / gid.
-uid = 5000                                # [OPTIONAL]
-gid = 5000                                # [OPTIONAL]
-
-# Fleet-wide defaults merged into each VM when the per-VM field is unset.
-# Raw PVE keys: `nameserver` (space-separated), `searchdomain`, `vga`,
-# `serial0`; raw sshd directive: `PermitRootLogin`. Project extensions:
-# `groups`, `shell`, `sshkeys`/`iac_sshkeys`/`root_sshkeys` (public-key file
-# paths), `sshd_hardening_enabled`, `node_exporter`, `upgrade_*`, `swap_size_gb`.
-vm_defaults = {
-  groups                 = ["sudo"]                                   # [OPTIONAL]
-  sshkeys                = "/home/CHANGE_ME_USER/.ssh/id_ed25519.pub"      # [OPTIONAL] admin key; empty = no key on VMs
-  iac_sshkeys            = "/home/CHANGE_ME_USER/.ssh/id_ed25519_iac.pub"  # [OPTIONAL] iac automation key (uid/gid 6000, NOPASSWD sudo)
-  root_sshkeys           = "/home/CHANGE_ME_USER/.ssh/id_ed25519.pub"      # [OPTIONAL] root key (key-only root); no fallback to the admin key
-  PermitRootLogin        = "prohibit-password"                 # [OPTIONAL] prohibit-password (key-only root) | no (root SSH off)
-  sshd_hardening_enabled = false                              # [OPTIONAL] only effective with a pubkey
-  nameserver             = "192.0.2.1"                        # [OPTIONAL] raw PVE nameserver (space-separated)
-  searchdomain           = "internal"                         # [OPTIONAL] raw PVE searchdomain
-  vga                    = "std"                              # [OPTIONAL] raw PVE vga: std (noVNC) | qxl (SPICE)
-  # serial0              = "socket"                           # [OPTIONAL] raw PVE serial0: "socket" = xterm.js; "" = off
-  node_exporter          = true                               # [OPTIONAL] install+enable prometheus-node-exporter in every cloud-init VM
-}
-
-# Fleet-wide PBS backup default (OPTIONAL). enabled=true auto-adds EVERY VM to a
-# backup job; a per-VM `backup` block overrides it, `backup_enabled=false` opts out.
+# Fleet-wide PBS backup default (OPTIONAL). enable=true auto-adds every VM
+# without an explicit per-VM `backup` block to a backup job; a per-VM `backup`
+# block overrides it. Omit both `backup` and this default to disable backups.
 # `prune-backups` holds the raw PVE retention keys.
 # vm_backup_defaults = {
 #   enable       = true
@@ -159,38 +125,29 @@ vm_defaults = {
 # the flake). Disk storage resolution:
 #   vms.<name>.scsi0.storage  >  nodes.<node>.storage  (both empty = error)
 # Leave ipconfig0.ip/gw empty (or `ip = "dhcp"`) for DHCP.
-# Per-VM project extensions: `groups` / `shell` / `sshkeys` / `iac_sshkeys` /
-    sshd = {
-      PermitRootLogin              = "no"
-      PasswordAuthentication       = "no"
-      KbdInteractiveAuthentication = "no"
-    }
-# `root_sshkeys` / `PermitRootLogin` / `sshd_hardening_enabled` / `node_exporter` /
-# `upgrade_policy` / `upgrade_blacklist` / `upgrade_time` / `swap_size_gb` /
-# `packages` / `extra_runcmd` / `nixos` / `secure_boot` / `passthrough` / `hostpci` /
-# `backup` / `backup_enabled`.
+# Per-VM PASSTHROUGH/mapping examples are below; every VM sets its own `sshd`
+# (no default in `vm_defaults`): use `"no"` / `"no"` / `"no"` for guests not
+# managed by an iac project, or `"yes"` / `"yes"` / `"yes"` when that project
+# still needs root password login.
+# Any `vm_defaults` key can be overridden per VM: `timezone` / `ntp_servers` /
+# `vm_mirrors` / `users.<role>.<field>` / `sshd.<directive>` / `nameserver` /
+# `searchdomain` / `vga` / `serial0` / `node_exporter` / `upgrade_*` /
+# `swap_size_gb` / `packages` / `extra_runcmd` / `nixos` / `secure_boot` /
+# `passthrough` / `hostpci` / `backup`. Nested maps merge
+# field-by-field: setting only `users.admin.ssh.public_key` keeps the other
+# inherited fields.
 # Guest tags (OPTIONAL) are format-validated (PVE charset, no duplicates).
 # Recommended vocabulary (advisory): role-<what> / env-<lifecycle>.
 # NixOS: `image = "nixos-generic"` uses the shared fallback image; declare
 # `nixos = { packages = [...] }` for a dedicated per-VM image instead of `image`.
 # MULTI-HOST PLACEMENT: `node` selects which host runs the VM; `vmid` must be
 # unique within the unit. Two independent clusters are two units, not two nodes.
-    sshd = {
-      PermitRootLogin              = "no"
-      PasswordAuthentication       = "no"
-      KbdInteractiveAuthentication = "no"
-    }
 vms = {
   nas-01 = {
     vmid      = 201
     node      = "pve-node-1"
     image     = "debian-13-generic"
     cores     = 2
-    sshd = {
-      PermitRootLogin              = "no"
-      PasswordAuthentication       = "no"
-      KbdInteractiveAuthentication = "no"
-    }
     memory    = 2048
     scsi0     = { size = 20 }
     net0      = { bridge = "vmbr0", tag = 40 }
@@ -203,6 +160,11 @@ vms = {
     ipconfig0 = { ip = "192.0.2.21/24", gw = "192.0.2.1" }
     nameserver   = "192.0.2.1"
     searchdomain = "internal"
+    sshd = {
+      PermitRootLogin              = "no"
+      PasswordAuthentication       = "no"
+      KbdInteractiveAuthentication = "no"
+    }
     backup = { storage = "pbs-local" }
   }
 
@@ -213,12 +175,22 @@ vms = {
     cores   = 4
     memory  = 4096
     ipconfig0 = { ip = "192.0.2.22/24", gw = "192.0.2.1" }
+    sshd = {
+      PermitRootLogin              = "no"
+      PasswordAuthentication       = "no"
+      KbdInteractiveAuthentication = "no"
+    }
   }
 
   nixos-shared-01 = {
     vmid  = 303
     node  = "pve-node-1"
     image = "nixos-generic"
+    sshd = {
+      PermitRootLogin              = "no"
+      PasswordAuthentication       = "no"
+      KbdInteractiveAuthentication = "no"
+    }
   }
 
   docker-01 = {

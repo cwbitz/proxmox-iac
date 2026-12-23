@@ -377,8 +377,7 @@ locals {
   ])
 
   # Effective PBS backup config per VM (null => no backup job). Precedence:
-  # explicit `backup` block > `backup_enabled` (false opts out, true opts in)
-  # > the fleet-wide `vm_backup_defaults.enabled`.
+  # explicit `backup` block > the fleet-wide `vm_backup_defaults.enable`.
   backup_defaults_prune = var.vm_backup_defaults["prune-backups"] != null ? var.vm_backup_defaults["prune-backups"] : {}
   vm_backup = {
     for name, vm in var.vms : name => (
@@ -391,17 +390,15 @@ locals {
         mode         = vm.backup.mode
         compress     = vm.backup.compress
         } : (
-        vm.backup_enabled == false ? null : (
-          (vm.backup_enabled == true || var.vm_backup_defaults.enabled) ? {
-            storage      = var.vm_backup_defaults.storage
-            schedule     = var.vm_backup_defaults.schedule
-            keep_daily   = try(local.backup_defaults_prune["keep-daily"], 7)
-            keep_weekly  = try(local.backup_defaults_prune["keep-weekly"], 4)
-            keep_monthly = try(local.backup_defaults_prune["keep-monthly"], 3)
-            mode         = var.vm_backup_defaults.mode
-            compress     = var.vm_backup_defaults.compress
-          } : null
-        )
+        var.vm_backup_defaults.enable ? {
+          storage      = var.vm_backup_defaults.storage
+          schedule     = var.vm_backup_defaults.schedule
+          keep_daily   = try(local.backup_defaults_prune["keep-daily"], 7)
+          keep_weekly  = try(local.backup_defaults_prune["keep-weekly"], 4)
+          keep_monthly = try(local.backup_defaults_prune["keep-monthly"], 3)
+          mode         = var.vm_backup_defaults.mode
+          compress     = var.vm_backup_defaults.compress
+        } : null
       )
     )
   }

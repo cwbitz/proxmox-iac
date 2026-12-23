@@ -2,7 +2,7 @@
 # --- Per-VM backup jobs (one proxmox_backup_job per VM that declares backup) --
 
 resource "proxmox_backup_job" "this" {
-  # Effective config (explicit `backup` block > backup_enabled > fleet default).
+  # Effective config (explicit `backup` block > fleet default).
   for_each = { for name, cfg in local.vm_backup : name => cfg if cfg != null }
 
   id       = "${each.key}-backup"
@@ -20,6 +20,6 @@ resource "proxmox_backup_job" "this" {
 }
 
 # PVE RBAC is owned entirely by Ansible (day-0 `rbac` slice): the iac@pve
-# bootstrap token AND the operator <users.admin.userid>@pam identity. Terraform only
+# bootstrap token AND the operator <datacenter.permissions.users.admin.userid> identity. Terraform only
 # consumes the token (api_token) to manage VMs/snippets/backups — it does NOT
 # create users/ACLs/tokens, so there is no import/self-reference problem.

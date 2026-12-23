@@ -177,12 +177,13 @@ variable "vm_defaults" {
   }
 }
 
-# Fleet-wide PBS backup default. When `enabled = true` every VM gets a
-# `proxmox_backup_job` unless it overrides with `vms.<name>.backup` or opts out
-# with `vms.<name>.backup_enabled = false`. `prune-backups` holds the raw PVE
-# retention keys (`keep-daily`, `keep-weekly`, `keep-monthly`).
+# Fleet-wide PBS backup default. When `enable = true` every VM without its
+# own `vms.<name>.backup` block gets a `proxmox_backup_job`; a per-VM `backup`
+# block overrides it and omitting `backup` keeps backups off while `enable`
+# stays false (the default). `prune-backups` holds the raw PVE retention keys
+# (`keep-daily`, `keep-weekly`, `keep-monthly`).
 variable "vm_backup_defaults" {
-  description = "[OPTIONAL] Fleet-wide PBS backup default. enabled=true auto-adds every VM to a backup job (per-VM `backup` overrides; `backup_enabled=false` opts out)."
+  description = "[OPTIONAL] Fleet-wide PBS backup default. enable=true auto-adds every VM without an explicit per-VM `backup` block to a backup job."
   type = object({
     enable   = optional(bool, false)
     storage  = optional(string, "pbs-local")
@@ -393,7 +394,6 @@ variable "vms" {
     nameserver   = optional(string)
     searchdomain = optional(string)
     # Per-VM PBS backup. `prune-backups` uses raw PVE retention keys.
-    backup_enabled = optional(bool)
     backup = optional(object({
       storage  = string
       schedule = optional(string, "02:00")

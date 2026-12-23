@@ -8,12 +8,16 @@
 #
 # PVE-backed keys mirror raw PVE VM config fields:
 #   vmid, node, cores, memory, balloon, scsihw, scsi0, net0..net3, ipconfig0,
-#   nameserver, searchdomain, ciuser, cipassword, sshkeys, tags, onboot,
-#   startup (`order=<n>`), agent, machine, cpu, bios, vga, serial0, tpmstate0,
-#   ostype. Project-only extensions: image/nixos, groups/shell/uid/gid,
-#   iac_sshkeys/root_sshkeys, PermitRootLogin, sshd_hardening_enabled,
-#   node_exporter, upgrade_policy/blacklist/time, swap_size_gb, packages,
-#   extra_runcmd, secure_boot, passthrough/hostpci, backup/backup_enabled.
+#   nameserver, searchdomain, tags, onboot, startup (`order=<n>`), agent,
+#   machine, cpu, bios, vga, serial0, tpmstate0, ostype. Guest identity/policy
+#   follow the shared iac `users` schema: `users.admin.username` / `password` /
+#   `ssh.public_key` / uid/gid/groups/shell, `users.root.password` /
+#   `ssh.public_key` (Terraform does not create the `iac` account; each iac
+#   project provisions its own), and per-VM `sshd.<directive>`
+#   (PermitRootLogin/PasswordAuthentication/KbdInteractiveAuthentication).
+#   Project-only extensions: image/nixos, node_exporter,
+#   upgrade_policy/blacklist/time, swap_size_gb, packages, extra_runcmd,
+#   secure_boot, passthrough/hostpci, backup.
 #
 # Image keys come from the `vm_images` catalog in terraform/stacks/cluster/images.tf:
 #   method "import" = official uncompressed qcow2, imported directly
@@ -34,12 +38,12 @@
 #     net0={ model="virtio", bridge="vmbr0" }, scsihw="virtio-scsi-pci",
 #     scsi0.discard="on", scsi0.iothread=false, scsi0.ssd=false.
 #   * `tags` is OPTIONAL; every entry here uses ["role-demo", "env-dev"].
+#   * Every VM sets its own `sshd` (no default in `vm_defaults`). Terraform
+#     does not create the `iac` account; each iac project does.
 # ============================================================================
 
 # --- Global settings (shown here for context; usually set once) --------------
 # insecure           = true
-#   * Every VM sets its own `sshd` (no default in `vm_defaults`). Terraform
-#     does not create the `iac` account; each iac project does.
 # image_storage      = "local"          # PVE storage with Import + Iso content
 # snippet_storage    = "local"          # PVE storage with Snippets content
 # vm_defaults = {
@@ -91,15 +95,15 @@ vms = {
     tags      = ["role-demo", "env-dev"]
     onboot    = false
     startup   = "order=0"
-    # ipconfig0 = { ip = "192.0.2.101/24", gw = "192.0.2.1" }
-  }
-
-  # ==========================================================================
     sshd = {
       PermitRootLogin              = "no"
       PasswordAuthentication       = "no"
       KbdInteractiveAuthentication = "no"
     }
+    # ipconfig0 = { ip = "192.0.2.101/24", gw = "192.0.2.1" }
+  }
+
+  # ==========================================================================
   # Ubuntu 26.04 LTS (family: debian | method: import | min disk 4 GB)
   # ==========================================================================
   ubuntu-01 = {

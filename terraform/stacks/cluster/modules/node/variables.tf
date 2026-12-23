@@ -165,29 +165,53 @@ variable "vms" {
     nixos = optional(object({
       packages = optional(list(string), [])
     }))
-    ostype                 = optional(string)
-    packages               = optional(list(string))
-    extra_runcmd           = optional(list(string), [])
-    ciuser                 = optional(string)
-    cipassword             = optional(string)
-    root_password          = optional(string)
-    uid                    = optional(number)
-    gid                    = optional(number)
-    groups                 = optional(list(string))
-    shell                  = optional(string)
-    sshkeys                = optional(string)
-    iac_sshkeys            = optional(string)
-    root_sshkeys           = optional(string)
-    PermitRootLogin        = optional(string)
-    sshd_hardening_enabled = optional(bool)
-    node_exporter          = optional(bool)
-    upgrade_policy         = optional(string)
-    upgrade_blacklist      = optional(list(string))
-    upgrade_time           = optional(string)
-    swap_size_gb           = optional(number)
-    nameserver             = optional(string)
-    searchdomain           = optional(string)
-    backup_enabled         = optional(bool)
+    ostype       = optional(string)
+    packages     = optional(list(string))
+    extra_runcmd = optional(list(string), [])
+    timezone     = optional(string)
+    ntp_servers  = optional(list(string))
+    vm_mirrors = optional(object({
+      package = optional(object({
+        apt     = optional(string)
+        pacman  = optional(string)
+        suse    = optional(string)
+        rhel    = optional(string)
+        freebsd = optional(string)
+      }))
+      docker_registry = optional(list(string))
+      github          = optional(string)
+    }))
+    users = optional(object({
+      admin = optional(object({
+        username = optional(string)
+        password = optional(string)
+        ssh = optional(object({
+          public_key = optional(string)
+        }))
+        uid    = optional(number)
+        gid    = optional(number)
+        groups = optional(list(string))
+        shell  = optional(string)
+      }))
+      root = optional(object({
+        password = optional(string)
+        ssh = optional(object({
+          public_key = optional(string)
+        }))
+      }))
+    }))
+    sshd = optional(object({
+      PermitRootLogin              = optional(string)
+      PasswordAuthentication       = optional(string)
+      KbdInteractiveAuthentication = optional(string)
+    }))
+    node_exporter     = optional(bool)
+    upgrade_policy    = optional(string)
+    upgrade_blacklist = optional(list(string))
+    upgrade_time      = optional(string)
+    swap_size_gb      = optional(number)
+    nameserver        = optional(string)
+    searchdomain      = optional(string)
     backup = optional(object({
       storage  = string
       schedule = optional(string, "02:00")
@@ -291,30 +315,6 @@ variable "vms" {
     ])
     error_message = "vms.<name>.tags must not repeat a tag."
   }
-}
-
-# Fleet-wide PBS backup default (mirrors the root variable).
-variable "vm_backup_defaults" {
-  type = object({
-    enable   = optional(bool, false)
-    storage  = optional(string, "pbs-local")
-    schedule = optional(string, "02:00")
-    mode     = optional(string, "snapshot")
-    compress = optional(string, "zstd")
-    prune-backups = optional(object({
-      keep-daily   = optional(number, 7)
-      keep-weekly  = optional(number, 4)
-      keep-monthly = optional(number, 3)
-    }), {})
-  })
-  default = {}
-}
-
-# --- PVE-side knobs -----------------------------------------------------------
-
-variable "snippet_storage" {
-  description = "PVE storage id for cloud-init snippets."
-  type        = string
   validation {
     condition = alltrue([
       for name, vm in var.vms :
@@ -355,6 +355,30 @@ variable "snippet_storage" {
     ])
     error_message = "vms.<name>.sshd.KbdInteractiveAuthentication must be 'yes' or 'no'."
   }
+}
+
+# Fleet-wide PBS backup default (mirrors the root variable).
+variable "vm_backup_defaults" {
+  type = object({
+    enable   = optional(bool, false)
+    storage  = optional(string, "pbs-local")
+    schedule = optional(string, "02:00")
+    mode     = optional(string, "snapshot")
+    compress = optional(string, "zstd")
+    prune-backups = optional(object({
+      keep-daily   = optional(number, 7)
+      keep-weekly  = optional(number, 4)
+      keep-monthly = optional(number, 3)
+    }), {})
+  })
+  default = {}
+}
+
+# --- PVE-side knobs -----------------------------------------------------------
+
+variable "snippet_storage" {
+  description = "PVE storage id for cloud-init snippets."
+  type        = string
 }
 
 # Fleet-wide defaults merged into each VM when the per-VM field is unset.
@@ -411,6 +435,11 @@ variable "vm_defaults" {
     upgrade_time = optional(string, "03:00")
     swap_size_gb = optional(number, 0)
   })
+  default = {}
+  validation {
+    condition     = length(trimspace(var.vm_defaults.timezone)) > 0
+    error_message = "vm_defaults.timezone must be a non-empty IANA timezone name."
+  }
   validation {
     condition = contains(
       ["yes", "prohibit-password", "no"],
@@ -439,8 +468,3 @@ variable "vm_defaults" {
     error_message = "vm_defaults.users.admin.gid must be an integer in 0..65535."
   }
 }
-  default = {}
-  validation {
-    condition     = length(trimspace(var.vm_defaults.timezone)) > 0
-    error_message = "vm_defaults.timezone must be a non-empty IANA timezone name."
-  }
