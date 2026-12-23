@@ -73,12 +73,12 @@ runcmd:
   - "sed -i 's|Types: deb deb-src|Types: deb|g' /etc/apt/sources.list.d/*.sources 2>/dev/null || true"
 %{ endif }
   - apt-get update || { echo "[bootstrap] apt-get update failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
-  - DEBIAN_FRONTEND=noninteractive apt-get install -y ${join(" ", packages)} || { echo "[bootstrap] base package install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold ${join(" ", packages)} || { echo "[bootstrap] base package install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - systemctl enable --now qemu-guest-agent || { echo "[bootstrap] qemu-guest-agent enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
 %{ if node_exporter }
   # prometheus-node-exporter (default ON; opt out with
   # vms.<name>.node_exporter = false or vm_defaults.node_exporter = false).
-  - DEBIAN_FRONTEND=noninteractive apt-get install -y prometheus-node-exporter || { echo "[bootstrap] node_exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold prometheus-node-exporter || { echo "[bootstrap] node_exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - systemctl enable --now prometheus-node-exporter || { echo "[bootstrap] node_exporter enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
 %{ if ip != "" }
   # Pin node_exporter's SINGLE listen address to this VM's static address. The
@@ -87,6 +87,7 @@ runcmd:
   # (ip == "") has nothing to pin and keeps the distro default. The upgrade-policy
   # script preserves this flag when it writes the textfile collector's arg.
   - |
+    dpkg -s prometheus-node-exporter 2>/dev/null | grep -qx 'Status: install ok installed' || exit 0
     f=/etc/default/prometheus-node-exporter
     touch "$f"
     if grep -q -- '--web.listen-address=' "$f"; then

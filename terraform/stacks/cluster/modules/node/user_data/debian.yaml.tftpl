@@ -96,18 +96,19 @@ runcmd:
     fi
 %{ endif }
   - apt-get update || { echo "[bootstrap] apt-get update failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
-  - DEBIAN_FRONTEND=noninteractive apt-get install -y ${join(" ", packages)} || { echo "[bootstrap] base package install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold ${join(" ", packages)} || { echo "[bootstrap] base package install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - systemctl enable --now qemu-guest-agent || { echo "[bootstrap] qemu-guest-agent enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
 %{ if node_exporter }
   # prometheus-node-exporter (default ON; opt out with
   # vms.<name>.node_exporter = false or vm_defaults.node_exporter = false).
-  - DEBIAN_FRONTEND=noninteractive apt-get install -y prometheus-node-exporter || { echo "[bootstrap] node_exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold prometheus-node-exporter || { echo "[bootstrap] node_exporter install failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   - systemctl enable --now prometheus-node-exporter || { echo "[bootstrap] node_exporter enable failed" >&2; touch /run/proxmox-iac-runcmd.failed; }
   # The single listen address plus the collectors the central Grafana dashboard
   # reads (interrupts, processes, qdisc/softnet, sysctl/sockstat and the whole
   # `tcpstat` row); the package ships those collectors disabled. The
   # upgrade-policy script carries every non-textfile flag through on each run.
   - |
+    dpkg -s prometheus-node-exporter 2>/dev/null | grep -qx 'Status: install ok installed' || exit 0
     f=/etc/default/prometheus-node-exporter
     touch "$f"
     grep -q '^ARGS=' "$f" || printf 'ARGS=""\n' >> "$f"
