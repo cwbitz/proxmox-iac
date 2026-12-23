@@ -27,8 +27,8 @@ make deploy
   ├── pve               ansible/playbooks/bootstrap.yml + site.yml  (hosts: all_clusters, inventory/hosts.yml)
   │     ├── bootstrap.yml  probe root/iac + users (create iac)
   │     └── site.yml       roles/host: base/sshd/repo/nag/rbac/network + upgrade + nut + pbs
-  │           └── PVE RBAC: iac@pve token + <users.admin.userid>@pam (Administrator)
-  └── create            terragrunt -> terraform/envs/<CLUSTER>   (bpg/proxmox)
+  │           └── PVE RBAC: iac@pve token + <datacenter.permissions.users.admin.userid> (Administrator)
+  └── fleet             terragrunt -> terraform/envs/<CLUSTER>   (bpg/proxmox)
         ├── VM resource + user-data snippet   (for_each over the vms map)
         └── proxmox_backup_job  per-VM backup jobs
 ```
@@ -44,18 +44,27 @@ Core design decisions:
   inventory cluster group + `group_vars/<group>/main.yml` and copy the cluster
   dir (all under the same cluster name). See
   `docs/design-terraform-env-terragrunt.md`.
-- **Raw PVE operator schema**: Ansible host_vars and Terraform `vms`/top-level
-  tfvars use raw PVE API/config field names and hierarchy (`users.<id>.userid`/
-  `enable`/`roleid`, `datacenter.language`/`console`/`keyboard`/`tag-style`,
-  `sshd.PermitRootLogin` etc., `interfaces`, `storage`, `nut`, `pcie_passthrough`, `usb_passthrough`
-  `id`/`map.id`/`map.path`; VM `vmid`, `node`, `cores`, `memory`, `scsi0`,
-  `net0`..`net3`, `ipconfig0`, `nameserver`, `searchdomain`, `ciuser`,
-  `cipassword`, `sshkeys`, `ostype`, `bios`, `machine`, `cpu`, `agent`,
-  `onboot`, `startup`, `vga`, `serial0`, `tpmstate0`). Project-only containers,
-  gates and derivations (`vm_defaults`, `vm_backup_defaults`, `image`/`nixos`,
-  `backup`, `upgrade_*`, `node_exporter`, `swap_size_gb`, `extra_runcmd`,
-  `secure_boot`, `passthrough`, `hostpci`, guest `modules`) are documented
-  extensions; adapters translate raw keys to provider/module arguments.
+- **Raw PVE operator schema**: Ansible host_vars and Terraform variables use
+  raw PVE API/config field names and hierarchy (`datacenter.options.*`,
+  `datacenter.permissions.users` (`root.enable`, `iac.{userid,enable}`,
+  `admin.{userid,enable,acl}`),
+  `datacenter.resource_mappings.pci`/`usb` with `id`/`map.id`/`map.path`,
+  `datacenter.storage.vm_disks`, `webui.{language,theme}`, OS `users.<id>`,
+  `system.sshd.PermitRootLogin` etc., `system.apt.*`, `host_network.interfaces`,
+  `nut`, `pbs`, `nixos`; VM `vmid`, `node`, `cores`, `memory`, `scsi0`,
+  `net0`..`net3`, `ipconfig0`, `nameserver`, `searchdomain`, `ostype`, `bios`,
+  `machine`, `cpu`, `agent`, `onboot`, `startup`, `vga`, `serial0`,
+  `tpmstate0`). Guest identities/policy use the shared iac `users` schema
+  (`admin.username` / `password` / `ssh.public_key` plus `uid`/`gid`/`groups`/
+  `shell`, `root.password`/`ssh.public_key`), with per-VM `sshd`
+  (`PermitRootLogin`/`PasswordAuthentication`/`KbdInteractiveAuthentication`)
+  under `vm_defaults` / `vms.<name>`. Terraform does not create the `iac`
+  account; each iac project provisions its own. Project-only containers, gates
+  and derivations (`vm_defaults`,
+  `vm_backup_defaults`, `image`/`nixos`, `backup`, `upgrade_*`,
+  `node_exporter`, `swap_size_gb`, `extra_runcmd`, `secure_boot`, `passthrough`,
+  `hostpci`, guest `modules`) are documented extensions; adapters translate raw
+  keys to provider/module arguments.
 - **IPAM is the source of truth**: static IPs are declared only in
   `terraform/envs/<CLUSTER>/terraform.tfvars` (`vms` map); the PVE host is
   static in `ansible/inventory/hosts.yml`. No inventory is rendered by
@@ -63,10 +72,13 @@ Core design decisions:
 - **cloud-init user-data snippet**: users/groups/password/ssh-key/sshd-hardening
   are injected at VM creation via per-OS Go templates rendered as strings in
   `terraform/stacks/cluster/modules/node/locals.tf` and uploaded as snippets by
-  `cloud_init.tf`; top-level `ciuser` / `cipassword` / `root_password` shared
-  defaults + the `vm_defaults` object + per-VM overrides in the `vms` map (each
-  identity uses its own key; root uses `root_sshkeys`, root password stays
-  console-only when `PermitRootLogin: no`).
+  `cloud_init.tf`; `vm_defaults` carries the shared `users` (`admin` / `root`),
+  timezone, NTP and mirror defaults, and each VM sets its own `sshd` and
+  overrides only the other defaults it needs under `vms.<name>` (nested maps
+  merge field-by-field; each identity uses its own key; root uses
+  `users.root.ssh.public_key`; root password login is off unless that VM sets
+  `sshd.PermitRootLogin: yes`). Terraform does not create the `iac` account;
+  each iac project creates its own.
 - **VM base images (Terraform image import)**: Terraform downloads the official
   cloud images and imports them directly as VM disks (`vm_images` catalog in
   `terraform/stacks/cluster/images.tf`) — no PVE template, no clone. The first-boot
@@ -159,7 +171,7 @@ make deploy
 #    terraform/envs/<CLUSTER>/ansible.auto.tfvars (gitignored, auto-loaded by Terraform)
 
 # 5) VM lifecycle (Terraform): create VMs + backup jobs
-make create
+make fleet
 ```
 
 > A localhost probe picks the connection user **per host**, trying `iac`
@@ -167,10 +179,14 @@ make create
 > `root` password, then the root key; a host with no working credential fails
 > loudly. `vault_user_root_pam_password` lives in `host_vars/<host>/vault.yml`.
 > It
-> creates the standard users — `iac` (the single automation account: key-first,
-> NOPASSWD sudo, used by Ansible AND the provider) and an optional `admin` user
-> (`users.admin.create` + `users.admin.userid`, password sudo) — and hardens sshd
-> only when the effective value differs.
+> creates the standard OS users — `iac` (the single automation account:
+> key-first, NOPASSWD sudo, used by Ansible AND the provider) and an optional
+> `admin` user (`users.admin.username`, password sudo) — and hardens sshd only
+> when the effective value differs. PVE GUI/API identities live under
+> `datacenter.permissions.users`: fixed `root@pam` explicitly disabled
+> (`enable: false`), fixed `iac@pve` token-only, and optional `<admin>@pam`
+> created with its configured ACLs as the only PAM GUI login (empty
+> `admin.userid` creates no PVE GUI user).
 > Both use the fixed UID:GID allocation scheme (defaults admin=5000:5000,
 > iac=6000:6000): 5000:5000 is the
 > shared data identity (the admin user — the SAME uid:gid on the PVE host and
@@ -189,13 +205,13 @@ make create
 |---------|---------|
 | `make prep` | Scaffold one host: `hosts.yml` entry + `host_vars/<host>/` + the cluster policy |
 | `make bootstrap` | Probe iac/root and create/repair the `iac` account (`bootstrap.yml`) |
-| `make create` | **Path B**: create VMs (Terraform) + per-VM backup jobs |
-| `make configure` | Optional guest runtime modules (network, zfs, samba, exporters, houston, gpu, honk) over SSH; dynamic guest inventory from Terraform `vm_inventory` output, module list in `host_vars/<pve-host>/vms/<guest>/main.yml` |
+| `make fleet` | **Path B**: create VMs (Terraform) + per-VM backup jobs |
+| `make configure` | Optional guest runtime modules (network, zfs, samba, exporters, houston, gpu, honk) over SSH; `HOST=<pve-host>` and/or `VM=<guest>` narrow the selection; dynamic guest inventory from Terraform `vm_inventory` output, module list in `host_vars/<pve-host>/vms/<guest>/main.yml` |
 | `make pve` | **Path A** PVE host only: bootstrap + users, base, upgrade, NUT, PBS-local + storage |
-| `make plan/create/destroy` | Terraform plan / create / destroy for `CLUSTER=<name>` (default `pve_cluster_1`) |
+| `make plan/fleet/destroy` | Terraform plan / create / destroy for `CLUSTER=<name>` (default `pve_cluster_1`) |
 | `make nixos-images` | Build NixOS images for Terraform import (disposable builder LXC) |
 | `make upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
-| `make deploy` | End-to-end: pve + create. `HOST=<name>` narrows the Ansible half, e.g. `make deploy HOST=pve-1` |
+| `make deploy` | End-to-end: pve + fleet. `HOST=<name>` narrows the Ansible half, e.g. `make deploy HOST=pve-1` |
 | `make edit` / `view` | Edit / view one host's vault (`HOST=<name>`); a save is refused when the vault changed during the edit |
 
 `make lint` (Ansible `--syntax-check` + `ansible-lint`, yamllint, example/knob
@@ -226,11 +242,11 @@ is an **internal** target invoked by CI; it is intentionally hidden from
   (`terraform_env`, API endpoint, cluster mode) lives in
   `group_vars/pve_cluster_<N>/main.yml`.
 - **More VMs**: add an entry to the `vms` map in `terraform/envs/<CLUSTER>/terraform.tfvars` (per-VM `admin_*`
-  overrides + optional `backup` block), then `make create`.
+  overrides + optional `backup` block), then `make fleet`.
 - **More clusters**: add a sibling cluster group (`pve_cluster_<N>`) to
   `hosts.yml` with its own `group_vars/pve_cluster_<N>/main.yml` (set
   `terraform_env` to a copy of `terraform/envs/pve_cluster_1/`), then
-  `make create CLUSTER=<new-cluster>`; each cluster has its own
+  `make fleet CLUSTER=<new-cluster>`; each cluster has its own
   state/backend. The shared
   code in `terraform/stacks/cluster/` is used by every cluster — no copy.
 - **Remote state**: set `STATE_BACKEND=s3` (copy `terraform/backends/s3.tfbackend.example`

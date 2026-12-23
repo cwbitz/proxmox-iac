@@ -8,7 +8,7 @@ hardware menu and troubleshooting: `runbooks.md` -> PCIe / USB passthrough.
   prerequisites (vmx/svm CPU virt + `/sys/kernel/iommu_groups` + dmesg
   DMAR/AMD-Vi) are detected BEFORE any change; if missing it **warns and
   skips** the whole setup (no kernel cmdline / VFIO changes). The operator
-  declares devices in `pcie_passthrough.devices`
+  declares devices in `datacenter.resource_mappings.pci.devices`
   (`host_vars/<host>/main.yml`) with the raw PVE mapping id (`id`) and raw
   mapping `map` properties (`map.id` = `<vendor:device>`, `map.path` = `<BDF>`);
   the slice derives the host vfio binding from each `map.id` AND registers a
@@ -46,8 +46,8 @@ hardware menu and troubleshooting: `runbooks.md` -> PCIe / USB passthrough.
     fall back to SR-IOV/vGPU/USB/network-share, or keep it on the host —
     `pcie_acs_override` is a documented MANUAL last resort (security compromise)
     that the role never sets. Two **advisory prechecks** run each time (warn by
-    default, `-e pcie_passthrough_strict=true` to fail): IOMMU-group viability
-    (a group co-member not in `pcie_passthrough.devices`) and built-in drivers
+    default, `-e datacenter_mappings_pci_strict=true` to fail): IOMMU-group viability
+    (a group co-member not in `datacenter.resource_mappings.pci.devices`) and built-in drivers
     (`vfio_pci` built-in -> `options vfio-pci ids=` ignored; an in-tree driver
     built-in -> `blacklist` ineffective). They never change the host; ignoring
     them surfaces later as `Error: VM start`.
@@ -58,12 +58,12 @@ hardware menu and troubleshooting: `runbooks.md` -> PCIe / USB passthrough.
   Debian 13 guest running ZFS 2.4 (trixie-backports) + 45Drives Houston UI on
   Cockpit; the PVE host does NOT run ZFS/ZED by default, and no ZFS module is
   added (the only opt-in PVE-host ZFS usage is a ZFS-backed PBS datastore,
-  `pbs_datastore.fs: zfs`); the **docker host VM gets the GPU** (separate `gpu` +
+  `pbs.datastore.fs: zfs`); the **docker host VM gets the GPU** (separate `gpu` +
   `gpu-audio` mappings, since one PVE mapping resolves to a single device).
 
 - **USB passthrough (pve role passthrough slice, opt-in)**: the same slice
   manages USB devices (PC/SC readers, cellular modems, dongles) through
-  `usb_passthrough` in `host_vars/<host>/main.yml` (`enabled`, `devices[]` with
+  `datacenter.resource_mappings.usb` in `host_vars/<host>/main.yml` (`enable`, `devices[]` with
   raw mapping `id`, `map.id` = `<vendor:product>`, optional `map.path` =
   `<bus-port>`, optional `description`). The host scans `/sys/bus/usb/devices`
   by vendor:product, so **omit `map.path` to match the device on any USB port**
@@ -74,7 +74,7 @@ hardware menu and troubleshooting: `runbooks.md` -> PCIe / USB passthrough.
   **skipped with a warning** and no mapping is created; an existing
   Ansible-managed mapping for a declared device is retained so runtime USB
   hotplug can let QEMU/QEMU's usb-host reattach the device without a restart.
-  Removing a device from `devices`, or setting `enabled: false`, deletes every
+  Removing a device from `devices`, or setting `enable: false`, deletes every
   Ansible-managed USB mapping (manual mappings without the marker are
   preserved); the refreshed bridge table (`var.usb_mappings`) then makes
   Terraform drop the VM's `usb` entry on the next apply. Duplicate
@@ -84,4 +84,4 @@ hardware menu and troubleshooting: `runbooks.md` -> PCIe / USB passthrough.
   USB mappings are soft-skipped at plan time (unlike PCI mappings, which remain
   strict). Reader and modem are both USB devices at this layer (the modem's
   tty/cdc-wdm nodes appear inside the guest once the USB device is passed);
-  a purely PCIe-attached module needs `pcie_passthrough` instead.
+  a purely PCIe-attached module needs `datacenter.resource_mappings.pci` instead.

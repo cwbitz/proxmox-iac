@@ -12,53 +12,70 @@ extensions. The host template is `ansible/inventory/host_vars/example/main.yml`
 and its schema is `ansible/inventory/knob_schema.yml` (every top-level key is
 validated by `playbooks/validate_knobs.yml`).
 
-- **Users** (`users`, structural container): raw `/access/users` identity
-  `userid` (`root@pam`, `iac@pve`, `<admin>@pam`) and raw `enable` / ACL
-  `roleid` fields, plus project extensions `ssh.public_key`/`private_key`
-  (key-file paths), `uid`/`gid` (OS identity), `groups` (supplementary OS
-  groups) and `admin.create` (the admin-account gate). The admin OS username
-  is derived from `userid` (`<name>@pam`).
-- **Datacenter options** (`datacenter`, structural container mirroring
-  `/etc/pve/datacenter.cfg` / `/cluster/options`): raw `language`, `console`,
-  `keyboard` and `tag-style` (`shape`, `ordering`, `color-map`). `color-map` is
-  the raw semicolon-separated `<tag>:<bg>[:<text>]` string. `theme` is a
-  top-level browser-local presentation preference (PVE stores it in a cookie),
-  validated and recorded only.
-- **sshd** (`sshd`, structural container): raw `sshd_config` directives
-  `PermitRootLogin` (`prohibit-password` | `no`), `PasswordAuthentication`
-  (`yes` | `no`) and `KbdInteractiveAuthentication` (`yes` | `no`).
-- **Host storage**: top-level `storage` is the raw PVE `/storage` `storage` id
-  holding this node's VM disks (REQUIRED, no default).
-- **Host networking** (`interfaces`, mirroring `/etc/network/interfaces`):
-  `uplinks` / `bridges` / `vlans` are structural containers; entries use raw
-  directives `iface`, `bridge-ports`, `bridge-vlan-aware`, `bridge-vids`,
-  `address`, `gateway`, `vlan-raw-device`, `vlan-id`.
+- **Datacenter** (`datacenter`, mirroring the PVE Datacenter tree):
+  - `options`: raw `console`, `keyboard` and `tag-style` (`shape`, `ordering`,
+    `color-map`). `color-map` is a YAML mapping of `<tag>: <rrggbb>[:<rrggbb>]`
+    entries (hex WITHOUT `#`, lowercase tag); the role serializes it to the
+    semicolon-separated string PVE expects.
+  - `permissions.users`: PVE GUI/API identities only, separate from OS Linux
+    accounts. `root` has only `enable: false` — `root@pam` is a fixed built-in
+    user, cannot be omitted, and therefore must be explicitly disabled for PVE
+    GUI/API login. `iac` carries `userid: iac@pve` plus `enable: true` — the
+    API-token identity is fixed and has no PVE password. `admin` is optional:
+    `userid: <os-username>@pam`, `enable` and raw PVE ACL entries
+    `acl[].{path, roleid}` (e.g. `path: /`, `roleid: Administrator`) create the
+    PAM GUI user and reconcile its enable flag; `userid: ""` creates no PVE GUI
+    user at all. An OS user alone never creates an `x@pam` user; there is no
+    create-then-disable state (to disable an already-created PVE user, remove it
+    or set `enable: false` directly in its mapping). The role reconciles PVE
+    `enable` flags and ACLs via `pveum` and disables root last, after admin is
+    granted its ACLs.
+  - `resource_mappings`: cluster resource mappings mirroring
+    `/cluster/mapping/{pci,usb}`. `pci` uses raw `id` +
+    `map.{id,path}` (`<vendor:device>`, `<BDF>`), `enable`/`strict` gates;
+    `usb` uses raw `id` + `map.{id,path}` (`<vendor:product>`, optional
+    `<bus-port>`) and optional `description`, `enable` gate. Missing USB
+    devices warn+skip; stale Ansible-managed USB mappings are removed.
+  - `storage.vm_disks`: REQUIRED PVE storage id holding this node's Terraform
+    VM disks (no default; emitted as `nodes.<node>.storage`).
+- **Web UI** (`webui`, the PVE My Settings preferences): `language` (PVE GUI
+  language code; also applied to `/cluster/options`) and `theme`
+  (`auto | light | dark`, validated/recorded only — PVE stores the color theme
+  per browser as `PVEThemeCookie`).
+- **OS users** (`users`): Linux/PAM accounts only: `root` (`ssh` key paths),
+  `iac` (`uid`/`gid`, `ssh`) and `admin` (`username`, `uid`/`gid`, `groups`,
+  `ssh.public_key`). PVE identity fields live only under
+  `datacenter.permissions.users`; when `datacenter.permissions.users.admin.userid`
+  is non-empty it must equal `users.admin.username ~ '@pam'`. PVE-backed and
+  project-owned enable gates both use the raw `enable` field name (e.g.
+  `monitoring.node_exporter.enable`, `datacenter.resource_mappings.pci.enable`,
+  `datacenter.permissions.users.iac.enable`).
+- **Host system** (`system`): `timezone`; `sshd` (raw `sshd_config` directives
+  `PermitRootLogin` `prohibit-password` | `no`, `PasswordAuthentication`
+  `yes` | `no`, `KbdInteractiveAuthentication` `yes` | `no`);
+  `apt.debian.uri` (Debian suite root; empty keeps official sources) and
+  `apt.<repo>.enable` (`pve-enterprise`, `pve-no-subscription`,
+  `pbs-no-subscription`); `subscription_nag`; `packages` (extra apt packages);
+  `upgrade` (PVE host upgrade/reboot policy); and `kernel.iommu` /
+  `kernel.kvm` (kernel cmdline / modprobe options).
+- **Host monitoring** (`monitoring`): `node_exporter.enable` and
+  `pve_exporter.enable` slice gates.
+- **Host networking** (`host_network.interfaces`, mirroring
+  `/etc/network/interfaces`): `uplinks` / `bridges` / `vlans` are structural
+  containers; entries use raw directives `iface`, `bridge-ports`,
+  `bridge-vlan-aware`, `bridge-vids`, `address`, `gateway`, `vlan-raw-device`,
+  `vlan-id`. The `host_network` name avoids colliding with the guest `network`
+  runtime module variable.
 - **NUT** (`nut`): raw ups.conf / upsmon.conf properties `driver`, `port`,
   `desc`, `default.battery.charge.low`, `override.battery.charge.low`; `ups`
-  names the ups.conf section / MONITOR target and `enabled` is the slice gate.
-- **PCI passthrough** (`pcie_passthrough`, structural container): each device
-  uses the raw PVE mapping id (`id`) plus the raw mapping `map` properties
-  (`map.id` = `<vendor:device>`, `map.path` = `<BDF>`); `enabled` / `strict` /
-  `ignore_msrs` are gates/diagnostics. `iommu` holds project kernel-cmdline
-  toggles (`passthrough`, `unsafe_interrupts`).
-- **USB passthrough** (`usb_passthrough`, structural container): each device
-  uses the raw PVE mapping `id` plus raw `map` properties (`map.id` =
-  `<vendor:product>`, optional `map.path` = `<bus-port>`; omit `path` to match
-  the device on any USB port) and optional `description`; `enabled` is the
-  slice gate. Missing devices are warned about and skipped; an existing
-  Ansible-managed mapping for a declared device is retained so hotplug can
-  reattach it. Mappings are removed when a device is no longer declared or the
-  gate is disabled.
-- **PBS datastore** (`pbs_datastore`): raw PBS `path` plus project disk
-  controls (`device_id`, `fs`, `format`, `format_force`).
-- **Base/upgrade toggles** (`remove_enterprise_repo`,
-  `no_subscription_repo_enabled`, `remove_subscription_nag`,
-  `install_node_exporter`, `install_pve_exporter`, `extra_packages`,
-  `run_dist_upgrade`, `upgrade_autoremove`, `reboot_on_kernel_upgrade`,
-  `require_fresh_install`, `reboot_timeout`, `show_pveversion`,
-  `remove_old_kernels`, `timezone`, `mirrors`, `nixos_templates`,
-  `is_test_host`) are project extensions; `is_test_host` is the deploy-skip
-  gate.
+  names the ups.conf section / MONITOR target and `enable` is the slice gate.
+- **PBS backup** (`pbs`, optional): `datastore` holds the raw PBS `path` and
+  `gc-schedule` plus project disk controls (`device_id`, `fs`, `format`,
+  `format_force`); `verification` holds the PBS verification job `id`,
+  `schedule` and `outdated-after`.
+- **NixOS images** (`nixos`, optional): `templates` lists shared fallback
+  images (`name` + optional `attr`); `builder` holds the disposable builder LXC
+  settings.
 
 ## Playbook & role structure
 
@@ -114,7 +131,7 @@ validated by `playbooks/validate_knobs.yml`).
   by `make install`; the project's own scripts (`hash_password.py`, the
   passthrough `mapping_bridge.py`) use the **standard library only**.
   The ssh-agent is provided by **Keychain 3** — the ONLY agent solution
-  (pin + SHA256 in `keychain.pin`). Terraform targets (`create`/`destroy`) force
+  (pin + SHA256 in `keychain.pin`). Terraform targets (`fleet`/`destroy`) force
   a proactive agent prepare; Ansible targets (`pve`/`upgrade`/`nixos-images`)
   probe the configured private-key permissions and only start the agent when
   OpenSSH would refuse one (e.g. the WSL `/mnt/c` mount). Every SSH-consuming
@@ -124,7 +141,7 @@ validated by `playbooks/validate_knobs.yml`).
   the container installs `nix` + `nixos-generators` itself, so no Nix toolchain
   is needed on the control node. The project does NOT preset `PermitRootLogin`;
   sshd hardening (`PasswordAuthentication` / `KbdInteractiveAuthentication` +
-  `PermitRootLogin <sshd.PermitRootLogin>`, from `host_vars/<host>/main.yml`)
+  `PermitRootLogin <system.sshd.PermitRootLogin>`, from `host_vars/<host>/main.yml`)
   is applied only when the effective value differs, via
   `/etc/ssh/sshd_config.d/99-security-hardening.conf`. Root PASSWORD login stops
   working after hardening (one-shot); a root KEY survives it.
@@ -155,15 +172,17 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 - **Standard users (Ansible side, PVE host)**: the `iac` automation user
   (always, key-first, NOPASSWD sudo; a password is generated only when no iac
   public key is set). Its public key is REQUIRED by the role preflight
-  unconditionally; password login (`sshd.PasswordAuthentication: yes`) is an
+  unconditionally; password login (`system.sshd.PasswordAuthentication: yes`) is an
   additional path, not a replacement for the key. `iac` is the ONE automation account: Ansible (config management)
   and Terraform (bpg provider node access: exec/sftp for snippets, disk import
   and image preparation) both use it, so there is one UID, one key and one
   sudoers entry — NEVER root. An `admin` user (password sudo) exists when
-  `users.admin.create` is true (its raw PAM `userid` is required) — it ALWAYS
-  gets a password (generated when empty) plus any configured key — and a
+  `users.admin.username` is set; it gets a PVE GUI identity only when
+  `datacenter.permissions.users.admin.userid` is non-empty (raw PAM
+  `<name>@pam`, matching `users.admin.username`) — it ALWAYS gets a password
+  (generated when empty) plus any configured key — and a
   **root SSH key** (`users.root.ssh.public_key`, key-only root). Root key login
-  is governed by `sshd.PermitRootLogin` in `host_vars/<host>/main.yml`
+  is governed by `system.sshd.PermitRootLogin` in `host_vars/<host>/main.yml`
   (`no` default | `prohibit-password`): with `no`, root SSH is disabled, the
   root key is NOT installed, and a configured root key triggers a warning (root
   stays reachable via console/sudo). The `iac` automation account gets **both**
@@ -185,7 +204,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   service/automation accounts (host-only). Each user gets a same-named primary
   group with the matching GID, so ownership stays stable across rebuilds/hosts
   and the human user never collides with the automation account (root is always
-  UID 0). User-facing per-host values (`users`, `sshd`, the SSH identity account
+  UID 0). User-facing per-host values (`users`, `system.sshd`, the SSH identity account
   names and key paths, `uid`/`gid`) are consolidated in
   `inventory/host_vars/<host>/main.yml` (operator-maintained; see the example).
   The shared SSH connection wiring lives in `inventory/group_vars/all/main.yml`.
@@ -194,9 +213,11 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   `vault_user_{admin,iac}_pam_password`); every non-secret value — account names,
   key paths, UIDs, toggles — is inline in `main.yml`, never mirrored through
   the vault. Role defaults must NOT hardcode user paths/values. VMs are
-  configured identically via Terraform `ciuser` / `cipassword` shared defaults
-  + the `vm_defaults` object + per-VM overrides in the `vms` map — no
-  `host_vars/<vm>/main.yml`.
+  configured identically via Terraform `vm_defaults` (`users` with `admin.username`
+  / `password` / `ssh.public_key`, `root.password` / `ssh.public_key`;
+  timezone/NTP/mirrors) with per-VM overrides under `vms.<name>` — no
+  `host_vars/<vm>/main.yml`. Terraform does not create the `iac` guest
+  account; each iac project provisions its own.
 
 ## Guest layer (optional, per-guest runtime config)
 
@@ -243,14 +264,15 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   auto-generated OS-user passwords. Vault keys are therefore
   `vault_user_admin_pam_password` / `vault_user_iac_pam_password` (per-host,
   auto-generated only when the account is provisioned AND uses password auth:
-  admin when `users.admin.create` is set, iac when no public key is set),
+  admin when `users.admin.username` is set, iac when no public key is set),
   `vault_user_root_pam_password` (operator-set, per-host vault),
   `vault_pbs_backup_password` / `vault_nut_slave_password` /
   `vault_nut_admin_password` (the per-host vault, auto-generated). The `vault_*`
   name is echoed verbatim into the helper's `secrets_list` and all
   task/template references, so a secret's provenance is unambiguous. Non-secret
-  connection values are NOT vault keys: `users.<id>.userid`, key paths and
-  `uid`/`gid` live in the per-host `main.yml`.
+  connection values are NOT vault keys: PVE userids under
+  `datacenter.permissions.users`, `users.<id>.ssh` key paths and `uid`/`gid`
+  live in the per-host `main.yml`.
 
 ## PVE RBAC (Ansible-owned)
 
@@ -269,19 +291,24 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   `VM.Monitor` does not exist in PVE 9. The provider manages no RBAC, so no
   `Permissions.Modify` is needed), whose secret is persisted to the gitignored
   `terraform/envs/<unit>/ansible.auto.tfvars`; and (b) the operator
-  **`<admin username>@pam`** PVE identity (derived from `users.admin.userid`) ->
-  Administrator (ACL at `/`), created when `users.admin.create` is set. The OS
-  users are created by the `users` slice; the `iac` OS user deliberately gets
-  NO PVE identity. Terraform only consumes `api_token` and never creates
+  **`<admin username>@pam`** PVE identity from
+  `datacenter.permissions.users.admin.userid` when configured with
+  `enable: true` and granted its PVE ACLs (default `path: /`, `roleid:
+  Administrator`); `root@pam` is always disabled via `root.enable: false` so
+  an enabled admin is the only enabled PAM GUI login. With an empty admin.userid
+  no admin `x@pam` PVE user is created at all; `iac@pve` is fixed with
+  `enable: true` (API token only). The OS users are created by the
+  `users` slice; the `iac` OS user deliberately gets NO PVE identity, and
+  `iac@pve` is token-only (no PVE password). Terraform only consumes `api_token` and never creates
   users/ACLs/tokens (no import / self-reference problem); pvesh/pveum never
   creates PAM OS users (OS-layer, Ansible users slice does).
-- **Disabled-slice cleanup**: setting `install_node_exporter: false` stops and
+- **Disabled-slice cleanup**: setting `monitoring.node_exporter.enable: false` stops and
   disables `prometheus-node-exporter` and removes `/etc/default/prometheus-node-exporter`;
-  `install_pve_exporter: false` stops/disables `pve-exporter` and removes its unit
-  and `/etc/pve-exporter/pve.yml` (the virtualenv is retained); `nut.enabled: false`
+  `monitoring.pve_exporter.enable: false` stops/disables `pve-exporter` and removes its unit
+  and `/etc/pve-exporter/pve.yml` (the virtualenv is retained); `nut.enable: false`
   stops/disables `nut-server`/`nut-client` and removes the generated `/etc/nut`
   configuration files (packages are retained).
-- **PVE API exporter (monitoring slice, `install_pve_exporter`)**: renders a
+- **PVE API exporter (monitoring slice, `monitoring.pve_exporter.enable`)**: renders a
   read-only `prometheus-pve-exporter` service (`pve-exporter`, pinned release
   installed into `/opt/pve-exporter/venv`, config `/etc/pve-exporter/pve.yml`
   mode `0640` root:`pve-exporter`, systemd sandboxing, bound to the host's
@@ -298,11 +325,11 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 - **PVE online upgrade (host role upgrade slice)**: guarded dist-upgrade
   (fresh-install guard) + kernel-change reboot; once the newest kernel is
   booted it also purges Proxmox kernels older than the running one
-  (`remove_old_kernels`).
+  (`system.upgrade.remove_old_kernels`).
 
 ## Datacenter options (tag style + Web GUI)
 
-- **Datacenter tag style (host role `datacenter` slice, per-host operator
+- **Datacenter options (host role `datacenter` slice, per-host operator
   knob)**: writes the cluster-wide `tag-style` into `/etc/pve/datacenter.cfg`
   via `pvesh set /cluster/options` (never a file edit — `pmxcfs` does not take
   an atomic rename). The value comes from the host's
@@ -312,41 +339,46 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 
   ```yaml
   datacenter:
-    tag-style:
-      shape: full        # circle | dense | full | none
-      ordering: config   # config | alphabetical
-      color-map: "role-storage:1565c0:ffffff;env-prod:26a69a:000000"
+    options:
+      console: xtermjs
+      keyboard: en-us
+      tag-style:
+        shape: full        # circle | dense | full | none
+        ordering: config   # config | alphabetical
+        color-map:
+          role-storage: 1565c0:ffffff
+          env-prod: 26a69a:000000
   ```
 
   `shape`/`ordering`/`color-map` are optional — the role falls back to
-  `full` / `config` / `""` (`datacenter_tag_style_defaults` in
+  `full` / `config` / `{}` (`datacenter_tag_style_defaults` in
   `roles/host/vars/main.yml`), so the slice still runs with no knob at all, and
   an invalid entry fails a dedicated `assert` (`playbooks/validate_knobs.yml`
-  and the slice itself) with the offending value. Tag NAMES are not listed
-  anywhere in Ansible on purpose: a tag exists because Terraform's
-  `vms.<name>.tags` declares it, and a tag without a `color-map` entry simply
-  keeps PVE's text-derived color (see `docs/terraform-vms.md` -> Tags).
-  `shape=full` renders the tag NAME on a chip, because a dot-only `circle`
-  cannot be legible in both the light and the dark GUI theme. The task compares
-  the four managed components and reports `changed=0` on a re-run.
-- **Web GUI defaults (host role `datacenter` slice, per-host operator knob)**:
-  the `datacenter` mapping in `host_vars/<pve-host>/main.yml` sets the
-  cluster-wide `language`, `console` and `keyboard` defaults via
-  `pvesh set /cluster/options` (idempotent drift check, values validated against
-  the PVE enums), plus top-level `theme` (`auto | light | dark`). Proxmox VE
-  stores the color theme per browser (`PVEThemeCookie`), so `theme` is
-  validated and recorded only; select it in the Web GUI under *My Settings*.
-  `theme` defaults inline to `dark` (it is not in
-  `group_vars/all/datacenter.yml`); the other datacenter fallbacks live in the
-  committed group vars/role defaults when the mapping is absent.
+  and the slice itself) with the offending value. `color-map` is a mapping
+  (tag -> `<rrggbb>[:<rrggbb>]`); the role joins it into the semicolon string
+  PVE expects. Tag NAMES are not listed anywhere in Ansible on purpose: a tag
+  exists because Terraform's `vms.<name>.tags` declares it, and a tag without a
+  `color-map` entry simply keeps PVE's text-derived color (see
+  `docs/terraform-vms.md` -> Tags). `shape=full` renders the tag NAME on a
+  chip, because a dot-only `circle` cannot be legible in both the light and the
+  dark GUI theme. The task compares the managed components and reports
+  `changed=0` on a re-run.
+- **Web UI preferences (host role `datacenter` slice, `webui` mapping)**:
+  `webui.language` is applied to the cluster-wide GUI default
+  (`pvesh set /cluster/options --language`); `webui.theme`
+  (`auto | light | dark`) is validated and recorded only because Proxmox VE
+  stores the color theme per browser (`PVEThemeCookie`) — select it in the Web
+  GUI under *My Settings*. The other cluster defaults (`console`, `keyboard`,
+  `tag-style`) live under `datacenter.options`.
 
 ## Host networking
 
-- **PVE host networking (host role base slice)**: `interfaces` is rendered to
-  `/etc/network/interfaces` with raw fields (`iface`, `bridge-ports`,
-  `bridge-vlan-aware`, `bridge-vids`, `address`, `gateway`,
-  `vlan-raw-device`, `vlan-id`); empty `interfaces` keeps the current file and
-  only makes existing `vmbr*` bridges VLAN-aware (re-rendered idempotently).
+- **PVE host networking (host role base slice)**: `host_network.interfaces` is
+  rendered to `/etc/network/interfaces` with raw fields (`iface`,
+  `bridge-ports`, `bridge-vlan-aware`, `bridge-vids`, `address`, `gateway`,
+  `vlan-raw-device`, `vlan-id`); empty `host_network.interfaces` keeps the
+  current file and only makes existing `vmbr*` bridges VLAN-aware (re-rendered
+  idempotently).
   Applying a changed file is guarded by `ifquery`, a dead-man switch and an
   async `ifreload -a`; if the management connection drops, the role waits for
   it to return and only then cancels the dead-man switch. Uplinks are emitted
@@ -361,7 +393,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   in the host role). ZFS is NOT managed on the
   PVE host in this operator's default setup (the storage VM `storage-1`
   owns it via HBA passthrough); the only supported PVE-host ZFS usage is the
-  opt-in ZFS-backed PBS datastore (`pbs_datastore.fs: zfs`).
+  opt-in ZFS-backed PBS datastore (`pbs.datastore.fs: zfs`).
 
 ## NUT (UPS power) — master only
 
@@ -374,7 +406,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   distribute it to slaves; no summary is printed). Operator knobs use raw
   ups.conf/upsmon.conf keys: `nut.driver`, `nut.port`, `nut.desc`, `nut.ups`,
   `nut.default.battery.charge.low`, `nut.override.battery.charge.low` and the
-  `nut.enabled` gate. On Debian 13 NUT runs the driver as
+  `nut.enable` gate. On Debian 13 NUT runs the driver as
   `nut-driver@<ups>.service`; after installing NUT the role reloads and
   triggers the USB udev rules so the `nut` group can open the UPS (the device
   permissions are not updated for an already-attached USB device otherwise),
@@ -385,10 +417,11 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 
 - **Package mirror (host role `mirror` slice, PVE host)**: configures the PVE
   host's **Debian archive** sources (deb.debian.org / security.debian.org,
-  one-line and deb822) from the per-host `mirrors.apt` Debian suite root in
+  one-line and deb822) from the per-host `system.apt.debian.uri` Debian suite root in
   `host_vars/<host>/main.yml` (empty = official sources). Proxmox repositories
   (enterprise / no-subscription) are NEVER redirected. VM guests get their own
-  mirror from the Terraform `vm_mirrors` object (three categories):
+  mirror from the Terraform `vm_defaults.vm_mirrors` object (three categories;
+  overridable per VM via `vms.<name>.vm_mirrors`):
   `vm_mirrors.package` is keyed per PACKAGE MANAGER (apt / pacman / suse / rhel
   / freebsd) and each value is that manager's mirror base URL (`""` => official),
   deliberately not merged. Debian writes `/etc/apt/mirrors/*.list` explicitly
@@ -419,23 +452,23 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 
 - **PBS (backup)**: Proxmox Backup Server runs **locally on the PVE host**
   (host role pbs slice). PBS runs **only** when a datastore is configured.
-  Default datastore path is `/mnt/pbs_datastore`; `pbs_datastore.fs` (default
+  Default datastore path is `/mnt/pbs_datastore`; `pbs.datastore.fs` (default
   `ext4`, allowed `ext4`/`xfs`/`zfs` — asserted) selects the backing model.
   When the path already holds a PBS datastore (`.chunks` directory, e.g. after
   a host reinstall), the role registers it with `--reuse-datastore true` so
   existing backups are preserved; a non-empty path without a datastore is still
   rejected by PBS rather than overwritten.
-  `ext4`/`xfs` are block-device filesystems enabled by `pbs_datastore.device_id`
+  `ext4`/`xfs` are block-device filesystems enabled by `pbs.datastore.device_id`
   (the stable `/dev/disk/by-id` name — never the filesystem UUID, which changes
   on `mkfs`) and mounted by that by-id path via fstab
   (`defaults,noatime,nofail`); `zfs` instead requires a **pre-mounted ZFS
-  dataset** at `pbs_datastore.path` (create the zpool/dataset yourself,
-  `pbs_datastore.device_id` stays empty, no fstab mount — the role asserts the
+  dataset** at `pbs.datastore.path` (create the zpool/dataset yourself,
+  `pbs.datastore.device_id` stays empty, no fstab mount — the role asserts the
   path is a mounted ZFS dataset). Repositories should live on a dedicated
   internal disk or external PSSD — never on the system disk by default. The
-  role never formats by default; the idempotent opt-in `pbs_datastore.format`
+  role never formats by default; the idempotent opt-in `pbs.datastore.format`
   runs `mkfs` via `community.general.filesystem` when the device is unformatted
-  or holds a different filesystem, and `pbs_datastore.format_force` extends it
+  or holds a different filesystem, and `pbs.datastore.format_force` extends it
   to wipe an already-correct device. It refuses to format a mounted device and
   is meant as a one-shot `-e` flag rather than a persisted host var.
   - The dedicated **`backup@pbs`** user (`pbs_user`, `DatastorePowerUser`

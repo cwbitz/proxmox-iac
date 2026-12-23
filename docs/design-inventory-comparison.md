@@ -86,4 +86,6 @@ Use the dynamic inventory script on every `make configure` run:
 - No `ansible/inventory/vms.yml` is generated or consumed; the guest inventory
   stays address-only and dynamic.
 - `make configure` with `HOST=<pve-host>` filters guests by resolved
-  `pve_host` in the Makefile before invoking the playbook.
+  `pve_host` in the Makefile, and `VM=<guest>` selects specific guest names
+  (comma-separated; combined with `HOST=` it intersects the sets) before
+  invoking the playbook.
