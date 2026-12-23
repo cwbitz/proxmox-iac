@@ -7,25 +7,39 @@
     cache_valid_time: 3600
     lock_timeout: "{{ package_lock_timeout }}"
 
+- name: Check the Samba configuration file
+  ansible.builtin.stat:
+    path: /etc/samba/smb.conf
+  register: vm_samba_conf
+
 - name: Let Samba load its registry
   ansible.builtin.lineinfile:
     path: /etc/samba/smb.conf
     insertbefore: '^\[global\]'
     line: "   include = registry"
     state: present
+  when: vm_samba_conf.stat.exists
+
+- name: Check the Samba service units
+  ansible.builtin.stat:
+    path: "/lib/systemd/system/{{ item if item.endswith('.service') else item ~ '.service' }}"
+  loop: "{{ samba_cfg.services }}"
+  register: vm_samba_service_units
 
 - name: Ensure the Samba services are enabled and running
   ansible.builtin.systemd:
-    name: "{{ item }}"
+    name: "{{ item.item }}"
     enabled: true
     state: started
-  loop: "{{ samba_cfg.services }}"
+  loop: "{{ vm_samba_service_units.results }}"
+  when: item.stat.exists
 
 - name: Read the Samba account list
   ansible.builtin.command: pdbedit -L
   register: vm_samba_accounts
   changed_when: false
   failed_when: false
+  check_mode: false
 
 - name: Create missing Samba accounts
   ansible.builtin.shell: |
@@ -38,9 +52,20 @@
   loop: "{{ samba_cfg.users }}"
   loop_control:
     label: "{{ item.name }}"
-  when: (item.name ~ ':') not in vm_samba_accounts.stdout
+  when: (item.name ~ ':') not in (vm_samba_accounts.stdout | default(''))
   changed_when: true
   no_log: true
+
+- name: Read the current Samba share parameters
+  ansible.builtin.command:
+    argv: ["net", "conf", "getparm", "{{ item.0.name }}", "{{ item.1.key }}"]
+  loop: "{{ samba_cfg.shares | subelements('options') }}"
+  loop_control:
+    label: "{{ item.0.name }} / {{ item.1.key }}"
+  register: vm_samba_share_values
+  changed_when: false
+  failed_when: false
+  check_mode: false
 
 - name: Manage the Samba shares (registry, picked up by `include = registry`)
   ansible.builtin.command:
@@ -48,4 +73,9 @@
   loop: "{{ samba_cfg.shares | subelements('options') }}"
   loop_control:
     label: "{{ item.0.name }} / {{ item.1.key }}"
-  changed_when: false
+    extended: true
+  when: >-
+    (vm_samba_share_values.results[ansible_loop.index0].rc | default(1)) != 0
+    or ((vm_samba_share_values.results[ansible_loop.index0].stdout | default('')) | trim)
+       != (item.1.value | string)
+  changed_when: true

@@ -49,7 +49,9 @@
     name: honk-core
     state: restarted
     daemon_reload: true
-  when: honk_cfg.enabled | bool
+  when:
+    - honk_cfg.enabled | bool
+    - not ansible_check_mode
 
 - name: Restart sshd
   ansible.builtin.service:

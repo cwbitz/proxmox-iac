@@ -40,7 +40,9 @@
     label: "{{ item.name }}"
   register: vm_share_state
   changed_when: false
+  when: not ansible_check_mode
 
 - name: Show the share state
   ansible.builtin.debug:
     msg: "{{ vm_share_state.results | map(attribute='stdout_lines') | flatten }}"
+  when: not ansible_check_mode

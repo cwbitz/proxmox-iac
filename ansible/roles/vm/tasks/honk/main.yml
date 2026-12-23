@@ -21,13 +21,21 @@
       - honk_cfg.data_dir is match('^/')
       - honk_cfg.config_source_dir is string and honk_cfg.config_source_dir | length > 0
       - honk_cfg.log_level in ['trace', 'debug', 'info', 'warn', 'error']
-      - honk_cfg.geodata_base_url is string and honk_cfg.geodata_base_url | length > 0
+      - honk_cfg.geodata_base_url | default('', true) is string
+      - honk_cfg.geodata_base_url | default('', true) | trim | length > 0
+      - honk_cfg.geodata_base_url | default('', true) | trim is match('^https?://[^\s]+$')
     fail_msg: >-
       honk is invalid: version/asset/archive/url/sha256 are required,
       lan_interface/egress_interface and data_dir must be valid, transit and
       egress addresses must be CIDR, transit/egress MACs must be MACs,
-      log_level must be a known level, and geodata_base_url must be set.
+      log_level must be a known level, and honk.geodata_base_url must be set
+      explicitly to the base URL that serves geosite.dat and geoip.dat.
     quiet: true
+
+- name: Resolve the normalized honk geodata base URL
+  ansible.builtin.set_fact:
+    honk_geodata_base_url: >-
+      {{ honk_cfg.geodata_base_url | default('', true) | trim | regex_replace('/+$', '') }}
 
 - name: Resolve the PVE hosts whose honk guests need the UI secret
   ansible.builtin.set_fact:

@@ -22,18 +22,28 @@
     - smartctl-textfile.service
     - smartctl-textfile.timer
 
+- name: Check the smartctl textfile units
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /etc/systemd/system/smartctl-textfile.timer
+    - /etc/systemd/system/smartctl-textfile.service
+  register: vm_exporters_smartctl_units
+
 - name: Enable the smartctl textfile timer
   ansible.builtin.systemd:
     name: smartctl-textfile.timer
     enabled: true
     state: started
     daemon_reload: true
+  when: vm_exporters_smartctl_units.results[0].stat.exists
 
 - name: Refresh the smartctl textfile metrics
   ansible.builtin.systemd:
     name: smartctl-textfile.service
     state: started
   changed_when: false
+  when: vm_exporters_smartctl_units.results[1].stat.exists
 
 - name: Install the ZFS exporter
   when: "'zfs' in modules"
@@ -51,6 +61,7 @@
         dest: /usr/local/src
         remote_src: true
         creates: "/usr/local/src/{{ zfs_exporter_dir }}"
+      when: not ansible_check_mode
 
     - name: Install the zfs_exporter binary
       ansible.builtin.copy:
@@ -59,6 +70,7 @@
         mode: "0755"
         remote_src: true
       notify: Restart zfs exporter
+      when: not ansible_check_mode
 
     - name: Install the zfs_exporter unit
       ansible.builtin.copy:
@@ -78,9 +90,15 @@
           WantedBy=multi-user.target
       notify: Restart zfs exporter
 
+    - name: Check the zfs_exporter unit file
+      ansible.builtin.stat:
+        path: /etc/systemd/system/zfs_exporter.service
+      register: vm_zfs_exporter_unit
+
     - name: Enable and start zfs_exporter
       ansible.builtin.systemd:
         name: zfs_exporter
         enabled: true
         state: started
         daemon_reload: true
+      when: vm_zfs_exporter_unit.stat.exists

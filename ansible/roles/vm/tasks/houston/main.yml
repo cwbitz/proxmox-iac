@@ -1,4 +1,16 @@
 ---
+- name: Validate the houston knobs
+  ansible.builtin.assert:
+    that:
+      - houston_cfg.repo_url | default('', true) is string
+      - houston_cfg.repo_url | default('', true) | trim is match('^https?://[^\s]+$')
+      - houston_cfg.key_url | default('', true) is string
+      - houston_cfg.key_url | default('', true) | trim is match('^https?://[^\s]+$')
+    fail_msg: >-
+      houston.repo_url and houston.key_url must be http(s) URLs (override
+      them per guest when using a reachable mirror or proxy).
+    quiet: true
+
 - name: Assert the houston prerequisites
   ansible.builtin.assert:
     that:

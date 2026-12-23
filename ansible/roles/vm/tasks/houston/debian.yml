@@ -1,7 +1,8 @@
 ---
 - name: Add the 45Drives repository key
   ansible.builtin.get_url:
-    url: https://repo.45drives.com/key/gpg.asc
+    url: "{{ houston_cfg.key_url }}"
+    timeout: 60
     dest: /usr/share/keyrings/45drives-archive-keyring.gpg
     mode: "0644"
 
@@ -11,7 +12,7 @@
     mode: "0644"
     content: >-
       deb [arch=amd64 signed-by=/usr/share/keyrings/45drives-archive-keyring.gpg]
-      https://repo.45drives.com/enterprise/debian trixie main
+      {{ houston_cfg.repo_url }} trixie main
   notify: Refresh the package cache
 
 - name: Apply the pending apt cache refresh

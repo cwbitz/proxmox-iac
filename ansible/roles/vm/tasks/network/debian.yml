@@ -27,6 +27,7 @@
   changed_when: false
   register: vm_network_extra_nic_link
   failed_when: vm_network_extra_nic_link.rc | default(1) != 0
+  when: not ansible_check_mode
 
 - name: Check whether NetworkManager is installed
   ansible.builtin.stat:
