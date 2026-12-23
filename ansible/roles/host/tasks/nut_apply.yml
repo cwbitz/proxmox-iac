@@ -42,6 +42,7 @@
     executable: /bin/bash
   changed_when: false
   failed_when: false
+  check_mode: false
   register: nut_scan_result
 
 - name: Set effective UPS driver
@@ -62,6 +63,7 @@
     test -e /lib/nut/{{ nut_driver }} || test -e /usr/lib/nut/{{ nut_driver }}
   changed_when: false
   failed_when: false
+  check_mode: false
   register: nut_driver_bin
   when: nut_ups_found
 
@@ -99,7 +101,9 @@
         mode: "0640"
         owner: root
         group: "{{ nut_config_group | default('nut') }}"
-      notify: Restart nut-server
+      notify:
+        - Restart nut-server
+        - Restart nut driver
 
     - name: Template upsd.conf
       ansible.builtin.template:
@@ -128,6 +132,55 @@
         group: "{{ nut_config_group | default('nut') }}"
       notify: Restart nut-client
 
+    - name: Check the NUT driver service unit template
+      ansible.builtin.stat:
+        path: /lib/systemd/system/nut-driver@.service
+      register: nut_driver_unit
+
+    - name: Reload udev rules for NUT USB UPS devices
+      ansible.builtin.command:
+        argv:
+          - udevadm
+          - control
+          - --reload-rules
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Refresh udev rules for USB UPS device permissions
+      ansible.builtin.command:
+        argv:
+          - udevadm
+          - trigger
+          - --action=change
+          - --subsystem-match=usb
+          - --settle
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Read the NUT driver service state
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - "nut-driver@{{ nut_ups }}.service"
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      register: nut_driver_state
+      when:
+        - nut_driver_unit.stat.exists
+        - not ansible_check_mode
+
+    - name: Ensure the NUT driver is running with the refreshed device permissions
+      ansible.builtin.systemd_service:
+        name: "nut-driver@{{ nut_ups }}.service"
+        state: restarted
+        daemon_reload: true
+      when:
+        - nut_driver_unit.stat.exists
+        - not ansible_check_mode
+        - (nut_driver_state.stdout | default('') | trim) != 'active'
+
     - name: Enable and start NUT services
       ansible.builtin.systemd_service:
         name: "{{ item }}"
@@ -147,7 +200,9 @@
       retries: 5
       delay: 2
       until: nut_upsc_status.rc == 0
+      when: not ansible_check_mode
 
     - name: Report UPS status
       ansible.builtin.debug:
         msg: "UPS status: {{ nut_upsc_status.stdout }}"
+      when: not ansible_check_mode
