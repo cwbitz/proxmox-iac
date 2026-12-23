@@ -12,6 +12,8 @@
           set -u -o pipefail
           want="{{ item.map.id | lower }}"
           want_path="{{ item.map.path | default('', true) | string }}"
+          matches=0
+          paths=""
           for d in /sys/bus/usb/devices/*; do
             [ -f "$d/idVendor" ] && [ -f "$d/idProduct" ] || continue
             vid=$(cat "$d/idVendor" 2>/dev/null || true)
@@ -22,10 +24,16 @@
             if [ -n "$want_path" ] && [ "$path" != "$want_path" ]; then
               continue
             fi
-            printf 'present'
-            exit 0
+            matches=$((matches + 1))
+            paths="${paths}${paths:+,}${path}"
           done
-          printf 'absent'
+          if [ "$matches" -eq 0 ]; then
+            printf 'absent'
+          elif [ "$matches" -eq 1 ]; then
+            printf 'present'
+          else
+            printf 'multiple:%s' "$paths"
+          fi
         executable: /bin/bash
       loop: "{{ usb_passthrough_declared | default([], true) }}"
       loop_control:
@@ -34,6 +42,22 @@
       changed_when: false
       failed_when: false
       check_mode: false
+      when: (usb_passthrough_declared | default([], true)) | length > 0
+
+    - name: Fail when a vendor:product matches multiple USB devices without a path
+      ansible.builtin.assert:
+        that:
+          - >-
+            (usb_device_probe.results | default([]) | map(attribute='stdout') | map('trim')
+             | select('search', '^multiple:') | list | length) == 0
+        fail_msg: >-
+          More than one USB device matches the same declared vendor:product
+          without map.path on {{ usb_passthrough_node }}:
+          {{ (usb_device_probe.results | default([]) | map(attribute='stdout') | map('trim')
+              | select('search', '^multiple:') | list) | join(', ') }}.
+          Set usb_passthrough.devices[].map.path to pin the intended USB port,
+          or use devices with distinct vendor:product IDs.
+        quiet: true
       when: (usb_passthrough_declared | default([], true)) | length > 0
 
     - name: Resolve the USB passthrough rows to register
@@ -77,8 +101,8 @@
           Declared USB passthrough device(s)
           {{ (usb_passthrough_absent_ids | default('[]', true) | from_json) | join(', ') }}
           were not found on any USB port of {{ usb_passthrough_node }}.
-          Skipped registration for them and removed any Ansible-managed mapping
-          so the VM does not fail to start while the hardware is absent.
+          No new mapping is registered. An existing Ansible-managed mapping is
+          kept so runtime USB hotplug can reattach without a VM restart.
       when:
         - usb_passthrough_enabled | default(false) | bool
         - (usb_passthrough_absent_ids | default('[]', true) | from_json) | length > 0
@@ -92,6 +116,7 @@
           - --output-format
           - json
       changed_when: false
+      check_mode: false
       register: usb_mappings_raw
 
     - name: Index existing PVE USB resource mappings
@@ -146,11 +171,11 @@
     - name: Resolve stale Ansible-managed USB mappings to remove
       ansible.builtin.set_fact:
         usb_passthrough_stale_ids: >-
-          {%- set desired = (usb_passthrough_desired_rows | default([], true)) | map(attribute='id') | list -%}
+          {%- set declared = (usb_passthrough_declared | default([], true)) | map(attribute='id') | list -%}
           {%- set marker = 'Managed by Ansible (pve usb passthrough)' -%}
           {%- set stale = [] -%}
           {%- for m in (usb_mappings_raw.stdout | default('[]', true) | from_json) -%}
-          {%-   if ((m.description | default('')) is search(marker)) and (m.id not in desired) -%}
+          {%-   if ((m.description | default('')) is search(marker)) and (m.id not in declared) -%}
           {%-     set _ = stale.append(m.id) -%}
           {%-   endif -%}
           {%- endfor -%}
