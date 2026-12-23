@@ -53,12 +53,18 @@
         set -u
         addr="{{ hostvars[probe_host].ansible_host | default(probe_host) }}"
         opts="{{ probe_ssh_opts }}"
+        iac_key="${IAC_KEY:-}"
+        root_key="${ROOT_KEY:-}"
         result="none"
         if [ -n "${IAC_PASSWORD:-}" ] && \
            SSHPASS="$IAC_PASSWORD" timeout 20 sshpass -e ssh $opts \
              -o PreferredAuthentications=password -o PubkeyAuthentication=no \
              "iac@$addr" "sudo -n true" >/dev/null 2>&1; then
           result="iac:password"
+        elif [ -n "$iac_key" ] && [ -r "$iac_key" ] && \
+             timeout 20 ssh $opts -o BatchMode=yes -o IdentitiesOnly=yes -i "$iac_key" \
+             "iac@$addr" "sudo -n true" >/dev/null 2>&1; then
+          result="iac:key"
         elif timeout 20 ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
              "iac@$addr" "sudo -n true" >/dev/null 2>&1; then
           result="iac:key"
@@ -67,6 +73,10 @@
                -o PreferredAuthentications=password -o PubkeyAuthentication=no \
                "root@$addr" true >/dev/null 2>&1; then
           result="root:password"
+        elif [ -n "$root_key" ] && [ -r "$root_key" ] && \
+             timeout 20 ssh $opts -o BatchMode=yes -o IdentitiesOnly=yes -i "$root_key" \
+             "root@$addr" true >/dev/null 2>&1; then
+          result="root:key"
         elif timeout 20 ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
              "root@$addr" true >/dev/null 2>&1; then
           result="root:key"
@@ -79,6 +89,12 @@
       environment:
         ROOT_PASSWORD: "{{ hostvars[probe_host].users_root_pam_password | default('', true) }}"
         IAC_PASSWORD: "{{ hostvars[probe_host].users_iac_pam_password | default('', true) }}"
+        IAC_KEY: >-
+          {{ ((((hostvars[probe_host].users | default({}, true)).iac | default({}, true)).ssh
+              | default({}, true)).private_key | default('', true)) }}
+        ROOT_KEY: >-
+          {{ ((((hostvars[probe_host].users | default({}, true)).root | default({}, true)).ssh
+              | default({}, true)).private_key | default('', true)) }}
       changed_when: false
       failed_when: false
       no_log: true
@@ -115,6 +131,14 @@
         ansible_ssh_common_args: >-
           {{ '-o PreferredAuthentications=password,publickey'
              if (probe_result.stdout | trim).endswith(':password') else omit }}
+        ansible_ssh_private_key_file: >-
+          {{ ((((hostvars[probe_result.probe_host].users | default({}, true)).root | default({}, true)).ssh
+               | default({}, true)).private_key | default('', true))
+             if (probe_result.stdout | trim) == 'root:key'
+                and ((((hostvars[probe_result.probe_host].users | default({}, true)).root | default({}, true)).ssh
+                      | default({}, true)).private_key | default('', true) | length > 0)
+             else omit }}
+      changed_when: false
       loop: "{{ pve_probe.results }}"
       loop_control:
         loop_var: probe_result
