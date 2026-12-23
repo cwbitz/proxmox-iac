@@ -4,10 +4,15 @@ title = "proxmox-iac gitleaks config"
 useDefault = true
 
 [allowlist]
-description = "Committed examples/placeholders only (no real secrets are committed)"
+description = "Committed placeholders, installed collections, generated caches and test fixtures"
 paths = [
   '''(^|/)example/''',
   '''\.example$''',
+  '''(^|/)collections/''',
+  '''(^|/)\.terragrunt-cache/''',
+  '''^ansible/\.cache/''',
+  '''^backup/''',
+  '''^terraform/stacks/cluster/modules/node/tests/''',
 ]
 regexes = [
   '''CHANGE_ME_.*''',

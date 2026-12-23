@@ -378,6 +378,7 @@ lint: vault-init validate-knobs install
 	python3 scripts/check_host_keys.py
 	python3 scripts/check_repo_privacy.py
 	python3 scripts/check_script_modes.py
+	gitleaks dir . --config .gitleaks.toml --no-banner --redact
 
 .PHONY: rebuild-reset
 rebuild-reset: vault-init
