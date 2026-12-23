@@ -31,6 +31,13 @@
     name: nut-client
     state: restarted
 
+- name: Restart nut driver
+  ansible.builtin.systemd_service:
+    name: "nut-driver@{{ nut_ups }}.service"
+    state: restarted
+    daemon_reload: true
+  when: nut_driver_unit.stat.exists | default(false)
+
 - name: Update initramfs
   ansible.builtin.command: update-initramfs -u -k all
   changed_when: true
