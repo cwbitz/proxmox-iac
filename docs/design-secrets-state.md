@@ -8,7 +8,7 @@
 **Goals**
 
 - Protect the **Terraform-managed secrets** in this repo: the VM admin
-  credentials (`ciuser` / `cipassword`), which are rendered into the
+  credentials (`vm_defaults.users.admin.password` / `root.password`), which are rendered into the
   cloud-init user-data snippet and therefore land in the state
   (`proxmox_virtual_environment_file.source_raw.data`) and in the unit's local
   `terraform/envs/<unit>/state/terraform.tfstate` as plaintext.
@@ -32,9 +32,9 @@
 
 Today:
 
-- `terraform/envs/<unit>/terraform.tfvars` is **gitignored** but holds `ciuser` /
-  `cipassword` in plaintext.
-- `cipassword` is rendered by the per-OS templates in
+- `terraform/envs/<unit>/terraform.tfvars` is **gitignored** but holds
+  `vm_defaults.users.admin.password` / `root.password` in plaintext.
+- `vm_defaults.users.admin.password` is rendered by the per-OS templates in
   `terraform/stacks/cluster/modules/node/locals.tf` for cloud-init/nuageinit
   families and hashed at plan time (`hash_password.py`, `hashed_passwd`/`passwd`),
   then uploaded as a snippet (`cloud_init.tf` /
@@ -211,12 +211,18 @@ Do **not** force a remote backend.
 
 ### 4.4 App secrets (VM admin)
 
-Keep the current model: gitignored `terraform/envs/<unit>/terraform.tfvars` + `sensitive`. An
-external secret-manager provider (`bitwarden-secrets` / `vault`) to feed
-`ciuser`/`cipassword` is a **remaining option**; note that those values still
-land in state (data sources are persisted), so it only removes them from
-`tfvars`, not from state. The meaningful protection for the state is §4.1
-(OpenTofu) or backend encryption (Terraform).
+Keep the current model: gitignored `terraform/envs/<unit>/terraform.tfvars` + `sensitive()`. An
+external secret-manager provider (`bitwarden-secrets` / `vault` / `external`) to
+feed `vm_defaults.users.admin.password` / `root.password` is a **remaining
+option**; note that those values still land in state (data sources are
+persisted), so it only removes them from `tfvars`, not from state. Terraform
+has no native Ansible Vault reader: an `external` wrapper around
+`ansible-vault view` or `sops` can decrypt at plan time, but the value still
+enters the snippet and state. Best practice: keep the gitignored tfvars at
+mode 0600 (or inject via env/CI secret handling), prefer key-only SSH with
+empty passwords where possible, and rely on OpenTofu state encryption (§4.1)
+or an encrypted remote backend (Terraform). The meaningful protection for the
+state is §4.1 (OpenTofu) or backend encryption (Terraform).
 
 ## 5. Status: implemented / deferred
 

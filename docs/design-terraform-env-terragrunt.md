@@ -144,7 +144,7 @@ Rules and constraints:
   transitions and rollback.
 - Multi-node units work today without corosync (Phase 0 in
   `docs/design-pve-ha.md`) on one unit with independent per-node placement;
-  clustering them requires Phase 1 (`cluster_mode_enabled`), not implemented yet.
+  clustering them requires Phase 1 (`cluster_mode_enable`), not implemented yet.
 
 ## 7. Non-goals
 
