@@ -5,7 +5,7 @@ project_root: "{{ playbook_dir | dirname | dirname }}"
 # Debian suite root from the folded mirrors knob; empty keeps the official
 # sources. The security suite derives from the same root.
 mirror_debian_base: >-
-  {{ ((((mirrors | default({}, true)).apt | default('', true)) | string | trim) | regex_replace('/+$', '')) }}
+  {{ (((system_cfg.apt.debian.uri | default('', true)) | string | trim) | regex_replace('/+$', '')) }}
 mirror_debian_security: >-
   {{ (mirror_debian_base | regex_replace('/debian$', '') ~ '/debian-security') if mirror_debian_base | length > 0 else '' }}
 
@@ -139,13 +139,20 @@ vm_image_iso_dir: /var/lib/vz/template/iso
 datacenter_tag_style_defaults:
   shape: full
   ordering: config
-  color-map: ""
+  color-map: {}
 
 datacenter_tag_style: >-
   {{
     datacenter_tag_style_defaults
-    | combine((datacenter_cfg['tag-style'] | default({}, true)), recursive=True)
+    | combine((datacenter_options_cfg['tag-style'] | default({}, true)), recursive=True)
   }}
+
+datacenter_tag_style_color_map_value: >-
+  {%- set ns = namespace(items=[]) -%}
+  {%- for tag, color in (datacenter_tag_style['color-map'] | default({}, true)).items() -%}
+  {%-   set ns.items = ns.items + [tag ~ ':' ~ (color | string)] -%}
+  {%- endfor -%}
+  {{ ns.items | join(';') }}
 
 # PVE property string for `pvesh set /cluster/options --tag-style`. Colors are
 # `<tag>:<bg>[:<text>]` with hex WITHOUT '#'; the text color is explicit so a
@@ -155,8 +162,8 @@ datacenter_tag_style_value: >-
     (['case-sensitive=0',
       'ordering=' ~ datacenter_tag_style.ordering,
       'shape=' ~ datacenter_tag_style.shape]
-     + (['color-map=' ~ datacenter_tag_style['color-map']]
-        if (datacenter_tag_style['color-map'] | default('', true) | string | trim | length) > 0 else []))
+     + (['color-map=' ~ datacenter_tag_style_color_map_value]
+        if (datacenter_tag_style_color_map_value | string | trim | length) > 0 else []))
     | join(',')
   }}
 

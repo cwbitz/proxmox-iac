@@ -37,95 +37,364 @@
       loop_control:
         label: "{{ item.key }}"
 
-    - name: Validate the users mapping
+    - name: Validate the OS users mapping
       ansible.builtin.assert:
         that:
+          - (users | default({}, true)) is mapping
           - >-
-            (users | default({}, true)).keys() | sort
-            == ['admin', 'iac', 'root']
+            (users | default({}, true)).keys() | difference(['admin', 'iac', 'root']) | length == 0
           - >-
-            ((users | default({}, true)).root.keys() | sort)
-            == ['enable', 'roleid', 'ssh', 'userid']
+            (((users | default({}, true)).get('root') | default({}, true)).keys()
+             | difference(['ssh']) | length) == 0
           - >-
-            ((users | default({}, true)).iac.keys() | sort)
-            == ['enable', 'gid', 'roleid', 'ssh', 'uid', 'userid']
+            ((((users | default({}, true)).get('root') | default({}, true)).get('ssh') | default({}, true)).keys()
+             | difference(['public_key', 'private_key']) | length) == 0
           - >-
-            ((users | default({}, true)).admin.keys() | sort)
-            == ['create', 'enable', 'gid', 'groups', 'roleid', 'ssh', 'uid', 'userid']
-          - (users | default({}, true)).admin.userid | default('', true) is match('^[a-z_][a-z0-9_-]*@pam$')
+            (((users | default({}, true)).get('iac') | default({}, true)).keys()
+             | difference(['gid', 'ssh', 'uid']) | length) == 0
+          - >-
+            ((((users | default({}, true)).get('iac') | default({}, true)).get('ssh') | default({}, true)).keys()
+             | difference(['public_key', 'private_key']) | length) == 0
+          - >-
+            (((users | default({}, true)).get('admin') | default({}, true)).keys()
+             | difference(['gid', 'groups', 'ssh', 'uid', 'username']) | length) == 0
+          - >-
+            ((((users | default({}, true)).get('admin') | default({}, true)).get('ssh') | default({}, true)).keys()
+             | difference(['public_key']) | length) == 0
+          - >-
+            (users.admin.username | default('', true) | string | trim) is match('^[a-z_][a-z0-9_-]*[$]?$')
+          - >-
+            (users.iac.uid | default(6000, true) | string) is match('^[0-9]+$')
+            and (users.iac.uid | default(6000, true) | int >= 0)
+            and (users.iac.uid | default(6000, true) | int <= 65535)
+          - >-
+            (users.iac.gid | default(6000, true) | string) is match('^[0-9]+$')
+            and (users.iac.gid | default(6000, true) | int >= 0)
+            and (users.iac.gid | default(6000, true) | int <= 65535)
+          - >-
+            (users.admin.uid | default(5000, true) | string) is match('^[0-9]+$')
+            and (users.admin.uid | default(5000, true) | int >= 0)
+            and (users.admin.uid | default(5000, true) | int <= 65535)
+          - >-
+            (users.admin.gid | default(5000, true) | string) is match('^[0-9]+$')
+            and (users.admin.gid | default(5000, true) | int >= 0)
+            and (users.admin.gid | default(5000, true) | int <= 65535)
+          - >-
+            (users.admin.groups | default('sudo', true)) is string
+            or ((users.admin.groups | default(['sudo'], true)) is sequence
+                and not ((users.admin.groups | default(['sudo'], true)) is string)
+                and (users.admin.groups | default(['sudo'], true) | select('string') | list | length)
+                    == (users.admin.groups | default(['sudo'], true) | length))
         fail_msg: >-
-          {{ inventory_hostname }}: invalid users mapping — use raw PVE
-          `userid`, `enable` and `roleid` fields plus the documented OS/SSH
-          extensions (users named root, iac, admin).
+          {{ inventory_hostname }}: invalid OS users mapping — use Linux
+          account fields only (root/iac/admin SSH paths, uid/gid/groups and
+          admin.username). PVE GUI/API users live under datacenter.permissions.users.
         quiet: true
 
-    - name: Resolve the raw datacenter color-map string
-      ansible.builtin.set_fact:
-        datacenter_tag_color_map: >-
-          {{ ((datacenter | default({}, true)).get('tag-style', {}) | default({}, true))
-             ['color-map'] | default('', true) | string }}
-
-    - name: Validate the PVE datacenter options
+    - name: Validate the datacenter mapping
       ansible.builtin.assert:
         that:
-          - (theme | default('dark')) in ['auto', 'light', 'dark']
+          - datacenter | default({}, true) is mapping
           - >-
             (datacenter | default({}, true)).keys()
-            | difference(['language', 'console', 'keyboard', 'tag-style']) | length == 0
+            | difference(['options', 'permissions', 'resource_mappings', 'storage']) | length == 0
           - >-
-            (datacenter | default({}, true)).language | default('en', true)
-            in ['ar', 'ca', 'da', 'de', 'en', 'es', 'eu', 'fa', 'fr', 'he',
-                'hr', 'it', 'ja', 'ka', 'kr', 'nb', 'nl', 'nn', 'pl', 'pt_BR',
-                'ru', 'sl', 'sv', 'tr', 'ukr', 'zh_CN', 'zh_TW']
-          - (datacenter | default({}, true)).console | default('xtermjs', true) in [
-              'html5', 'vv', 'xtermjs'
-            ]
-          - (datacenter | default({}, true)).keyboard | default('en-us', true) in [
+            ((datacenter | default({}, true)).get('permissions', {}) | default({}, true)).keys()
+            | difference(['users']) | length == 0
+          - >-
+            ((datacenter | default({}, true)).get('permissions', {}) | default({}, true)).get('users', {})
+            | default({}, true) is mapping
+          - >-
+            datacenter_permissions_users.keys() | difference(['admin', 'iac', 'root']) | length == 0
+          - >-
+            ((datacenter_permissions_users.get('root') | default({}, true)).keys()
+             | difference(['enable']) | length) == 0
+          - >-
+            ((datacenter_permissions_users.get('iac') | default({}, true)).keys()
+             | difference(['enable', 'userid']) | length) == 0
+          - >-
+            ((datacenter_permissions_users.get('admin') | default({}, true)).keys()
+             | difference(['acl', 'enable', 'userid']) | length) == 0
+          - datacenter_permissions_users.root.enable is boolean
+          - datacenter_permissions_users.root.enable == false
+          - datacenter_permissions_users.iac.userid == 'iac@pve'
+          - datacenter_permissions_users.iac.enable is boolean
+          - datacenter_permissions_users.iac.enable == true
+          - datacenter_permissions_users.admin.userid is string
+          - datacenter_permissions_users.admin.enable is boolean
+          - >-
+            datacenter_permissions_users.admin.acl is sequence
+            and datacenter_permissions_users.admin.acl is not string
+            and datacenter_permissions_users.admin.acl is not mapping
+          - >-
+            (datacenter_permissions_users.admin.userid | default('', true) | string | trim == '')
+            or (datacenter_permissions_users.admin.userid
+                is match('^[a-z_][a-z0-9_-]*@pam$'))
+          - >-
+            (datacenter_permissions_users.admin.userid | default('', true) | string | trim == '')
+            or (datacenter_permissions_users.admin.userid
+                == ((users.admin.username | default('', true) | string | trim) ~ '@pam'))
+          - >-
+            (datacenter_permissions_users.admin.userid | default('', true) | string | trim != '')
+            or (datacenter_permissions_users.admin.acl | length == 0)
+          - >-
+            (datacenter_permissions_users.admin.userid | default('', true) | string | trim != '')
+            or (datacenter_permissions_users.admin.enable == false)
+          - >-
+            not (datacenter_permissions_users.admin.enable | bool)
+            or ((datacenter_permissions_users.admin.acl
+                 | selectattr('path', 'defined') | selectattr('path', 'equalto', '/')
+                 | selectattr('roleid', 'defined') | selectattr('roleid', 'equalto', 'Administrator')
+                 | list | length) > 0)
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid datacenter.permissions.users — set
+          root {enable: false} (root@pam is fixed), iac {userid: iac@pve,
+          enable: true} and optionally admin {userid: <os-user>@pam, enable:
+          true, acl: [{path: /, roleid: Administrator}]} matching
+          users.admin.username (empty admin.userid = no PVE GUI user created).
+        quiet: true
+
+    - name: Validate the datacenter admin ACL entries
+      ansible.builtin.assert:
+        that:
+          - item is mapping
+          - item.keys() | difference(['path', 'roleid']) | length == 0
+          - item.path is defined and item.path is string and item.path is match('^/')
+          - item.roleid is defined and item.roleid is string and (item.roleid | trim | length) > 0
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid datacenter.permissions.users.admin.acl
+          entry {{ item | to_json }} — use raw PVE ACL fields path and roleid.
+        quiet: true
+      loop: "{{ datacenter_permissions_users.admin.acl | default([], true) }}"
+
+    - name: Validate the datacenter options
+      ansible.builtin.assert:
+        that:
+          - >-
+            ((datacenter | default({}, true)).get('options', {}) | default({}, true)).keys()
+            | difference(['console', 'keyboard', 'tag-style']) | length == 0
+          - datacenter_options_cfg.console in ['html5', 'vv', 'xtermjs']
+          - >-
+            datacenter_options_cfg.keyboard in [
               'da', 'de', 'de-ch', 'en-gb', 'en-us', 'es', 'fi', 'fr', 'fr-be',
               'fr-ca', 'fr-ch', 'hu', 'is', 'it', 'ja', 'lt', 'mk', 'nl', 'no',
               'pl', 'pt', 'pt-br', 'sl', 'sv', 'tr'
             ]
           - >-
-            ((datacenter | default({}, true)).get('tag-style', {}) | default({}, true)).shape
-            | default('full', true) in ['circle', 'dense', 'full', 'none']
+            ((datacenter | default({}, true)).get('options', {}).get('tag-style', {}) | default({}, true)).keys()
+            | difference(['color-map', 'ordering', 'shape']) | length == 0
+          - datacenter_options_cfg['tag-style'].shape in ['circle', 'dense', 'full', 'none']
+          - datacenter_options_cfg['tag-style'].ordering in ['config', 'alphabetical']
           - >-
-            ((datacenter | default({}, true)).get('tag-style', {}) | default({}, true)).ordering
-            | default('config', true) in ['config', 'alphabetical']
+            datacenter_options_cfg['tag-style']['color-map'] is mapping
           - >-
-            (datacenter_tag_color_map | trim == '')
-            or ((datacenter_tag_color_map.split(';')
-                 | select('match', '^[a-z0-9_][a-z0-9_+.\-]*:[0-9a-f]{6}(:[0-9a-f]{6})?$')
-                 | list | length)
-                == (datacenter_tag_color_map.split(';') | length))
+            (datacenter_options_cfg['tag-style']['color-map'] | dict2items
+             | map(attribute='key')
+             | select('match', '^[a-z0-9_][a-z0-9_+.\-]*$')
+             | list | length)
+            == (datacenter_options_cfg['tag-style']['color-map'] | length)
+          - >-
+            (datacenter_options_cfg['tag-style']['color-map'] | dict2items
+             | map(attribute='value') | map('string')
+             | select('match', '^[0-9a-f]{6}(:[0-9a-f]{6})?$')
+             | list | length)
+            == (datacenter_options_cfg['tag-style']['color-map'] | length)
         fail_msg: >-
-          {{ inventory_hostname }}: invalid datacenter mapping — allowed raw
-          keys are language, console, keyboard and tag-style (shape/ordering/color-map).
+          {{ inventory_hostname }}: invalid datacenter.options — allowed raw
+          keys are console, keyboard and tag-style (shape/ordering/color-map).
+          color-map must be a mapping of <tag>: <rrggbb>[:<rrggbb>].
         quiet: true
 
-    - name: Validate the sshd directives
+    - name: Validate the datacenter storage knobs
       ansible.builtin.assert:
         that:
-          - (sshd | default({}, true)).keys() | difference(['PermitRootLogin', 'PasswordAuthentication', 'KbdInteractiveAuthentication']) | length == 0
-          - (sshd | default({}, true)).PermitRootLogin | default('no', true) | string in ['prohibit-password', 'no']
-          - (sshd | default({}, true)).PasswordAuthentication | default('no', true) | string in ['yes', 'no']
-          - (sshd | default({}, true)).KbdInteractiveAuthentication | default('no', true) | string in ['yes', 'no']
+          - >-
+            ((datacenter | default({}, true)).get('storage', {}) | default({}, true)).keys()
+            | difference(['vm_disks']) | length == 0
+          - >-
+            datacenter_storage_vm_disks is string
+            and (datacenter_storage_vm_disks | trim | length) > 0
         fail_msg: >-
-          {{ inventory_hostname }}: invalid sshd mapping — use raw sshd_config
-          directives PermitRootLogin (prohibit-password|no),
-          PasswordAuthentication (yes|no), KbdInteractiveAuthentication (yes|no).
+          {{ inventory_hostname }}: datacenter.storage.vm_disks must name a
+          registered PVE storage id for VM disks (no default).
         quiet: true
 
-    - name: Validate the mirror knobs
+    - name: Validate the webui knobs
       ansible.builtin.assert:
         that:
-          - mirrors | default({}, true) is mapping
-          - (mirrors | default({}, true)).keys() | difference(['apt']) | length == 0
+          - webui | default({}, true) is mapping
+          - (webui | default({}, true)).keys() | difference(['language', 'theme']) | length == 0
           - >-
-            ((mirrors | default({}, true)).apt | default('') | string | trim) == ''
-            or (((mirrors | default({}, true)).apt | string) is match('^https?://[^\s]+/debian/?$'))
+            webui_cfg.language is string and webui_cfg.language in [
+              'ar', 'ca', 'da', 'de', 'en', 'es', 'eu', 'fa', 'fr', 'he',
+              'hr', 'it', 'ja', 'ka', 'kr', 'nb', 'nl', 'nn', 'pl', 'pt_BR',
+              'ru', 'sl', 'sv', 'tr', 'ukr', 'zh_CN', 'zh_TW'
+            ]
+          - webui_cfg.theme in ['auto', 'light', 'dark']
         fail_msg: >-
-          {{ inventory_hostname }}: invalid mirrors mapping — only `apt` is
-          supported, and it must be the Debian suite root (…/debian) or empty.
+          {{ inventory_hostname }}: invalid webui mapping — allowed keys are
+          language (PVE GUI language code) and theme (auto|light|dark).
+        quiet: true
+
+    - name: Validate the datacenter resource-mapping knobs
+      ansible.builtin.assert:
+        that:
+          - >-
+            ((datacenter | default({}, true)).get('resource_mappings', {}) | default({}, true)).keys()
+            | difference(['pci', 'usb']) | length == 0
+          - >-
+            ((datacenter | default({}, true)).get('resource_mappings', {}).get('pci', {}) | default({}, true)).keys()
+            | difference(['devices', 'enable', 'strict']) | length == 0
+          - >-
+            ((datacenter | default({}, true)).get('resource_mappings', {}).get('usb', {}) | default({}, true)).keys()
+            | difference(['devices', 'enable']) | length == 0
+          - datacenter_mappings_pci.enable is boolean
+          - datacenter_mappings_pci.strict is boolean
+          - datacenter_mappings_pci.devices is sequence and datacenter_mappings_pci.devices is not string and datacenter_mappings_pci.devices is not mapping
+          - datacenter_mappings_usb.enable is boolean
+          - datacenter_mappings_usb.devices is sequence and datacenter_mappings_usb.devices is not string and datacenter_mappings_usb.devices is not mapping
+          - >-
+            (datacenter_mappings_usb.devices | map(attribute='id') | list | length)
+            == (datacenter_mappings_usb.devices | map(attribute='id') | unique | list | length)
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid datacenter.resource_mappings — use
+          pci {enable, strict, devices} and usb {enable, devices}.
+        quiet: true
+
+    - name: Validate USB resource-mapping devices
+      ansible.builtin.assert:
+        that:
+          - item is mapping
+          - item.keys() | difference(['id', 'map', 'description']) | length == 0
+          - item.id is defined and item.id is string and (item.id | length) > 0
+          - item.id is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')
+          - item.map is defined and item.map is mapping
+          - item.map.keys() | difference(['id', 'path']) | length == 0
+          - item.map.id is defined and item.map.id is string
+          - item.map.id is match('^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$')
+          - >-
+            (item.map.path | default('', true) | string) == ''
+            or (item.map.path | string) is match('^[0-9]+-[0-9]+(\.[0-9]+)*$')
+          - item.description | default('', true) is string
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid datacenter.resource_mappings.usb.devices
+          entry {{ item.id | default('<unnamed>') }} (raw mapping id, map.id
+          vendor:product; map.path optional bus-port path; description optional)
+        quiet: true
+      loop: "{{ datacenter_mappings_usb_devices | default([], true) }}"
+      loop_control:
+        label: "{{ item.id | default('<unnamed>') }}"
+
+    - name: Validate PCI resource-mapping devices
+      ansible.builtin.assert:
+        that:
+          - item is mapping
+          - item.keys() | difference(['id', 'map']) | length == 0
+          - item.id is defined and item.id is string and (item.id | length) > 0
+          - item.map is defined and item.map is mapping
+          - item.map.keys() | difference(['id', 'path']) | length == 0
+          - item.map.id is defined and item.map.id is string and (item.map.id | length) > 0
+          - item.map.path is defined and item.map.path is string and (item.map.path | length) > 0
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid datacenter.resource_mappings.pci.devices
+          entry {{ item.id | default('<unnamed>') }} (raw mapping id + map.id +
+          map.path required)
+        quiet: true
+      loop: "{{ datacenter_mappings_pci_devices | default([], true) }}"
+      loop_control:
+        label: "{{ item.id | default('<unnamed>') }}"
+
+    - name: Validate the system knobs
+      ansible.builtin.assert:
+        that:
+          - system | default({}, true) is mapping
+          - >-
+            (system | default({}, true)).keys()
+            | difference(['timezone', 'sshd', 'apt', 'subscription_nag', 'packages', 'upgrade', 'kernel'])
+            | length == 0
+          - system_cfg.timezone is string and (system_cfg.timezone | trim | length) > 0
+          - >-
+            ((system | default({}, true)).get('sshd') | default({}, true)).keys()
+            | difference(['PermitRootLogin', 'PasswordAuthentication', 'KbdInteractiveAuthentication'])
+            | length == 0
+          - sshd_cfg.PermitRootLogin in ['prohibit-password', 'no']
+          - sshd_cfg.PasswordAuthentication | string in ['yes', 'no']
+          - sshd_cfg.KbdInteractiveAuthentication | string in ['yes', 'no']
+          - >-
+            ((system | default({}, true)).get('apt') | default({}, true)).keys()
+            | difference(['debian', 'pve-enterprise', 'pve-no-subscription', 'pbs-no-subscription'])
+            | length == 0
+          - >-
+            (((system | default({}, true)).get('apt') | default({}, true)).get('debian') | default({}, true)).keys()
+            | difference(['uri']) | length == 0
+          - >-
+            (system_apt_debian_uri | string | trim) == ''
+            or (system_apt_debian_uri | string) is match('^https?://[^\s]+/debian/?$')
+          - >-
+            (((system | default({}, true)).get('apt') | default({}, true)).get('pve-enterprise') | default({}, true)).keys()
+            | difference(['enable']) | length == 0
+          - >-
+            (((system | default({}, true)).get('apt') | default({}, true)).get('pve-no-subscription') | default({}, true)).keys()
+            | difference(['enable']) | length == 0
+          - >-
+            (((system | default({}, true)).get('apt') | default({}, true)).get('pbs-no-subscription') | default({}, true)).keys()
+            | difference(['enable']) | length == 0
+          - system_apt_pve_enterprise_enable is boolean
+          - system_apt_pve_no_subscription_enable is boolean
+          - system_apt_pbs_no_subscription_enable is boolean
+          - system_cfg.subscription_nag is boolean
+          - system_cfg.packages is sequence and system_cfg.packages is not string and system_cfg.packages is not mapping
+          - system_cfg.packages | select('string') | list | length == (system_cfg.packages | length)
+          - >-
+            ((system | default({}, true)).get('upgrade') | default({}, true)).keys()
+            | difference(['dist_upgrade', 'autoremove', 'reboot_on_kernel_upgrade',
+                          'require_fresh_install', 'reboot_timeout', 'pveversion',
+                          'remove_old_kernels']) | length == 0
+          - system_upgrade.dist_upgrade is boolean
+          - system_upgrade.autoremove is boolean
+          - system_upgrade.reboot_on_kernel_upgrade is boolean
+          - system_upgrade.require_fresh_install is boolean
+          - system_upgrade.reboot_timeout is number and system_upgrade.reboot_timeout is not boolean
+          - system_upgrade.reboot_timeout | int >= 0
+          - system_upgrade.pveversion is boolean
+          - system_upgrade.remove_old_kernels is boolean
+          - >-
+            ((system | default({}, true)).get('kernel') | default({}, true)).keys()
+            | difference(['iommu', 'kvm']) | length == 0
+          - >-
+            (((system | default({}, true)).get('kernel') | default({}, true)).get('iommu') | default({}, true)).keys()
+            | difference(['passthrough', 'unsafe_interrupts']) | length == 0
+          - >-
+            (((system | default({}, true)).get('kernel') | default({}, true)).get('kvm') | default({}, true)).keys()
+            | difference(['ignore_msrs']) | length == 0
+          - system_kernel.iommu.passthrough is boolean
+          - system_kernel.iommu.unsafe_interrupts is boolean
+          - system_kernel.kvm.ignore_msrs is boolean
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid system mapping — allowed raw
+          sections are timezone, sshd (raw directives), apt (debian.uri plus
+          pve-enterprise / pve-no-subscription / pbs-no-subscription enable),
+          subscription_nag, packages, upgrade and kernel (iommu/kvm).
+        quiet: true
+
+    - name: Validate the monitoring knobs
+      ansible.builtin.assert:
+        that:
+          - monitoring | default({}, true) is mapping
+          - >-
+            (monitoring | default({}, true)).keys()
+            | difference(['node_exporter', 'pve_exporter']) | length == 0
+          - >-
+            ((monitoring | default({}, true)).get('node_exporter') | default({}, true)).keys()
+            | difference(['enable']) | length == 0
+          - >-
+            ((monitoring | default({}, true)).get('pve_exporter') | default({}, true)).keys()
+            | difference(['enable']) | length == 0
+          - monitoring_cfg.node_exporter.enable is boolean
+          - monitoring_cfg.pve_exporter.enable is boolean
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid monitoring mapping — use
+          node_exporter.enable / pve_exporter.enable booleans.
         quiet: true
 
     - name: Validate the NUT knobs
@@ -133,10 +402,10 @@
         that:
           - >-
             (nut | default({}, true)).keys()
-            | difference(['enabled', 'ups', 'driver', 'port', 'desc',
+            | difference(['enable', 'ups', 'driver', 'port', 'desc',
                           'default.battery.charge.low',
                           'override.battery.charge.low']) | length == 0
-          - (nut | default({}, true)).enabled | default(true) is boolean
+          - (nut | default({}, true)).enable | default(true) is boolean
           - (nut | default({}, true)).ups | default('ups', true) | string is match('^[a-zA-Z0-9_-]+$')
           - (nut | default({}, true)).port | default('auto', true) | string is match('^(auto|[0-9]+)$')
           - (nut | default({}, true)).port | default('auto', true) | string == 'auto'
@@ -154,137 +423,116 @@
         fail_msg: "{{ inventory_hostname }}: invalid nut mapping"
         quiet: true
 
-    - name: Validate the PBS datastore knobs
+    - name: Validate the PBS knobs
       ansible.builtin.assert:
         that:
-          - (pbs_datastore | default({}, true)).device_id | default('', true) is string
-          - (pbs_datastore | default({}, true)).path | default('/mnt/pbs_datastore', true) is string
-          - ((pbs_datastore | default({}, true)).path | default('/mnt/pbs_datastore', true) | string | length) > 0
-          - (pbs_datastore | default({}, true)).fs | default('ext4', true) in ['ext4', 'xfs', 'zfs']
-          - (pbs_datastore | default({}, true)).format | default(false) is boolean
-          - (pbs_datastore | default({}, true)).format_force | default(false) is boolean
-          - not ((pbs_datastore | default({}, true)).format_force | default(false) | bool)
-            or ((pbs_datastore | default({}, true)).format | default(false) | bool)
-        fail_msg: >-
-          {{ inventory_hostname }}: invalid pbs_datastore mapping — fs must be
-          ext4|xfs|zfs, path must be non-empty, and format_force requires format.
-        quiet: true
-
-    - name: Validate the PCIe passthrough knobs
-      ansible.builtin.assert:
-        that:
-          - (pcie_passthrough | default({}, true)).enabled | default(false) is boolean
-          - (pcie_passthrough | default({}, true)).devices | default([], true) is sequence
-          - (pcie_passthrough | default({}, true)).devices | default([], true) is not string
-          - (pcie_passthrough | default({}, true)).devices | default([], true) is not mapping
-          - (pcie_passthrough | default({}, true)).strict | default(false) is boolean
-          - (pcie_passthrough | default({}, true)).ignore_msrs | default(false) is boolean
-        fail_msg: "{{ inventory_hostname }}: invalid pcie_passthrough mapping"
-        quiet: true
-
-    - name: Validate the USB passthrough knobs
-      ansible.builtin.assert:
-        that:
+          - pbs | default({}, true) is mapping
           - >-
-            (usb_passthrough | default({}, true)).keys()
-            | difference(['enabled', 'devices']) | length == 0
-          - (usb_passthrough | default({}, true)).enabled | default(false) is boolean
-          - (usb_passthrough | default({}, true)).devices | default([], true) is sequence
-          - (usb_passthrough | default({}, true)).devices | default([], true) is not string
-          - (usb_passthrough | default({}, true)).devices | default([], true) is not mapping
+            (pbs | default({}, true)).keys()
+            | difference(['datastore', 'verification']) | length == 0
           - >-
-            ((usb_passthrough | default({}, true)).devices | default([], true)
-             | map(attribute='id') | list | length)
-            == (((usb_passthrough | default({}, true)).devices | default([], true) | map(attribute='id') | unique | list | length))
+            ((pbs | default({}, true)).get('datastore') | default({}, true)).keys()
+            | difference(['device_id', 'path', 'fs', 'format', 'format_force', 'gc-schedule']) | length == 0
+          - >-
+            ((pbs | default({}, true)).get('verification') | default({}, true)).keys()
+            | difference(['id', 'schedule', 'outdated-after']) | length == 0
+          - pbs_cfg.datastore.device_id is string
+          - pbs_cfg.datastore.path is string and (pbs_cfg.datastore.path | trim | length) > 0
+          - pbs_cfg.datastore.fs in ['ext4', 'xfs', 'zfs']
+          - pbs_cfg.datastore.format is boolean
+          - pbs_cfg.datastore.format_force is boolean
+          - not (pbs_cfg.datastore.format_force | bool) or (pbs_cfg.datastore.format | bool)
+          - pbs_cfg.datastore['gc-schedule'] is string and (pbs_cfg.datastore['gc-schedule'] | trim | length) > 0
+          - pbs_cfg.verification.id is string and (pbs_cfg.verification.id is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$'))
+          - pbs_cfg.verification.schedule is string and (pbs_cfg.verification.schedule | trim | length) > 0
+          - pbs_cfg.verification['outdated-after'] is number and pbs_cfg.verification['outdated-after'] is not boolean
+          - pbs_cfg.verification['outdated-after'] | int >= 0
         fail_msg: >-
-          {{ inventory_hostname }}: invalid usb_passthrough mapping — use
-          enabled (bool) and devices (list with unique raw PVE mapping ids).
+          {{ inventory_hostname }}: invalid pbs mapping —
+          datastore {device_id, path, fs, format, format_force, gc-schedule}
+          and verification {id, schedule, outdated-after}.
         quiet: true
 
-    - name: Validate USB passthrough devices
+    - name: Validate the NixOS image knobs
+      ansible.builtin.assert:
+        that:
+          - nixos | default({}, true) is mapping
+          - >-
+            (nixos | default({}, true)).keys()
+            | difference(['templates', 'builder']) | length == 0
+          - >-
+            ((nixos | default({}, true)).get('builder') | default({}, true)).keys()
+            | difference(['vmid', 'hostname', 'storage', 'disk_gb', 'cores',
+                          'memory_mb', 'swap_mb', 'bridge', 'ip', 'cidr',
+                          'gateway', 'nameservers', 'features',
+                          'template_pattern', 'keep', 'format']) | length == 0
+          - nixos_cfg.templates is sequence and nixos_cfg.templates is not string and nixos_cfg.templates is not mapping
+          - nixos_cfg.builder.hostname is string and (nixos_cfg.builder.hostname | trim | length) > 0
+          - nixos_cfg.builder.storage is string and (nixos_cfg.builder.storage | trim | length) > 0
+          - nixos_cfg.builder.disk_gb is number and nixos_cfg.builder.disk_gb is not boolean and nixos_cfg.builder.disk_gb | int > 0
+          - nixos_cfg.builder.cores is number and nixos_cfg.builder.cores is not boolean and nixos_cfg.builder.cores | int > 0
+          - nixos_cfg.builder.memory_mb is number and nixos_cfg.builder.memory_mb is not boolean and nixos_cfg.builder.memory_mb | int > 0
+          - nixos_cfg.builder.swap_mb is number and nixos_cfg.builder.swap_mb is not boolean and nixos_cfg.builder.swap_mb | int >= 0
+          - nixos_cfg.builder.bridge is string and (nixos_cfg.builder.bridge | trim | length) > 0
+          - nixos_cfg.builder.ip is string and (nixos_cfg.builder.ip | trim | length) > 0
+          - >-
+            nixos_cfg.builder.cidr is number and nixos_cfg.builder.cidr is not boolean
+            and nixos_cfg.builder.cidr | int >= 1 and nixos_cfg.builder.cidr | int <= 32
+          - nixos_cfg.builder.gateway is string
+          - nixos_cfg.builder.nameservers is string
+          - nixos_cfg.builder.features is string
+          - nixos_cfg.builder.template_pattern is string and (nixos_cfg.builder.template_pattern | trim | length) > 0
+          - nixos_cfg.builder.keep is boolean
+          - nixos_cfg.builder.format is string and (nixos_cfg.builder.format | trim | length) > 0
+          - >-
+            nixos_cfg.builder.vmid is string
+            or (nixos_cfg.builder.vmid is number and nixos_cfg.builder.vmid is not boolean)
+        fail_msg: >-
+          {{ inventory_hostname }}: invalid nixos mapping — use templates
+          (list of {name, attr}) and optional builder settings.
+        quiet: true
+
+    - name: Validate NixOS template entries
       ansible.builtin.assert:
         that:
           - item is mapping
-          - item.keys() | difference(['id', 'map', 'description']) | length == 0
-          - item.id is defined and item.id is string and (item.id | length) > 0
-          - item.id is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*$')
-          - item.map is defined and item.map is mapping
-          - item.map.keys() | difference(['id', 'path']) | length == 0
-          - item.map.id is defined and item.map.id is string
-          - item.map.id is match('^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$')
-          - >-
-            (item.map.path | default('', true) | string) == ''
-            or (item.map.path | string) is match('^[0-9]+-[0-9]+(\.[0-9]+)*$')
-          - item.description | default('', true) is string
+          - item.keys() | difference(['name', 'attr']) | length == 0
+          - item.name is defined and item.name is string and (item.name | trim | length) > 0
+          - item.attr | default('template', true) is string and (item.attr | default('template', true) | trim | length) > 0
         fail_msg: >-
-          {{ inventory_hostname }}: invalid usb_passthrough.devices entry
-          {{ item.id | default('<unnamed>') }} (raw mapping id, map.id
-          vendor:product; map.path optional bus-port path; description optional)
+          {{ inventory_hostname }}: invalid nixos.templates entry
+          {{ item.name | default('<unnamed>') }} (name + optional attr)
         quiet: true
-      loop: "{{ (usb_passthrough | default({}, true)).devices | default([], true) }}"
+      loop: "{{ nixos_cfg.templates | default([], true) }}"
       loop_control:
-        label: "{{ item.id | default('<unnamed>') }}"
+        label: "{{ item.name | default('<unnamed>') }}"
 
-    - name: Validate the IOMMU knobs
+    - name: Validate the host network knobs
       ansible.builtin.assert:
         that:
-          - (iommu | default({}, true)).passthrough | default(false) is boolean
-          - (iommu | default({}, true)).unsafe_interrupts | default(false) is boolean
-        fail_msg: "{{ inventory_hostname }}: invalid iommu mapping"
-        quiet: true
-
-    - name: Validate passthrough devices
-      ansible.builtin.assert:
-        that:
-          - item.id is defined and item.id is string and (item.id | length) > 0
-          - item.map is defined and item.map is mapping
-          - item.map.id is defined and item.map.id is string and (item.map.id | length) > 0
-          - item.map.path is defined and item.map.path is string and (item.map.path | length) > 0
-        fail_msg: >-
-          {{ inventory_hostname }}: invalid pcie_passthrough.devices entry
-          {{ item.id | default('<unnamed>') }} (raw mapping id + map.id +
-          map.path required)
-        quiet: true
-      loop: "{{ (pcie_passthrough | default({}, true)).devices | default([], true) }}"
-      loop_control:
-        label: "{{ item.id | default('<unnamed>') }}"
-
-    - name: Validate the host interfaces knobs
-      ansible.builtin.assert:
-        that:
-          - interfaces | default({}, true) is mapping
+          - host_network | default({}, true) is mapping
+          - (host_network | default({}, true)).keys() | difference(['interfaces']) | length == 0
+          - host_network_cfg.interfaces is mapping
           - >-
-            (interfaces | default({}, true)).keys()
+            host_network_cfg.interfaces.keys()
             | difference(['uplinks', 'bridges', 'vlans']) | length == 0
+          - host_network_cfg.interfaces.uplinks | default([], true) is sequence
+          - host_network_cfg.interfaces.uplinks | default([], true) is not string
           - >-
-            (interfaces | default({}, true)).uplinks | default([], true)
-            is sequence
-          - >-
-            (interfaces | default({}, true)).uplinks | default([], true)
-            is not string
-          - >-
-            (interfaces | default({}, true)).uplinks | default([], true)
+            host_network_cfg.interfaces.uplinks | default([], true)
             | map(attribute='iface') | list | length
-            == ((interfaces | default({}, true)).uplinks | default([], true) | length)
+            == (host_network_cfg.interfaces.uplinks | default([], true) | length)
+          - host_network_cfg.interfaces.bridges | default([], true) is sequence
+          - host_network_cfg.interfaces.bridges | default([], true) is not string
           - >-
-            (interfaces | default({}, true)).bridges | default([], true)
-            is sequence
-          - >-
-            (interfaces | default({}, true)).bridges | default([], true)
-            is not string
-          - >-
-            (interfaces | default({}, true)).bridges | default([], true)
+            host_network_cfg.interfaces.bridges | default([], true)
             | map(attribute='iface') | list | length
-            == ((interfaces | default({}, true)).bridges | default([], true) | length)
-          - >-
-            (interfaces | default({}, true)).vlans | default([], true)
-            is sequence
-          - >-
-            (interfaces | default({}, true)).vlans | default([], true)
-            is not string
+            == (host_network_cfg.interfaces.bridges | default([], true) | length)
+          - host_network_cfg.interfaces.vlans | default([], true) is sequence
+          - host_network_cfg.interfaces.vlans | default([], true) is not string
         fail_msg: >-
-          {{ inventory_hostname }}: invalid interfaces mapping — use the raw
-          interfaces fields (`iface`, `bridge-ports`, `bridge-vlan-aware`,
-          `bridge-vids`, `address`, `gateway`, `vlan-raw-device`, `vlan-id`)
-          inside the uplinks/bridges/vlans containers.
+          {{ inventory_hostname }}: invalid host_network mapping — use
+          host_network.interfaces with raw /etc/network/interfaces fields (`iface`,
+          `bridge-ports`, `bridge-vlan-aware`, `bridge-vids`, `address`,
+          `gateway`, `vlan-raw-device`, `vlan-id`) inside uplinks/bridges/vlans.
         quiet: true

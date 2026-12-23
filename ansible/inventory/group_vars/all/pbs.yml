@@ -1,0 +1,25 @@
+---
+pbs_defaults:
+  datastore:
+    device_id: ""
+    path: /mnt/pbs_datastore
+    fs: ext4
+    format: false
+    format_force: false
+    gc-schedule: daily
+  verification:
+    id: autoverify
+    schedule: "sat 03:00"
+    outdated-after: 30
+
+pbs_cfg: "{{ pbs_defaults | combine(pbs | default({}, true), recursive=True) }}"
+pbs_datastore_cfg: "{{ pbs_cfg.datastore }}"
+pbs_datastore_device_id: "{{ pbs_cfg.datastore.device_id }}"
+pbs_datastore_path: "{{ pbs_cfg.datastore.path }}"
+pbs_datastore_fs: "{{ pbs_cfg.datastore.fs }}"
+pbs_datastore_format: "{{ pbs_cfg.datastore.format }}"
+pbs_datastore_format_force: "{{ pbs_cfg.datastore.format_force }}"
+pbs_gc_schedule: "{{ pbs_cfg.datastore['gc-schedule'] }}"
+pbs_verify_job_id: "{{ pbs_cfg.verification.id }}"
+pbs_verify_schedule: "{{ pbs_cfg.verification.schedule }}"
+pbs_verify_outdated_after: "{{ pbs_cfg.verification['outdated-after'] }}"

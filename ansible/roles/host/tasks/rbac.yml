@@ -5,6 +5,12 @@
   check_mode: false
   register: rbac_users
 
+- name: Index existing PVE users
+  ansible.builtin.set_fact:
+    rbac_user_states: >-
+      {{ dict((rbac_users.stdout | from_json) | map(attribute='userid') | list
+              | zip((rbac_users.stdout | from_json) | map(attribute='enable') | list)) }}
+
 - name: Warn when the legacy terraform@pve PVE API identity still exists
   ansible.builtin.debug:
     msg: >-
@@ -13,31 +19,55 @@
       After the migration is verified, remove the old identity:
         pveum user token remove terraform@pve terraform
         pveum user delete terraform@pve
-  when: "'terraform@pve' in (rbac_users.stdout | from_json | map(attribute='userid') | list)"
+  when: "'terraform@pve' in rbac_user_states"
 
-- name: Create the iac@pve PVE user (bootstrap)
+- name: Create the iac@pve PVE API user (bootstrap)
   ansible.builtin.command: >-
-    pveum user add {{ pve_api_user }}
+    pveum user add {{ datacenter_permissions_users.iac.userid }}
   changed_when: true
   no_log: true
-  when: pve_api_user not in (rbac_users.stdout | from_json | map(attribute='userid') | list)
+  when: datacenter_permissions_users.iac.userid not in rbac_user_states
 
 - name: Create the operator admin PVE user (PAM realm)
   ansible.builtin.command: >-
-    pveum user add {{ users_admin_username }}@pam
+    pveum user add {{ datacenter_permissions_users.admin.userid }}
   changed_when: true
   when:
-    - users.admin.create | default(false) | bool
-    - users_admin_username | default('', true) | string | trim | length > 0
-    - (users_admin_username ~ '@pam') not in (rbac_users.stdout | from_json | map(attribute='userid') | list)
+    - (datacenter_permissions_users.admin.userid | default('', true) | string | trim | length) > 0
+    - datacenter_permissions_users.admin.userid not in rbac_user_states
 
-- name: Grant the operator admin PVE user Administrator
+- name: Grant the operator admin PVE ACLs
   ansible.builtin.command: >-
-    pveum acl modify / -user {{ users_admin_username }}@pam -role Administrator
+    pveum acl modify {{ item.path }}
+    -user {{ datacenter_permissions_users.admin.userid }}
+    -role {{ item.roleid }}
   changed_when: false
   when:
-    - users.admin.create | default(false) | bool
-    - users_admin_username | default('', true) | string | trim | length > 0
+    - (datacenter_permissions_users.admin.userid | default('', true) | string | trim | length) > 0
+  loop: "{{ datacenter_permissions_users.admin.acl }}"
+  loop_control:
+    label: "{{ item.path }} {{ item.roleid }}"
+
+- name: Reconcile PVE GUI/API user enable flags (admin first, root last)
+  ansible.builtin.command: >-
+    pveum user modify {{ item.userid }}
+    --enable {{ 1 if (item.enable | bool) else 0 }}
+  changed_when: true
+  vars:
+    rbac_enable_targets: >-
+      {{ ([{'userid': datacenter_permissions_users.admin.userid,
+            'enable': datacenter_permissions_users.admin.enable}]
+          if (datacenter_permissions_users.admin.userid | default('', true) | string | trim | length) > 0 else [])
+         + [{'userid': datacenter_permissions_users.iac.userid,
+             'enable': datacenter_permissions_users.iac.enable},
+            {'userid': 'root@pam',
+             'enable': datacenter_permissions_users.root.enable}] }}
+  loop: "{{ rbac_enable_targets }}"
+  loop_control:
+    label: "{{ item.userid }}"
+  when: >-
+    (rbac_user_states[item.userid] | default(-1) | int)
+    != (1 if (item.enable | bool) else 0)
 
 - name: List existing PVE roles
   ansible.builtin.command: pveum role list --output-format json

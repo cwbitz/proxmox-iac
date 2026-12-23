@@ -2,9 +2,9 @@
 - name: Assert every PVE host sets a VM storage (no default)
   ansible.builtin.assert:
     that:
-      - hostvars[item].storage | default('', true) | trim | length > 0
+      - hostvars[item].datacenter.storage.vm_disks | default('', true) | trim | length > 0
     fail_msg: >-
-      Host '{{ item }}' must set storage in
+      Host '{{ item }}' must set datacenter.storage.vm_disks in
       host_vars/<host>/main.yml (there is no default VM storage).
   loop: "{{ groups['all_clusters'] }}"
   run_once: true
@@ -18,9 +18,9 @@
 - name: Assert this node's storage is a registered PVE storage
   ansible.builtin.assert:
     that:
-      - storage in (pve_storage_config.stdout | from_json | map(attribute='storage') | list)
+      - datacenter_storage_vm_disks in (pve_storage_config.stdout | from_json | map(attribute='storage') | list)
     fail_msg: >-
-      Host '{{ inventory_hostname }}': storage '{{ storage }}' is not
+      Host '{{ inventory_hostname }}': storage '{{ datacenter_storage_vm_disks }}' is not
       a registered PVE storage on this node. Registered storages:
       {{ pve_storage_config.stdout | from_json | map(attribute='storage') | list }}.
       Create the storage or fix host_vars/<host>/main.yml.
@@ -29,7 +29,7 @@
   ansible.builtin.set_fact:
     vm_storage_content: >-
       {{ (pve_storage_config.stdout | from_json
-          | selectattr('storage', 'equalto', storage) | list
+          | selectattr('storage', 'equalto', datacenter_storage_vm_disks) | list
           | first | default({})).content | default('') }}
 
 - name: Assert the VM storage can hold VM disk images
@@ -37,7 +37,7 @@
     that:
       - "'images' in (vm_storage_content | string) or 'rootdir' in (vm_storage_content | string)"
     fail_msg: >-
-      Host '{{ inventory_hostname }}': storage '{{ storage }}' has content
+      Host '{{ inventory_hostname }}': storage '{{ datacenter_storage_vm_disks }}' has content
       '{{ vm_storage_content }}' and cannot hold VM disk images (needs 'images'
       or 'rootdir'). Enable the content type or pick another storage.
 
@@ -50,7 +50,7 @@
             (hostvars[item].ansible_facts.hostname | default(item)): {
               'host': hostvars[item].ansible_host
                       | default(hostvars[item].ansible_facts.hostname | default(item)),
-              'storage': hostvars[item].storage | default('', true),
+              'storage': hostvars[item].datacenter.storage.vm_disks | default('', true),
               'env': hostvars[item].terraform_env | default('', true)
             }
           })
@@ -87,7 +87,7 @@
          | map(attribute='key') | list | sort | first }}
     endpoint_scheme: "{{ hostvars[unit_first_host].api_endpoint_scheme | default('https', true) }}"
     endpoint_port: "{{ hostvars[unit_first_host].api_endpoint_port | default(8006, true) }}"
-    cluster_mode: "{{ hostvars[unit_first_host].cluster_mode_enabled | default(false) | bool }}"
+    cluster_mode: "{{ hostvars[unit_first_host].cluster_mode_enable | default(false) | bool }}"
     cluster_leader: "{{ hostvars[unit_first_host].cluster_mode_leader | default('', true) }}"
   run_once: true
 

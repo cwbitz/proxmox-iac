@@ -1,0 +1,9 @@
+---
+host_network_defaults:
+  interfaces:
+    uplinks: []
+    bridges: []
+    vlans: []
+
+host_network_cfg: "{{ host_network_defaults | combine(host_network | default({}, true), recursive=True) }}"
+host_network_interfaces: "{{ host_network_cfg.interfaces }}"

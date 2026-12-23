@@ -4,31 +4,41 @@
     that:
       - datacenter_tag_style.shape in ['circle', 'dense', 'full', 'none']
       - datacenter_tag_style.ordering in ['config', 'alphabetical']
-      - datacenter_tag_style['color-map'] is string
+      - datacenter_tag_style['color-map'] is mapping
       - >-
-        (datacenter_tag_style['color-map'] | trim | length == 0)
-        or ((datacenter_tag_style['color-map'].split(';')
-             | select('match', '^[a-z0-9_][a-z0-9_+.\-]*:[0-9a-f]{6}(:[0-9a-f]{6})?$')
-             | list | length) == (datacenter_tag_style['color-map'].split(';') | length))
+        (datacenter_tag_style['color-map'] | dict2items
+         | map(attribute='key')
+         | select('match', '^[a-z0-9_][a-z0-9_+.\-]*$')
+         | list | length)
+        == (datacenter_tag_style['color-map'] | length)
+      - >-
+        (datacenter_tag_style['color-map'] | dict2items
+         | map(attribute='value') | map('string')
+         | select('match', '^[0-9a-f]{6}(:[0-9a-f]{6})?$')
+         | list | length)
+        == (datacenter_tag_style['color-map'] | length)
     fail_msg: >-
-      datacenter.tag-style is invalid: shape must be circle|dense|full|none,
-      ordering config|alphabetical, and color-map must be a semicolon-separated
-      list of '<tag>:<rrggbb>[:<rrggbb>]' entries (hex WITHOUT '#', lowercase
-      tag). Got {{ datacenter_tag_style | to_json }}
+      datacenter.options.tag-style is invalid: shape must be
+      circle|dense|full|none, ordering config|alphabetical, and color-map must
+      be a mapping of <tag>: <rrggbb>[:<rrggbb>] entries (hex WITHOUT '#',
+      lowercase tag). Got {{ datacenter_options_cfg | to_json }}
     quiet: true
 
-- name: Assert the datacenter Web GUI knobs
+- name: Assert the datacenter and Web UI knobs
   ansible.builtin.assert:
     that:
-      - datacenter_cfg.keys() | difference(['language', 'console', 'keyboard', 'tag-style']) | length == 0
-      - theme | default('dark', true) in datacenter_themes
-      - datacenter_cfg.language in datacenter_languages
-      - datacenter_cfg.console in datacenter_consoles
-      - datacenter_cfg.keyboard in datacenter_keyboards
+      - datacenter_cfg.keys() | difference(['options', 'permissions', 'resource_mappings', 'storage']) | length == 0
+      - datacenter_options_cfg.keys() | difference(['console', 'keyboard', 'tag-style']) | length == 0
+      - webui_cfg.keys() | difference(['language', 'theme']) | length == 0
+      - webui_theme in datacenter_themes
+      - webui_language in datacenter_languages
+      - datacenter_options_cfg.console in datacenter_consoles
+      - datacenter_options_cfg.keyboard in datacenter_keyboards
     fail_msg: >-
-      datacenter is invalid: theme must be auto|light|dark, language a PVE GUI
-      language code, console html5|vv|xtermjs, and keyboard a VNC keymap.
-      Got {{ datacenter_cfg | to_json }}
+      datacenter/webui is invalid: theme must be auto|light|dark, language a
+      PVE GUI language code, console html5|vv|xtermjs, and keyboard a VNC
+      keymap. Got datacenter={{ datacenter_cfg | to_json }}
+      webui={{ webui_cfg | to_json }}
     quiet: true
 
 - name: Read the datacenter options
@@ -53,7 +63,7 @@
         (datacenter_tag_style_current.get('case-sensitive', 0) | int) != 0
         or (datacenter_tag_style_current.get('ordering', 'alphabetical')) != datacenter_tag_style.ordering
         or (datacenter_tag_style_current.get('shape', 'circle')) != datacenter_tag_style.shape
-        or (datacenter_tag_style_current.get('color-map', '')) != (datacenter_tag_style['color-map'] | default('', true))
+        or (datacenter_tag_style_current.get('color-map', '')) != datacenter_tag_style_color_map_value
       }}
 
 - name: Apply the tag style (shape, ordering, color-map)
@@ -70,12 +80,12 @@
 - name: Compute the Web GUI option drift
   ansible.builtin.set_fact:
     datacenter_options_args: >-
-      {{ (['--language', datacenter_cfg.language | string]
-          if (datacenter_options_data.get('language') | default('', true) | string) != (datacenter_cfg.language | string) else [])
-         + (['--console', datacenter_cfg.console | string]
-            if (datacenter_options_data.get('console') | default('', true) | string) != (datacenter_cfg.console | string) else [])
-         + (['--keyboard', datacenter_cfg.keyboard | string]
-            if (datacenter_options_data.get('keyboard') | default('', true) | string) != (datacenter_cfg.keyboard | string) else []) }}
+      {{ (['--language', webui_language | string]
+          if (datacenter_options_data.get('language') | default('', true) | string) != (webui_language | string) else [])
+         + (['--console', datacenter_options_cfg.console | string]
+            if (datacenter_options_data.get('console') | default('', true) | string) != (datacenter_options_cfg.console | string) else [])
+         + (['--keyboard', datacenter_options_cfg.keyboard | string]
+            if (datacenter_options_data.get('keyboard') | default('', true) | string) != (datacenter_options_cfg.keyboard | string) else []) }}
 
 - name: Apply the Web GUI defaults (language, console, keyboard)
   ansible.builtin.command:
@@ -86,7 +96,7 @@
 - name: Note that the Web GUI color theme is browser-local in Proxmox VE
   ansible.builtin.debug:
     msg: >-
-      theme='{{ theme | default('dark') }}' is not applied server-side:
-      Proxmox VE stores the color theme in each browser's PVEThemeCookie.
-      Select it in the Web GUI under My Settings.
-  when: (theme | default('dark')) != 'auto'
+      webui.theme='{{ webui_theme }}' is not applied server-side: Proxmox VE
+      stores the color theme in each browser's PVEThemeCookie. Select it in
+      the Web GUI under My Settings.
+  when: webui_theme != 'auto'

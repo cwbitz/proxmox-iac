@@ -1,0 +1,8 @@
+---
+webui_defaults:
+  language: en
+  theme: dark
+
+webui_cfg: "{{ webui_defaults | combine(webui | default({}, true), recursive=True) }}"
+webui_language: "{{ webui_cfg.language }}"
+webui_theme: "{{ webui_cfg.theme }}"

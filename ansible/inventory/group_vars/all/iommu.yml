@@ -1,8 +1,0 @@
----
-iommu_defaults:
-  passthrough: false
-  unsafe_interrupts: false
-
-iommu_cfg: "{{ iommu_defaults | combine(iommu | default({}, true), recursive=True) }}"
-iommu_passthrough_enabled: "{{ iommu_cfg.passthrough }}"
-iommu_unsafe_interrupts_enabled: "{{ iommu_cfg.unsafe_interrupts }}"

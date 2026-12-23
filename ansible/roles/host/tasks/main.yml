@@ -29,12 +29,12 @@
 
 - name: Configure the read-only PVE API exporter (Prometheus pve_* metrics)
   ansible.builtin.import_tasks: pve_exporter.yml
-  when: install_pve_exporter | default(true) | bool
+  when: monitoring_pve_exporter_enable | bool
   tags: [base, monitoring, pve_exporter]
 
 - name: Retire the read-only PVE API exporter when disabled
   ansible.builtin.import_tasks: pve_exporter_cleanup.yml
-  when: not (install_pve_exporter | default(true) | bool)
+  when: not (monitoring_pve_exporter_enable | bool)
   tags: [base, monitoring, pve_exporter]
 
 - name: Configure PVE host networking (VLAN-aware vmbr bridges)

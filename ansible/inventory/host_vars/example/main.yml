@@ -9,277 +9,194 @@
 # PVE-backed keys mirror the raw upstream field names/tree. Project-only
 # containers, gates and derivations are documented extensions.
 
-# --- Deployment scope ---------------------------------------------------------
-# Test-purpose host: `make deploy` without HOST skips it; an explicit
-# HOST=<name> still deploys it.
-is_test_host: false
+# --- Web UI user preferences -------------------------------------------------
+webui:
+  language: en
+  theme: dark # auto | light | dark (stored per browser as PVEThemeCookie)
 
-# --- Users (structural container; PVE /access/users + OS identity extensions) -
-# `userid` is the raw PVE identity (`<name>@pam` is the host OS account,
-# `<name>@pve` a PVE-only API identity). `enable` and `roleid` are the raw
-# /access/users `enable` and ACL `roleid` fields (validated; PVE RBAC itself is
-# owned by the role's rbac slice). `ssh` paths, `uid`/`gid` and the optional
-# human `admin` gate (`create`) are project extensions. `iac` is the ONE
-# automation account shared by every IaC tool (Ansible and Terraform): one key,
-# one sudoers entry, one UID. `root` stays console/break-glass.
+# --- OS users (Linux/PAM accounts; no PVE identity fields) -------------------
 users:
   root:
-    userid: root@pam
-    enable: false
-    roleid: ""
     ssh:
       public_key: ""
       private_key: ""
   iac:
-    userid: iac@pve
-    enable: false
-    roleid: ""
+    uid: 6000
+    gid: 6000
     ssh:
       public_key: ""
       private_key: ""
-    # 6000..6499 is reserved for host-only service accounts.
-    uid: 6000
-    gid: 6000
   admin:
-    create: false
-    userid: operator@pam
-    enable: false
-    roleid: ""
-    ssh:
-      public_key: ""
-    # [OPTIONAL] Supplementary groups for the admin user.
-    groups: "sudo"
-    # Fixed UID:GID scheme, kept explicit per host so ownership survives rebuilds.
-    # 5000:5000 is the SHARED DATA IDENTITY -- the same numeric identity on the
-    # PVE host and inside every VM (Terraform `uid`/`gid`), so shared data
-    # (e.g. NFS exports) keeps consistent owners.
+    username: operator
     uid: 5000
     gid: 5000
+    groups: "sudo"
+    ssh:
+      public_key: ""
 
-# --- Web GUI ------------------------------------------------------------------
-# Browser-local presentation preference (PVEThemeCookie); validated/recorded
-# here only. The cluster-wide server options live in `datacenter`.
-theme: dark
+# --- PVE host system (Debian/PVE node layer) ---------------------------------
+system:
+  timezone: UTC
+  sshd:
+    PermitRootLogin: "no"
+    PasswordAuthentication: "no"
+    KbdInteractiveAuthentication: "no"
+  apt:
+    debian:
+      uri: ""
+    pve-enterprise:
+      enable: false
+    pve-no-subscription:
+      enable: true
+    pbs-no-subscription:
+      enable: true
+  subscription_nag: false
+  packages:
+    - curl
+    - git
+    - htop
+    - iotop
+    - lsof
+    - rsync
+    - tmux
+    - vim
+  upgrade:
+    dist_upgrade: true
+    autoremove: true
+    reboot_on_kernel_upgrade: true
+    require_fresh_install: true
+    reboot_timeout: 600
+    pveversion: true
+    remove_old_kernels: true
+  kernel:
+    iommu:
+      passthrough: false
+      unsafe_interrupts: false
+    kvm:
+      ignore_msrs: false
 
-# --- PVE datacenter options (/etc/pve/datacenter.cfg, /cluster/options) -------
-# Raw keys: `language`, `console`, `keyboard` and `tag-style` (`shape`,
-# `ordering`, `color-map`). `color-map` is the raw semicolon-separated
-# `<tag>:<bg>[:<text>]` string (hex WITHOUT '#', lowercase tag). A tag exists
-# because a `vms.<name>.tags` entry in Terraform declares it; an uncolored tag
-# keeps PVE's text-derived color. `shape=full` renders the tag NAME on a chip.
+# --- Host networking (raw /etc/network/interfaces directives) -----------------
+host_network:
+  interfaces:
+    uplinks:
+      - iface: nic0
+    bridges:
+      - iface: vmbr0
+        bridge-ports: [nic0]
+        bridge-vlan-aware: true
+        bridge-vids: "2-4094"
+        address: "192.0.2.10/24"
+        gateway: "192.0.2.1"
+    vlans: []
+
+# --- Datacenter (mirrors the PVE Datacenter tree) -----------------------------
 datacenter:
-  language: en
-  console: xtermjs
-  keyboard: en-us
-  tag-style:
-    shape: full # circle | dense | full | none
-    ordering: config # config | alphabetical
-    color-map: "" # e.g. "role-storage:1565c0:ffffff;env-prod:26a69a:000000"
+  options:
+    console: xtermjs
+    keyboard: en-us
+    tag-style:
+      shape: full # circle | dense | full | none
+      ordering: config # config | alphabetical
+      color-map:
+        role-storage: 1565c0:ffffff
+        role-docker: 2e7d32:ffffff
+        role-dev: 6a1b9a:ffffff
+        role-builder: c75000:ffffff
+        role-nas: ad1457:ffffff
+        role-desktop: 625c00:ffffff
+        env-prod: 26a69a:000000
+        env-dev: ffca28:000000
+  permissions:
+    users:
+      # GUI/API users only; OS Linux accounts live in the top-level `users` map.
+      root:
+        enable: false # root@pam always exists; must be explicitly disabled for GUI/API
+      iac:
+        userid: iac@pve # API-token identity; no PVE password
+        enable: true
+      admin:
+        # GUI administrator; matches users.admin.username. Set userid to "" to
+        # skip creating a PVE GUI user for the OS admin account entirely.
+        userid: operator@pam
+        enable: true
+        acl:
+          - path: /
+            roleid: Administrator
+  resource_mappings:
+    pci:
+      enable: true
+      devices:
+        - id: gpu
+          map:
+            id: "<vendor:device>"
+            path: "<BDF>"
+        - id: gpu-audio
+          map:
+            id: "<vendor:device>"
+            path: "<BDF>"
+      strict: false
+    usb:
+      enable: false
+      devices:
+        - id: estkme-dot
+          map:
+            id: "<vendor:product>"
+        - id: usb-modem
+          map:
+            id: "<vendor:product>"
+          description: ""
+  storage:
+    # [REQUIRED] PVE storage id holding this node's VM disks (no default).
+    vm_disks: local-lvm
 
-# --- SSH policy (raw sshd_config directives) ----------------------------------
-# The drop-in is always managed; the three directives below define the policy.
-sshd:
-  # prohibit-password (key-only root) | no (root SSH disabled; root key ignored)
-  PermitRootLogin: "no"
-  PasswordAuthentication: "no"
-  KbdInteractiveAuthentication: "no"
-
-# --- Base toggles (all on by default; usually leave as-is) --------------------
-# [OPTIONAL] Drop the Proxmox enterprise apt sources.
-remove_enterprise_repo: true
-# [OPTIONAL] Add the PVE no-subscription repo.
-no_subscription_repo_enabled: true
-# [OPTIONAL] Remove the WebUI subscription nag.
-remove_subscription_nag: true
-# [OPTIONAL] Install the PVE-host node_exporter.
-install_node_exporter: true
-# [OPTIONAL] Install the read-only PVE API exporter (Prometheus pve_* metrics:
-# per-guest configured/used memory, CPU/disk/network, uptime, backup coverage).
-install_pve_exporter: true
-
-# --- Packages -----------------------------------------------------------------
-# Extra packages installed on the PVE host, on top of the role's baseline.
-extra_packages:
-  - curl
-  - git
-  - htop
-  - iotop
-  - lsof
-  - rsync
-  - tmux
-  - vim
-
-# --- Upgrade behaviour --------------------------------------------------------
-# Defaults are safe; `make upgrade` forces the dist-upgrade regardless of the
-# fresh-install guard. `require_fresh_install: false` is the escape hatch for an
-# established host (see docs/runbooks.md).
-run_dist_upgrade: true
-upgrade_autoremove: true
-reboot_on_kernel_upgrade: true
-require_fresh_install: true
-reboot_timeout: 600
-show_pveversion: true
-remove_old_kernels: true
-
-# --- Time / mirror / UPS ------------------------------------------------------
-# [OPTIONAL] IANA timezone name, e.g. "Asia/Shanghai".
-timezone: UTC
-# [OPTIONAL] Debian suite root (empty keeps the official sources), e.g.
-# "https://mirrors.tuna.tsinghua.edu.cn/debian".
-mirrors:
-  apt: ""
-# NUT master (Uninterruptible Power Supply) on this host. Raw ups.conf /
-# upsmon.conf fields (`driver`, `port`, `desc`, `default.battery.charge.low`,
-# `override.battery.charge.low`); `enabled` is the slice gate extension and
-# `ups` names the ups.conf section / MONITOR target.
+# --- NUT master (Uninterruptible Power Supply) -------------------------------
 nut:
-  # [OPTIONAL] Run the NUT master.
-  enabled: true
-  # [OPTIONAL] UPS identifier (ups.conf section name and MONITOR target).
+  enable: true
   ups: ups
-  # [OPTIONAL] Driver; empty = auto-detected (e.g. usbhid-ups).
   driver: ""
-  # [OPTIONAL] Device port; `auto` lets NUT detect it.
   port: auto
-  # [OPTIONAL] Description in ups.conf.
   desc: "HomeLab Central UPS"
-  # [OPTIONAL] Low-battery thresholds in percent (raw ups.conf properties).
   default.battery.charge.low: 30
   override.battery.charge.low: 30
 
-# --- PVE storage (raw /storage `storage` id) ----------------------------------
-# [REQUIRED] PVE storage id holding this node's VM disks (e.g. local-lvm,
-# local-zfs). There is no default: empty fails the run. Emitted to Terraform as
-# `nodes.<node>.storage`, overridable per VM via `vms.<name>.scsi0.storage`.
-storage: local-lvm
+# --- PBS backup (optional) ----------------------------------------------------
+pbs:
+  datastore:
+    device_id: "wwn-0xXXXXXXXXXXXXXXXX"
+    path: /mnt/pbs_datastore
+    fs: ext4
+    format: false
+    format_force: false
+    gc-schedule: daily
+  verification:
+    id: autoverify
+    schedule: "sat 03:00"
+    outdated-after: 30
 
-# --- PBS backup (optional; project extension container) -----------------------
-# PBS runs on this host only when pbs_datastore.device_id is set. Use the STABLE
-# /dev/disk/by-id name (prefer the wwn-* link), never the filesystem UUID: a UUID
-# changes on every mkfs. See docs/runbooks.md -> PBS.
-pbs_datastore:
-  device_id: "wwn-0xXXXXXXXXXXXXXXXX"
-  # [OPTIONAL] PBS datastore path (raw PBS datastore field).
-  path: /mnt/pbs_datastore
-  # [OPTIONAL] ext4 | xfs (block device) | zfs (pre-mounted dataset).
-  fs: ext4
-  # [OPTIONAL] DESTRUCTIVE: let the role mkfs the datastore device (it refuses a
-  # mounted device). Prefer the one-shot
-  # `-e pbs_datastore.format=true` over persisting it. `format_force`
-  # also wipes a device that already holds the target fs.
-  format: false
-  format_force: false
+# --- NixOS images (opt-in) ----------------------------------------------------
+nixos:
+  templates: []
+  builder:
+    vmid: ""
+    hostname: nixos-builder
+    storage: local-lvm
+    disk_gb: 32
+    cores: 8
+    memory_mb: 8192
+    swap_mb: 2048
+    bridge: vmbr0
+    ip: dhcp
+    cidr: 24
+    gateway: ""
+    nameservers: ""
+    features: "nesting=1,keyctl=1"
+    template_pattern: 'debian-13-standard_.*_amd64\.tar\.zst'
+    keep: false
+    format: openstack
 
-# --- PBS datastore maintenance (GC + verification) ----------------------------
-# GC reclaims the chunks of pruned snapshots; verification checks chunk/snapshot
-# integrity and populates each snapshot's "Verify State" (without it every
-# snapshot shows "None"). BOTH are DATASTORE-GLOBAL (not per-VM). Defaults shown.
-#   pbs_gc_schedule: "daily"           # PBS calendar; a value is required or GC never runs
-#   pbs_verify_job_id: "autoverify"    # verification job name
-#   pbs_verify_schedule: "sat 03:00"   # weekly window (systemd calendar)
-#   pbs_verify_outdated_after: 30      # re-verify snapshots older than N days
-
-# --- PCIe / USB passthrough (opt-in; project extension container) -------------
-# Prepares the host and registers one PVE resource mapping per device; the
-# device-to-VM assignment happens in Terraform. If the BIOS prerequisites
-# (VT-x/AMD-V + IOMMU) are missing the slice warns, changes nothing and skips.
-# Full procedure and hardware menu: docs/runbooks.md -> PCIe/USB passthrough.
-# [OPTIONAL] false = the slice is a no-op.
-pcie_passthrough:
-  enabled: true
-  # One entry per PCI FUNCTION (a GPU is `gpu` + `gpu-audio`). `id` is the raw
-  # PVE mapping id (referenced by `vms.<name>.passthrough = [{ name = "gpu" }]`);
-  # `map.id` is the raw mapping `id=<vendor:device>` property and `map.path` the
-  # raw `path=<BDF>` property. `subsystem-id` and `iommugroup` are auto-detected
-  # from sysfs. Name by role/model, never by BDF.
-  devices:
-    - id: gpu
-      map:
-        # e.g. "10de:2582" (from `lspci -nn`)
-        id: "<vendor:device>"
-        # e.g. "0000:01:00.0"
-        path: "<BDF>"
-    - id: gpu-audio
-      map:
-        # The card's HDMI/DP audio function.
-        id: "<vendor:device>"
-        path: "<BDF>"
-  # [OPTIONAL] true = IOMMU-group and built-in-driver warnings become fatal.
-  strict: false
-  # [OPTIONAL] Windows guests: kvm ignore_msrs=1.
-  ignore_msrs: false
-# Add one `- id:` entry per further device (HBA, NVMe, NIC port, USB card, ...).
-# Do NOT set `vfio_blacklist_drivers` yourself: the role auto-detects the safe set
-# and fails on a driver that also owns a host device (boot disk, console GPU,
-# management NIC, onboard audio), unless you accept the risk with
-# `vfio_blacklist_allow_host_shared_drivers: true`.
-usb_passthrough:
-  # [OPTIONAL] false = the slice is a no-op and removes Ansible-managed USB mappings.
-  enabled: false
-  # One entry per USB device (reader, dongle, cellular modem). `id` is the raw
-  # PVE USB mapping id referenced by `vms.<name>.passthrough = [{ name = "...",
-  # kind = "usb" }]`; `map.id` is the raw vendor:product ID. Leave `map.path`
-  # unset to match the device on ANY USB port by vendor:product (no port drift);
-  # set it only for a deliberately port-pinned device.
-  devices:
-    - id: estkme-dot
-      map:
-        # e.g. "0bda:0165" (from `lsusb`)
-        id: "<vendor:product>"
-    - id: usb-modem
-      map:
-        id: "<vendor:product>"
-      # [OPTIONAL] Free-text description appended to the role marker.
-      description: ""
-iommu:
-  # [OPTIONAL] Adds iommu=pt to the kernel cmdline.
-  passthrough: true
-  # [OPTIONAL] Some boards need allow_unsafe_interrupts=1.
-  unsafe_interrupts: false
-
-# --- NixOS images (opt-in; the only images built by Ansible) -------------------
-# `make nixos-images` compiles them with nixos-generators inside a disposable
-# builder LXC on this host (knobs below) and leaves them on this host's iso
-# storage for Terraform to import. `format` defaults to `openstack` (ships
-# cloud-init). Images for every other OS are downloaded and imported by Terraform.
-nixos_templates: []
-# One entry per SHARED fallback image (one image serves every NixOS VM that uses
-# it). `name` is the image/file name Terraform imports; `attr` is the bare
-# `nixosConfigurations.<attr>` name in the fixed flake
-# `ansible/nix-flake/flake.nix` (default: `template`). The flake path itself is
-# NOT a knob — the playbook always copies `ansible/nix-flake` into the builder.
-# Example:
-# nixos_templates:
-#   - name: nixos-generic
-#     attr: template
-
-# NixOS builder LXC (opt-in): a dedicated, disposable container that COMPILES the
-# images, keeping the Nix store / toolchain / build users off the hypervisor; it
-# bind-mounts the iso storage, so the built disk needs no transfer. The LXC
-# template is chosen by PATTERN (newest match), so no point release is pinned.
-# Defaults shown.
-#   nixos_builder_vmid: 82900
-#   nixos_builder_cores: 8
-#   nixos_builder_memory_mb: 8192
-#   nixos_builder_disk_gb: 32
-#   nixos_builder_storage: local-lvm
-#   nixos_builder_bridge: vmbr0
-#   nixos_builder_ip: dhcp            # or a static IP (also set cidr/gateway/nameservers)
-#   nixos_builder_template_pattern: 'debian-13-standard_.*_amd64\.tar\.zst'
-#   nixos_builder_keep: false         # true = keep the builder warm between runs
-
-# [OPTIONAL] Managed PVE host networking (/etc/network/interfaces raw directives).
-# Empty = keep the current file and only add bridge-vlan-aware to existing vmbr
-# stanzas. When set, the role renders /etc/network/interfaces from these entries
-# and applies it with a dead-man switch (restores the previous file unless the
-# run confirms). `uplinks`, `bridges` and `vlans` are structural containers;
-# `iface`, `bridge-ports`, `bridge-vlan-aware`, `bridge-vids`, `address`,
-# `gateway`, `vlan-raw-device` and `vlan-id` are raw network fields.
-# interfaces:
-#   uplinks:
-#     - { iface: eno1 }
-#   bridges:
-#     - { iface: vmbr0, bridge-ports: [eno1], bridge-vlan-aware: true, bridge-vids: "2-4094" }
-#   vlans:
-#     - { vlan-raw-device: vmbr0, vlan-id: 40, address: "10.0.40.10/24", gateway: "10.0.40.1" }
-interfaces: {}
+# --- Host monitoring ----------------------------------------------------------
+monitoring:
+  node_exporter:
+    enable: true
+  pve_exporter:
+    enable: true

@@ -1,0 +1,56 @@
+---
+system_defaults:
+  timezone: UTC
+  sshd:
+    PermitRootLogin: "no"
+    PasswordAuthentication: "no"
+    KbdInteractiveAuthentication: "no"
+  apt:
+    debian:
+      uri: ""
+    pve-enterprise:
+      enable: false
+    pve-no-subscription:
+      enable: true
+    pbs-no-subscription:
+      enable: true
+  subscription_nag: false
+  packages:
+    - curl
+    - git
+    - htop
+    - iotop
+    - lsof
+    - rsync
+    - tmux
+    - vim
+  upgrade:
+    dist_upgrade: true
+    autoremove: true
+    reboot_on_kernel_upgrade: true
+    require_fresh_install: true
+    reboot_timeout: 600
+    pveversion: true
+    remove_old_kernels: true
+  kernel:
+    iommu:
+      passthrough: false
+      unsafe_interrupts: false
+    kvm:
+      ignore_msrs: false
+
+system_cfg: "{{ system_defaults | combine(system | default({}, true), recursive=True) }}"
+sshd_cfg: "{{ system_cfg.sshd }}"
+system_timezone: "{{ system_cfg.timezone }}"
+system_apt_debian_uri: "{{ system_cfg.apt.debian.uri }}"
+system_apt_pve_enterprise_enable: "{{ system_cfg.apt['pve-enterprise'].enable }}"
+system_apt_pve_no_subscription_enable: "{{ system_cfg.apt['pve-no-subscription'].enable }}"
+system_apt_pbs_no_subscription_enable: "{{ system_cfg.apt['pbs-no-subscription'].enable }}"
+system_subscription_nag: "{{ system_cfg.subscription_nag }}"
+system_packages: "{{ system_cfg.packages }}"
+system_upgrade: "{{ system_cfg.upgrade }}"
+system_upgrade_require_fresh_install: "{{ system_cfg.upgrade.require_fresh_install }}"
+system_kernel: "{{ system_cfg.kernel }}"
+system_kernel_iommu_passthrough: "{{ system_cfg.kernel.iommu.passthrough }}"
+system_kernel_iommu_unsafe_interrupts: "{{ system_cfg.kernel.iommu.unsafe_interrupts }}"
+system_kernel_kvm_ignore_msrs: "{{ system_cfg.kernel.kvm.ignore_msrs }}"

@@ -1,20 +1,20 @@
 ---
 - name: Check that the configured timezone exists in the tz database
   ansible.builtin.stat:
-    path: "/usr/share/zoneinfo/{{ timezone | default('UTC') }}"
+    path: "/usr/share/zoneinfo/{{ system_timezone | default('UTC') }}"
   register: pve_timezone_zoneinfo
   changed_when: false
 
 - name: Warn and skip when the timezone is unknown
   ansible.builtin.debug:
     msg: >-
-      timezone '{{ timezone | default('UTC') }}' is not a valid IANA zoneinfo
-      name (no /usr/share/zoneinfo/{{ timezone | default('UTC') }}); keeping the
+      timezone '{{ system_timezone | default('UTC') }}' is not a valid IANA zoneinfo
+      name (no /usr/share/zoneinfo/{{ system_timezone | default('UTC') }}); keeping the
       current host timezone. Use e.g. 'UTC' or 'Asia/Shanghai'. Set it in
-      host_vars/<host>/main.yml.
+      host_vars/<host>/main.yml (system.timezone).
   when: not pve_timezone_zoneinfo.stat.exists
 
 - name: Set the host timezone
   community.general.timezone:
-    name: "{{ timezone | default('UTC') }}"
+    name: "{{ system_timezone | default('UTC') }}"
   when: pve_timezone_zoneinfo.stat.exists

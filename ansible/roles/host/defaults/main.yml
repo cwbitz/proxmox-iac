@@ -1,26 +1,6 @@
 ---
-extra_packages:
-  - curl
-  - git
-  - htop
-  - iotop
-  - lsof
-  - rsync
-  - tmux
-  - vim
-
-run_dist_upgrade: true
-upgrade_autoremove: true
-reboot_on_kernel_upgrade: true
-require_fresh_install: true
-reboot_timeout: 600
-show_pveversion: true
-remove_old_kernels: true
-
 nut_listen_ips: >-
   {{ ['127.0.0.1', ansible_facts.default_ipv4.address | default('')]
      | select | list }}
 
 nut_config_group: nut
-
-interfaces: {}

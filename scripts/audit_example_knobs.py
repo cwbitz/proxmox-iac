@@ -9,8 +9,8 @@ audit (run by ``make lint`` / CI) keeps that true:
 * **Presence** — every operator knob, i.e. every variable declared in
   ``ansible/roles/*/defaults/main.yml`` or
   ``ansible/inventory/group_vars/all/*.yml``, must be an active entry in the
-  example. Nested operator domains (``nut``, ``pbs_datastore``,
-  ``pcie_passthrough``, ``usb_passthrough``, ``iommu``, ``sshd``, ``datacenter``) are present as
+  example. Nested operator domains (``nut``, ``pbs``, ``nixos``, ``system``,
+  ``datacenter``, ``webui``, ``host_network``, ``monitoring``) are present as
   one mapping; the flat role aliases they derive are skipped here and validated
   field-by-field in ``playbooks/validate_knobs.yml``.
 * **Value** — its example value must equal the EFFECTIVE default (group_vars wins
@@ -58,18 +58,33 @@ INTERNAL = {"nut_listen_ips", "nut_config_group", "package_lock_timeout", "users
 TOOLING = {"helper_vault_password_file"}
 GUEST_ROLES = {"vm"}
 DERIVED: set[str] = set()
-DOMAINS = ("nut", "pbs_datastore", "pcie_passthrough", "usb_passthrough", "iommu", "sshd", "datacenter")
+DOMAINS = ("nut", "pbs", "system", "monitoring", "nixos", "datacenter", "webui", "host_network")
 DOMAIN_DERIVED = {
     f"{domain}_{suffix}" for domain in DOMAINS for suffix in ("defaults", "cfg")
 } | {
+    "sshd_cfg",
+    "system_timezone", "system_apt_debian_uri",
+    "system_apt_pve_enterprise_enable", "system_apt_pve_no_subscription_enable",
+    "system_apt_pbs_no_subscription_enable", "system_subscription_nag",
+    "system_packages", "system_upgrade", "system_upgrade_require_fresh_install",
+    "system_kernel",
+    "system_kernel_iommu_passthrough", "system_kernel_iommu_unsafe_interrupts",
+    "system_kernel_kvm_ignore_msrs",
+    "monitoring_node_exporter_enable", "monitoring_pve_exporter_enable",
+    "datacenter_options_cfg", "datacenter_permissions_users",
+    "datacenter_resource_mappings", "datacenter_mappings_pci",
+    "datacenter_mappings_pci_enable", "datacenter_mappings_pci_devices",
+    "datacenter_mappings_pci_strict", "datacenter_mappings_usb",
+    "datacenter_mappings_usb_enable", "datacenter_mappings_usb_devices",
+    "datacenter_storage_cfg", "datacenter_storage_vm_disks",
+    "webui_language", "webui_theme",
+    "host_network_interfaces",
+    "pbs_datastore_cfg", "pbs_datastore_device_id", "pbs_datastore_path",
+    "pbs_datastore_fs", "pbs_datastore_format", "pbs_datastore_format_force",
+    "pbs_gc_schedule", "pbs_verify_job_id", "pbs_verify_schedule",
+    "pbs_verify_outdated_after",
     "install_nut", "nut_ups", "nut_driver", "nut_port", "nut_desc",
     "nut_default_battery_charge_low", "nut_override_battery_charge_low",
-    "pbs_datastore_device_id", "pbs_datastore_path", "pbs_datastore_fs",
-    "pbs_datastore_format", "pbs_datastore_format_force",
-    "pcie_passthrough_enabled", "pcie_passthrough_devices",
-    "pcie_passthrough_strict", "ignore_pcie_msrs",
-    "usb_passthrough_enabled", "usb_passthrough_devices",
-    "iommu_passthrough_enabled", "iommu_unsafe_interrupts_enabled",
 }
 
 KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$")

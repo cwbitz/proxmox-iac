@@ -28,7 +28,7 @@
   changed_when: false
   check_mode: false
   register: network_rendered
-  when: interfaces | default({}) | length == 0
+  when: host_network_interfaces | default({}, true) | length == 0
 
 - name: Apply the rendered interfaces file
   ansible.builtin.copy:
@@ -37,7 +37,7 @@
     mode: "0644"
     backup: true
   register: network_apply
-  when: interfaces | default({}) | length == 0
+  when: host_network_interfaces | default({}, true) | length == 0
 
 - name: Note that applying requires ifreload or a reboot
   ansible.builtin.debug:
@@ -46,7 +46,7 @@
       (run from the console, NOT over the reloaded bridge) or at the next
       reboot (e.g. combined with the PCIe passthrough reboot).
   when:
-    - interfaces | default({}) | length == 0
+    - host_network_interfaces | default({}, true) | length == 0
     - network_apply.changed | default(false)
   # noqa: no-handler (this is an operator notice, not a change action)
 
@@ -58,28 +58,28 @@
     group: root
     mode: "0644"
   changed_when: false
-  when: interfaces | default({}) | length > 0
+  when: host_network_interfaces | default({}, true) | length > 0
 
 - name: "Host network: checksum the live interfaces file"
   ansible.builtin.stat:
     path: /etc/network/interfaces
     checksum_algorithm: sha256
   register: network_current
-  when: interfaces | default({}) | length > 0
+  when: host_network_interfaces | default({}, true) | length > 0
 
 - name: "Host network: checksum the rendered interfaces file"
   ansible.builtin.stat:
     path: /etc/network/interfaces.new
     checksum_algorithm: sha256
   register: network_new
-  when: interfaces | default({}) | length > 0
+  when: host_network_interfaces | default({}, true) | length > 0
 
 - name: "Host network: decide whether the file changed"
   ansible.builtin.set_fact:
     network_apply: >-
       {{ (network_new.stat.checksum | default(''))
          != (network_current.stat.checksum | default('')) }}
-  when: interfaces | default({}) | length > 0
+  when: host_network_interfaces | default({}, true) | length > 0
 
 - name: "Host network: validate the rendered file with ifquery"
   ansible.builtin.command:
@@ -88,7 +88,7 @@
   changed_when: false
   failed_when: false
   when:
-    - interfaces | default({}) | length > 0
+    - host_network_interfaces | default({}, true) | length > 0
     - network_apply | default(false) | bool
     - not ansible_check_mode
 
@@ -99,7 +99,7 @@
       (rc={{ network_validate.rc | default('unknown') }}): check the
       network bridges/vlans in host_vars. Nothing was applied.
   when:
-    - interfaces | default({}) | length > 0
+    - host_network_interfaces | default({}, true) | length > 0
     - network_apply | default(false) | bool
     - not ansible_check_mode
     - network_validate.rc | default(1) != 0
@@ -111,7 +111,7 @@
     remote_src: true
     mode: "0600"
   when:
-    - interfaces | default({}) | length > 0
+    - host_network_interfaces | default({}, true) | length > 0
     - network_apply | default(false) | bool
     - not ansible_check_mode
 
@@ -123,7 +123,7 @@
     group: root
     mode: "0755"
   when:
-    - interfaces | default({}) | length > 0
+    - host_network_interfaces | default({}, true) | length > 0
     - network_apply | default(false) | bool
     - not ansible_check_mode
 
@@ -137,7 +137,7 @@
     executable: /bin/sh
   changed_when: true
   when:
-    - interfaces | default({}) | length > 0
+    - host_network_interfaces | default({}, true) | length > 0
     - network_apply | default(false) | bool
     - not ansible_check_mode
   # noqa: command-instead-of-shell (the guard must survive the SSH session)
@@ -149,7 +149,7 @@
     remote_src: true
     mode: "0644"
   when:
-    - interfaces | default({}) | length > 0
+    - host_network_interfaces | default({}, true) | length > 0
     - network_apply | default(false) | bool
     - not ansible_check_mode
 
@@ -161,7 +161,7 @@
   changed_when: true
   ignore_unreachable: true
   when:
-    - interfaces | default({}) | length > 0
+    - host_network_interfaces | default({}, true) | length > 0
     - network_apply | default(false) | bool
     - not ansible_check_mode
 
@@ -174,7 +174,7 @@
   failed_when: false
   ignore_unreachable: true
   when:
-    - interfaces | default({}) | length > 0
+    - host_network_interfaces | default({}, true) | length > 0
     - network_apply | default(false) | bool
     - not ansible_check_mode
 
@@ -186,7 +186,7 @@
       and re-run within {{ network_guard_seconds | default(900) }} s (the
       guard else restores the previous file); otherwise check the PVE console.
   when:
-    - interfaces | default({}) | length > 0
+    - host_network_interfaces | default({}, true) | length > 0
     - network_apply | default(false) | bool
     - not ansible_check_mode
     - network_wait is failed
@@ -207,5 +207,5 @@
     executable: /bin/sh
   changed_when: false
   when:
-    - interfaces | default({}) | length > 0
+    - host_network_interfaces | default({}, true) | length > 0
     - not ansible_check_mode

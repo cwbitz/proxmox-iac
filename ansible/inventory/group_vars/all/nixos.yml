@@ -1,0 +1,22 @@
+---
+nixos_defaults:
+  templates: []
+  builder:
+    vmid: ""
+    hostname: nixos-builder
+    storage: local-lvm
+    disk_gb: 32
+    cores: 8
+    memory_mb: 8192
+    swap_mb: 2048
+    bridge: vmbr0
+    ip: dhcp
+    cidr: 24
+    gateway: ""
+    nameservers: ""
+    features: "nesting=1,keyctl=1"
+    template_pattern: 'debian-13-standard_.*_amd64\.tar\.zst'
+    keep: false
+    format: openstack
+
+nixos_cfg: "{{ nixos_defaults | combine(nixos | default({}, true), recursive=True) }}"

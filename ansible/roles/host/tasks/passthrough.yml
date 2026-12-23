@@ -1,11 +1,11 @@
 ---
 - name: Configure PCIe/GPU passthrough
-  when: pcie_passthrough_enabled | default(false)
+  when: datacenter_mappings_pci_enable | default(false)
   block:
     - name: Resolve the PVE node name and host vfio device ids
       ansible.builtin.set_fact:
         passthrough_node: "{{ ansible_facts.hostname | default(inventory_hostname) }}"
-        pci_device_ids: "{{ (pcie_passthrough_devices | default([], true)) | map(attribute='map.id') | list }}"
+        pci_device_ids: "{{ (datacenter_mappings_pci_devices | default([], true)) | map(attribute='map.id') | list }}"
 
     - name: Check CPU virtualization extensions (vmx/svm)
       ansible.builtin.command: grep -E "vmx|svm" /proc/cpuinfo
@@ -62,7 +62,7 @@
           printf 'id=%s,node=%s,path=%s,subsystem-id=%s:%s,iommugroup=%s' \
             "{{ item.map.id }}" "{{ item.map.node | default(passthrough_node) }}" \
             "$bdf" "${sv#0x}" "${sd#0x}" "$grp"
-      loop: "{{ pcie_passthrough_devices | default([], true) }}"
+      loop: "{{ datacenter_mappings_pci_devices | default([], true) }}"
       loop_control:
         label: "{{ item.id }}"
       changed_when: false
@@ -84,7 +84,7 @@
         regexp: ^GRUB_CMDLINE_LINUX_DEFAULT=
         line: >-
           GRUB_CMDLINE_LINUX_DEFAULT="{{ pcie_iommu_flavor.stdout }}_iommu=on
-          {{ 'iommu=pt' if iommu_passthrough_enabled | default(false) else '' }}"
+          {{ 'iommu=pt' if system_kernel_iommu_passthrough | default(false) else '' }}"
       register: pcie_grub_cmdline
       when: pcie_prereqs_ok
 
@@ -142,7 +142,7 @@
         mode: "0644"
       when:
         - pcie_prereqs_ok
-        - iommu_unsafe_interrupts_enabled | default(false)
+        - system_kernel_iommu_unsafe_interrupts | default(false)
 
     - name: Ignore MSR writes for Windows guests
       ansible.builtin.lineinfile:
@@ -152,14 +152,14 @@
         mode: "0644"
       when:
         - pcie_prereqs_ok
-        - ignore_pcie_msrs | default(false)
+        - system_kernel_kvm_ignore_msrs | default(false)
 
     - name: Analyze driver ownership of the passthrough devices
       ansible.builtin.shell:
         cmd: |
           set -euo pipefail
           declare -A pt
-          for b in {{ (pcie_passthrough_devices | default([], true)) | map(attribute='map.path') | map('quote') | join(' ') }}; do
+          for b in {{ (datacenter_mappings_pci_devices | default([], true)) | map(attribute='map.path') | map('quote') | join(' ') }}; do
             if [ -n "$b" ]; then pt["$b"]=1; fi
           done
           cand=""
@@ -195,7 +195,7 @@
       register: vfio_driver_analysis
       when:
         - pcie_prereqs_ok
-        - (pcie_passthrough_devices | default([], true)) | length > 0
+        - (datacenter_mappings_pci_devices | default([], true)) | length > 0
 
     - name: Parse the driver ownership analysis
       ansible.builtin.set_fact:
@@ -278,7 +278,7 @@
         cmd: |
           set -euo pipefail
           declare -A pt
-          for b in {{ (pcie_passthrough_devices | default([], true)) | map(attribute='map.path') | map('quote') | join(' ') }}; do
+          for b in {{ (datacenter_mappings_pci_devices | default([], true)) | map(attribute='map.path') | map('quote') | join(' ') }}; do
             if [ -n "$b" ]; then pt["$b"]=1; fi
           done
           for b in "${!pt[@]}"; do
@@ -298,34 +298,34 @@
       register: pcie_group_precheck
       when:
         - pcie_prereqs_ok
-        - (pcie_passthrough_devices | default([], true)) | length > 0
+        - (datacenter_mappings_pci_devices | default([], true)) | length > 0
 
     - name: Warn - IOMMU group not fully covered by the passthrough list
       ansible.builtin.debug:
         msg: >-
           Some passed-through devices share an IOMMU group with device(s) NOT in
-          pcie_passthrough.devices:
+          datacenter.resource_mappings.pci.devices:
           {{ pcie_group_precheck.stdout_lines | join(' | ') }}.
           A group is usable by a VM only when ALL its members are passed to the
           same VM, otherwise `qm start` fails with "group not viable". Fix: add
-          the extra member(s) to pcie_passthrough.devices, reseat the card into a
+          the extra member(s) to datacenter.resource_mappings.pci.devices, reseat the card into a
           slot with a clean group, or drop the device.
-          (Set -e pcie_passthrough_strict=true to make this fatal.)
+          (Set -e datacenter_mappings_pci_strict=true to make this fatal.)
       when:
         - pcie_prereqs_ok
         - (pcie_group_precheck.stdout_lines | default([])) | length > 0
-        - not (pcie_passthrough_strict | default(false))
+        - not (datacenter_mappings_pci_strict | default(false))
 
-    - name: Fail - IOMMU group not fully covered (pcie_passthrough.strict)
+    - name: Fail - IOMMU group not fully covered (datacenter.resource_mappings.pci.strict)
       ansible.builtin.fail:
         msg: >-
-          IOMMU-group viability check failed (pcie_passthrough.strict=true):
+          IOMMU-group viability check failed (datacenter.resource_mappings.pci.strict=true):
           {{ pcie_group_precheck.stdout_lines | join(' | ') }}. Pass the whole
           group, reseat the card, or drop the device.
       when:
         - pcie_prereqs_ok
         - (pcie_group_precheck.stdout_lines | default([])) | length > 0
-        - pcie_passthrough_strict | default(false)
+        - datacenter_mappings_pci_strict | default(false)
 
     - name: Precheck for built-in drivers (blacklist / vfio-pci options useless)
       ansible.builtin.shell:
@@ -348,27 +348,27 @@
       register: pcie_builtin_precheck
       when:
         - pcie_prereqs_ok
-        - (pcie_passthrough_devices | default([], true)) | length > 0
+        - (datacenter_mappings_pci_devices | default([], true)) | length > 0
 
     - name: Warn - built-in drivers cannot be blacklisted
       ansible.builtin.debug:
         msg: >-
           {{ pcie_builtin_precheck.stdout_lines | join(' | ') }}.
-          (Set -e pcie_passthrough_strict=true to make this fatal.)
+          (Set -e datacenter_mappings_pci_strict=true to make this fatal.)
       when:
         - pcie_prereqs_ok
         - (pcie_builtin_precheck.stdout_lines | default([])) | length > 0
-        - not (pcie_passthrough_strict | default(false))
+        - not (datacenter_mappings_pci_strict | default(false))
 
-    - name: Fail - built-in drivers cannot be blacklisted (pcie_passthrough.strict)
+    - name: Fail - built-in drivers cannot be blacklisted (datacenter.resource_mappings.pci.strict)
       ansible.builtin.fail:
         msg: >-
-          Built-in-driver precheck failed (pcie_passthrough.strict=true):
+          Built-in-driver precheck failed (datacenter.resource_mappings.pci.strict=true):
           {{ pcie_builtin_precheck.stdout_lines | join(' | ') }}.
       when:
         - pcie_prereqs_ok
         - (pcie_builtin_precheck.stdout_lines | default([])) | length > 0
-        - pcie_passthrough_strict | default(false)
+        - datacenter_mappings_pci_strict | default(false)
 
     - name: List existing PVE PCI resource mappings
       ansible.builtin.command: pvesh get /cluster/mapping/pci --output-format json
@@ -396,7 +396,7 @@
         --id {{ item.id }}
         --description {{ (item.comment | default('Managed by Ansible (pve passthrough)')) | quote }}
         --map {{ pci_device_props.results[ansible_loop.index0].stdout | quote }}
-      loop: "{{ pcie_passthrough_devices | default([], true) }}"
+      loop: "{{ datacenter_mappings_pci_devices | default([], true) }}"
       loop_control:
         label: "{{ item.id }}"
         extended: true
@@ -409,7 +409,7 @@
       ansible.builtin.command: >-
         pvesh set /cluster/mapping/pci/{{ item.id }}
         --map {{ pci_device_props.results[ansible_loop.index0].stdout | quote }}
-      loop: "{{ pcie_passthrough_devices | default([], true) }}"
+      loop: "{{ datacenter_mappings_pci_devices | default([], true) }}"
       loop_control:
         label: "{{ item.id }}"
         extended: true
