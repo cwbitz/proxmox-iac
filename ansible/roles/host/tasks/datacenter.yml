@@ -34,6 +34,7 @@
 - name: Read the datacenter options
   ansible.builtin.command: pvesh get /cluster/options --output-format json
   changed_when: false
+  check_mode: false
   register: datacenter_options
 
 - name: Parse the datacenter options

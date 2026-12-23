@@ -21,6 +21,7 @@
   register: running_guests
   changed_when: false
   failed_when: false
+  check_mode: false
   when: require_fresh_install
 
 - name: Decide whether to run the upgrade
@@ -43,6 +44,7 @@
     - name: Capture running kernel before upgrade (live; cached facts go stale across reboots)
       ansible.builtin.command: uname -r
       changed_when: false
+      check_mode: false
       register: kernel_before
 
     - name: Run apt dist-upgrade
@@ -69,18 +71,21 @@
       changed_when: false
       failed_when: false
       register: newest_kernel
+      check_mode: false
 
     - name: Reboot if a new kernel was installed
       ansible.builtin.reboot:
         reboot_timeout: "{{ reboot_timeout }}"
       when:
         - reboot_on_kernel_upgrade
+        - not ansible_check_mode
         - newest_kernel.stdout | length > 0
         - newest_kernel.stdout != kernel_before.stdout
 
     - name: Capture running kernel after the upgrade (live)
       ansible.builtin.command: uname -r
       changed_when: false
+      check_mode: false
       register: kernel_after
 
     - name: List installed Proxmox kernel packages
@@ -89,6 +94,7 @@
       changed_when: false
       failed_when: false
       register: kernel_packages
+      check_mode: false
       when: remove_old_kernels
 
     - name: Compute stale kernels (older than the running one, not the newest)
@@ -117,6 +123,7 @@
       ansible.builtin.command: pveversion -v
       changed_when: false
       register: pveversion_value
+      check_mode: false
       when: show_pveversion
 
     - name: Print PVE version summary

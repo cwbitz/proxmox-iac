@@ -12,6 +12,7 @@
 - name: Query the registered PVE storages on this node
   ansible.builtin.command: pvesh get /storage --output-format json
   changed_when: false
+  check_mode: false
   register: pve_storage_config
 
 - name: Assert this node's storage is a registered PVE storage

@@ -22,12 +22,20 @@
   when: install_node_exporter | default(true)
   notify: Restart node exporter
 
+- name: Check the node exporter unit file
+  ansible.builtin.stat:
+    path: /lib/systemd/system/prometheus-node-exporter.service
+  register: node_exporter_unit
+  when: install_node_exporter | default(true)
+
 - name: Ensure node exporter is running
   ansible.builtin.systemd_service:
     name: prometheus-node-exporter
     state: started
     enabled: true
-  when: install_node_exporter | default(true)
+  when:
+    - install_node_exporter | default(true)
+    - node_exporter_unit.stat.exists
 
 - name: Stop and disable the node exporter when monitoring is disabled
   ansible.builtin.systemd_service:

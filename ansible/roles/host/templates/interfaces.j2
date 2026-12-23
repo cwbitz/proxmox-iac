@@ -2,7 +2,6 @@ auto lo
 iface lo inet loopback
 
 {% for uplink in interfaces.uplinks | default([]) %}
-auto {{ uplink.iface }}
 iface {{ uplink.iface }} inet manual
 {% endfor %}
 

@@ -5,6 +5,7 @@
     "{{ nag_fingerprint }}" "{{ nag_scan_dir }}"
   register: nag_files
   changed_when: false
+  check_mode: false
   failed_when: nag_files.rc > 1
   when: remove_subscription_nag
 

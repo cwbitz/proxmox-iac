@@ -9,7 +9,7 @@ endpoint = "{{ endpoint_scheme }}://{{ unit_endpoint_host }}:{{ endpoint_port }}
 nodes = {
 {% for node, prof in unit_nodes | dictsort %}
   "{{ node }}" = {
-    host       = "{{ prof.host }}"
+    host    = "{{ prof.host }}"
     storage = "{{ prof.storage }}"
   }
 {% endfor %}

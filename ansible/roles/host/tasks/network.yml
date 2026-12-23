@@ -26,6 +26,7 @@
       END { emit() }
       ' /etc/network/interfaces
   changed_when: false
+  check_mode: false
   register: network_rendered
   when: interfaces | default({}) | length == 0
 
@@ -56,6 +57,7 @@
     owner: root
     group: root
     mode: "0644"
+  changed_when: false
   when: interfaces | default({}) | length > 0
 
 - name: "Host network: checksum the live interfaces file"
@@ -88,6 +90,7 @@
   when:
     - interfaces | default({}) | length > 0
     - network_apply | default(false) | bool
+    - not ansible_check_mode
 
 - name: "Host network: fail when ifquery rejects the rendered file"
   ansible.builtin.fail:
@@ -98,6 +101,7 @@
   when:
     - interfaces | default({}) | length > 0
     - network_apply | default(false) | bool
+    - not ansible_check_mode
     - network_validate.rc | default(1) != 0
 
 - name: "Host network: keep a known-good copy"
@@ -109,6 +113,7 @@
   when:
     - interfaces | default({}) | length > 0
     - network_apply | default(false) | bool
+    - not ansible_check_mode
 
 - name: "Host network: install the dead-man switch"
   ansible.builtin.copy:
@@ -120,6 +125,7 @@
   when:
     - interfaces | default({}) | length > 0
     - network_apply | default(false) | bool
+    - not ansible_check_mode
 
 - name: "Host network: arm the dead-man switch"
   ansible.builtin.shell: >-
@@ -133,6 +139,7 @@
   when:
     - interfaces | default({}) | length > 0
     - network_apply | default(false) | bool
+    - not ansible_check_mode
   # noqa: command-instead-of-shell (the guard must survive the SSH session)
 
 - name: "Host network: install the rendered interfaces file"
@@ -144,6 +151,7 @@
   when:
     - interfaces | default({}) | length > 0
     - network_apply | default(false) | bool
+    - not ansible_check_mode
 
 - name: "Host network: reload the network"
   ansible.builtin.command:
@@ -151,9 +159,11 @@
   async: 60
   poll: 0
   changed_when: true
+  ignore_unreachable: true
   when:
     - interfaces | default({}) | length > 0
     - network_apply | default(false) | bool
+    - not ansible_check_mode
 
 - name: "Host network: wait for the management connection"
   ansible.builtin.wait_for_connection:
@@ -166,6 +176,7 @@
   when:
     - interfaces | default({}) | length > 0
     - network_apply | default(false) | bool
+    - not ansible_check_mode
 
 - name: "Host network: fail when the host did not come back"
   ansible.builtin.fail:
@@ -177,6 +188,7 @@
   when:
     - interfaces | default({}) | length > 0
     - network_apply | default(false) | bool
+    - not ansible_check_mode
     - network_wait is failed
 
 - name: "Host network: confirm the run and cancel the dead-man switch"
@@ -194,4 +206,6 @@
   args:
     executable: /bin/sh
   changed_when: false
-  when: interfaces | default({}) | length > 0
+  when:
+    - interfaces | default({}) | length > 0
+    - not ansible_check_mode

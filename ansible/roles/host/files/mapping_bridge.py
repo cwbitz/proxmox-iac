@@ -45,9 +45,12 @@ def main():
         "pci_mappings": parse_map(raw.get("pci", [])),
         "usb_mappings": parse_map(raw.get("usb", [])),
     }
+    rendered = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    if dest == "-":
+        sys.stdout.write(rendered)
+        return
     with open(dest, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=2, sort_keys=True)
-        handle.write("\n")
+        handle.write(rendered)
 
 
 if __name__ == "__main__":
