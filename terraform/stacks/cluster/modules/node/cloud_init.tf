@@ -12,6 +12,8 @@ resource "proxmox_virtual_environment_file" "user_data" {
     file_name = "${each.key}-user-data.yaml"
     data      = local.user_data[each.key]
   }
+
+  depends_on = [terraform_data.image_precheck]
 }
 
 # FreeBSD 15.1 uses nuageinit, which only understands cloud-init network-config
@@ -23,6 +25,8 @@ resource "proxmox_virtual_environment_file" "freebsd_network" {
   content_type = "snippets"
   datastore_id = var.snippet_storage
   node_name    = var.node_hostname
+
+  depends_on = [terraform_data.image_precheck]
 
   source_raw {
     file_name = "${each.key}-network-config.yaml"

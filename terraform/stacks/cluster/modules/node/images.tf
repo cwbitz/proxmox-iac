@@ -12,6 +12,7 @@ resource "terraform_data" "image_precheck" {
   triggers_replace = [
     var.node_hostname,
     var.image_storage,
+    var.snippet_storage,
     join(",", sort(local.used_images)),
   ]
 
@@ -26,6 +27,13 @@ resource "terraform_data" "image_precheck" {
       printf '%s' "$storage_json" | grep -q 'import' \
         || { echo "ERROR: storage '${var.image_storage}' has no 'import' content — enable it (Datacenter > Storage)." >&2; exit 1; }
       %{endif}
+      snippet_storage_json=$(ssh $ssh_opts ${local.ssh_user}@${var.node.host} \
+        "sudo -n pvesh get /storage/${var.snippet_storage} --output-format json")
+      printf '%s' "$snippet_storage_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if "snippets" in [x.strip() for x in d.get("content", "").split(",")] else 1)' \
+        || { echo "ERROR: storage '${var.snippet_storage}' has no 'snippets' content — enable 'Snippets' content for it in Datacenter > Storage." >&2; exit 1; }
+      snippet_dir=$(printf '%s' "$snippet_storage_json" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(((d.get("path") or "/mnt/pve/" + d.get("storage", "${var.snippet_storage}")).rstrip("/") + "/snippets"))')
+      ssh $ssh_opts ${local.ssh_user}@${var.node.host} "sudo -n test -d '$${snippet_dir}'" \
+        || { echo "ERROR: snippet directory '$${snippet_dir}' on ${var.node_hostname} is missing — create it after enabling Snippets content." >&2; exit 1; }
       %{if local.needs_prepare}
       ssh $ssh_opts ${local.ssh_user}@${var.node.host} "command -v qemu-img >/dev/null" \
         || { echo "ERROR: qemu-img missing on ${var.node.host} (needed to prepare images)." >&2; exit 1; }
