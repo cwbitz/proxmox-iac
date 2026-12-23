@@ -152,11 +152,11 @@ datacenter_tag_style: >-
 # light chip keeps a readable label.
 datacenter_tag_style_value: >-
   {{
-    ['case-sensitive=0',
-     'ordering=' ~ datacenter_tag_style.ordering,
-     'shape=' ~ datacenter_tag_style.shape]
-    + (['color-map=' ~ datacenter_tag_style['color-map']]
-       if (datacenter_tag_style['color-map'] | default('', true) | string | trim | length) > 0 else [])
+    (['case-sensitive=0',
+      'ordering=' ~ datacenter_tag_style.ordering,
+      'shape=' ~ datacenter_tag_style.shape]
+     + (['color-map=' ~ datacenter_tag_style['color-map']]
+        if (datacenter_tag_style['color-map'] | default('', true) | string | trim | length) > 0 else []))
     | join(',')
   }}
 

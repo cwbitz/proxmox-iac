@@ -2,6 +2,7 @@
 - name: "Query the PVE PCI resource mappings (unit {{ terraform_unit }})"
   ansible.builtin.command: pvesh get /cluster/mapping/pci --output-format json
   changed_when: false
+  check_mode: false
   delegate_to: "{{ unit_query_host }}"
   register: pve_pci_mappings_raw
 
@@ -9,12 +10,16 @@
   ansible.builtin.command: pvesh get /cluster/mapping/usb --output-format json
   changed_when: false
   failed_when: false
+  check_mode: false
   delegate_to: "{{ unit_query_host }}"
   register: pve_usb_mappings_raw
 
-- name: "Render the unit resource-mapping bridge (control node, unit {{ terraform_unit }})"
+- name: "Render the unit resource-mapping bridge data (unit {{ terraform_unit }})"
   ansible.builtin.command:
-    cmd: "python3 {{ role_path }}/files/mapping_bridge.py {{ terraform_envs_dir }}/{{ terraform_unit }}/passthrough.auto.tfvars.json"
+    argv:
+      - python3
+      - "{{ role_path }}/files/mapping_bridge.py"
+      - "-"
     stdin: >-
       {{
         {
@@ -26,4 +31,16 @@
   become: false
   vars:
     ansible_become: false
-  changed_when: true
+  changed_when: false
+  check_mode: false
+  register: pve_mapping_bridge_json
+
+- name: "Write the unit resource-mapping bridge (unit {{ terraform_unit }})"
+  ansible.builtin.copy:
+    dest: "{{ terraform_envs_dir }}/{{ terraform_unit }}/passthrough.auto.tfvars.json"
+    content: "{{ pve_mapping_bridge_json.stdout }}"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+  vars:
+    ansible_become: false

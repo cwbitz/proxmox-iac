@@ -45,6 +45,7 @@
   loop: "{{ proxmox_enterprise_sources.files | default([]) }}"
   loop_control:
     label: "{{ item.path }}"
+  register: proxmox_enterprise_removed
   when: remove_enterprise_repo
 
 - name: Enable no-subscription repository
@@ -52,15 +53,24 @@
     repo: "{{ no_subscription_repo_source }}"
     filename: pve-no-subscription
     state: present
+  register: no_subscription_repo
   when: no_subscription_repo_enabled
 
 - name: Configure the Debian base apt mirror
   ansible.builtin.import_tasks: mirror.yml
 
+- name: Compute whether the apt repository configuration changed
+  ansible.builtin.set_fact:
+    apt_repo_changed: >-
+      {{ (proxmox_enterprise_removed.changed | default(false))
+         or (no_subscription_repo.changed | default(false))
+         or (mirror_changed | default(false)) }}
+
 - name: Update apt cache (forced refresh after repo changes)
   ansible.builtin.apt:
     update_cache: true
     lock_timeout: "{{ package_lock_timeout }}"
+  when: apt_repo_changed | bool
 
 - name: Install base host packages
   ansible.builtin.apt:

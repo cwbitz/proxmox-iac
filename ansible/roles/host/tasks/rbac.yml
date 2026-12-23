@@ -2,6 +2,7 @@
 - name: List existing PVE users
   ansible.builtin.command: pvesh get /access/users --output-format json
   changed_when: false
+  check_mode: false
   register: rbac_users
 
 - name: Warn when the legacy terraform@pve PVE API identity still exists
@@ -41,12 +42,17 @@
 - name: List existing PVE roles
   ansible.builtin.command: pveum role list --output-format json
   changed_when: false
+  check_mode: false
   register: rbac_roles
 
 - name: Compute whether the provisioning role already exists
   ansible.builtin.set_fact:
     pve_api_role_exists: >-
       {{ pve_api_role in (rbac_roles.stdout | from_json | map(attribute='roleid') | list) }}
+    pve_api_role_privs: >-
+      {{ (rbac_roles.stdout | from_json
+          | selectattr('roleid', 'equalto', pve_api_role) | list | first | default({}))
+         .get('privs', '') }}
 
 - name: Create the least-privilege provisioning role
   ansible.builtin.command: >-
@@ -58,7 +64,11 @@
   ansible.builtin.command: >-
     pveum role modify {{ pve_api_role }} --privs "{{ pve_api_privs }}"
   changed_when: true
-  when: pve_api_role_exists
+  when:
+    - pve_api_role_exists
+    - >-
+      (pve_api_role_privs.split(',') | map('trim') | reject('equalto', '') | sort)
+      != (pve_api_privs.split() | sort)
 
 - name: Grant the iac@pve user the provisioning role (bootstrap)
   ansible.builtin.command: >-
@@ -70,6 +80,7 @@
     pvesh get /access/users/{{ pve_api_user }}/token --output-format json
   changed_when: false
   failed_when: false
+  check_mode: false
   register: rbac_tokens
 
 - name: Compute whether the bootstrap token already exists

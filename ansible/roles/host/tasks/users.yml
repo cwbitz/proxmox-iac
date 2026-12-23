@@ -3,11 +3,29 @@
   ansible.builtin.set_fact:
     users_admin_username: "{{ (users.admin.userid | default('', true) | string).split('@')[0] }}"
 
+- name: Check whether sudo is installed
+  ansible.builtin.stat:
+    path: /usr/bin/sudo
+  register: sudo_bin
+
+- name: Refresh apt package lists before installing sudo
+  ansible.builtin.apt:
+    update_cache: true
+    lock_timeout: "{{ package_lock_timeout }}"
+  register: sudo_apt_refresh
+  failed_when: false
+  when:
+    - not sudo_bin.stat.exists
+    - not ansible_check_mode
+
 - name: Ensure sudo is installed (needed for sudoers validation and password sudo)
   ansible.builtin.apt:
     name: sudo
     state: present
     lock_timeout: "{{ package_lock_timeout }}"
+  when:
+    - not sudo_bin.stat.exists
+    - not ansible_check_mode
 
 - name: Resolve which per-host user passwords to generate
   ansible.builtin.set_fact:
@@ -55,6 +73,7 @@
   loop: [passwd, group]
   register: iac_id_owner
   changed_when: false
+  check_mode: false
   failed_when: false
 
 - name: Fail when the iac UID or GID still belongs to a legacy account
@@ -82,6 +101,7 @@
   loop: [ansible, terraform]
   register: legacy_accounts
   changed_when: false
+  check_mode: false
   failed_when: false
 
 - name: Warn about legacy automation accounts that still exist
@@ -109,7 +129,7 @@
     create_home: true
     home: /home/iac
     password: >-
-      {{ (vault_user_iac_pam_password | password_hash('sha512'))
+      {{ (vault_user_iac_pam_password | default('', true) | password_hash('sha512'))
          if (users.iac.ssh.public_key | default('', true) | string | length == 0) else omit }}
     update_password: on_create
   no_log: true
@@ -187,7 +207,7 @@
         home: "/home/{{ users_admin_username }}"
         groups: "{{ users.admin.groups | default('sudo', true) }}"
         append: true
-        password: "{{ vault_user_admin_pam_password | password_hash('sha512') }}"
+        password: "{{ vault_user_admin_pam_password | default('', true) | password_hash('sha512') }}"
         update_password: on_create
       no_log: true
 

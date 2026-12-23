@@ -10,18 +10,21 @@
     - name: Check CPU virtualization extensions (vmx/svm)
       ansible.builtin.command: grep -E "vmx|svm" /proc/cpuinfo
       changed_when: false
+      check_mode: false
       failed_when: false
       register: pcie_cpu_virt
 
     - name: Check IOMMU groups (VT-d / AMD-Vi enabled at BIOS)
       ansible.builtin.shell: test -n "$(ls -A /sys/kernel/iommu_groups 2>/dev/null)"
       changed_when: false
+      check_mode: false
       failed_when: false
       register: pcie_iommu_groups
 
     - name: Read the kernel ring buffer for IOMMU evidence (DMAR / AMD-Vi)
       ansible.builtin.command: dmesg
       changed_when: false
+      check_mode: false
       failed_when: false
       register: pcie_dmesg
 
@@ -63,6 +66,7 @@
       loop_control:
         label: "{{ item.id }}"
       changed_when: false
+      check_mode: false
       register: pci_device_props
       when: pcie_prereqs_ok
       # noqa: command-instead-of-shell (reads sysfs, no module equivalent)
@@ -70,6 +74,7 @@
     - name: Detect IOMMU flavor (intel_iommu vs amd_iommu)
       ansible.builtin.shell: grep -q "GenuineIntel" /proc/cpuinfo && echo intel || echo amd
       changed_when: false
+      check_mode: false
       register: pcie_iommu_flavor
       when: pcie_prereqs_ok
 
@@ -80,12 +85,15 @@
         line: >-
           GRUB_CMDLINE_LINUX_DEFAULT="{{ pcie_iommu_flavor.stdout }}_iommu=on
           {{ 'iommu=pt' if iommu_passthrough_enabled | default(false) else '' }}"
+      register: pcie_grub_cmdline
       when: pcie_prereqs_ok
 
     - name: Regenerate GRUB configuration
       ansible.builtin.command: update-grub
       changed_when: true
-      when: pcie_prereqs_ok
+      when:
+        - pcie_prereqs_ok
+        - pcie_grub_cmdline is changed
 
     - name: Load vfio-pci module
       community.general.modprobe:
@@ -161,7 +169,8 @@
             if [ -n "$inuse" ] && [ "$inuse" != vfio-pci ]; then notvfio="$notvfio $b"; fi
             out=$(lspci -nnk -s "$b" 2>/dev/null || true)
             mods=$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*Kernel modules:[[:space:]]*//p' | tr ',' ' ')
-            if [ -n "$inuse" ] && [ "$inuse" != vfio-pci ]; then d="$inuse"; else d="$mods"; fi
+            d="$mods"
+            if [ -z "$d" ] && [ -n "$inuse" ] && [ "$inuse" != vfio-pci ]; then d="$inuse"; fi
             for x in $d; do
               [ "$x" = vfio-pci ] && continue
               case " $cand " in *" $x "*) ;; *) cand="$cand $x";; esac
@@ -182,6 +191,7 @@
           echo "notvfio:${notvfio# }"
         executable: /bin/bash
       changed_when: false
+      check_mode: false
       register: vfio_driver_analysis
       when:
         - pcie_prereqs_ok
@@ -284,6 +294,7 @@
           done
         executable: /bin/bash
       changed_when: false
+      check_mode: false
       register: pcie_group_precheck
       when:
         - pcie_prereqs_ok
@@ -333,6 +344,7 @@
           done
         executable: /bin/bash
       changed_when: false
+      check_mode: false
       register: pcie_builtin_precheck
       when:
         - pcie_prereqs_ok
@@ -361,6 +373,7 @@
     - name: List existing PVE PCI resource mappings
       ansible.builtin.command: pvesh get /cluster/mapping/pci --output-format json
       changed_when: false
+      check_mode: false
       failed_when: false
       register: pci_mappings_raw
       when: pcie_prereqs_ok
