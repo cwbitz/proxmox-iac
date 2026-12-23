@@ -1,4 +1,4 @@
 iac ALL=(ALL) NOPASSWD: ALL
-{% if users.admin.create | default(false) | bool %}
+{% if (users_admin_username | default('', true) | string | trim | length) > 0 %}
 {{ users_admin_username }} ALL=(ALL) ALL
 {% endif %}
