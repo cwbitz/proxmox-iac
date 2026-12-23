@@ -9,8 +9,8 @@
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_external"></a> [external](#provider\_external) | 2.4.2 |
-| <a name="provider_proxmox"></a> [proxmox](#provider\_proxmox) | 0.126.0 |
+| <a name="provider_external"></a> [external](#provider\_external) | n/a |
+| <a name="provider_proxmox"></a> [proxmox](#provider\_proxmox) | n/a |
 | <a name="provider_terraform"></a> [terraform](#provider\_terraform) | n/a |
 
 ## Resources
