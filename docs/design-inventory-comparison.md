@@ -29,7 +29,10 @@ executed. The new output-only `vm_inventory` value was persisted to the local
 OpenTofu state with an output-only apply (no infrastructure changes; the
 pre-change state/vault files were backed up outside the repository first).
 Requirement coverage was also checked by each branch's unit suite (78–80 tests,
-all passing).
+all passing). The static baseline script (`scripts/gen_vms_inventory.py`) and
+`make vms-sync` named in the table were branch-only measurement artifacts and
+are not part of the current tree; the shipped implementation is
+`scripts/vm_inventory_dynamic.py`.
 
 | Candidate | Mechanism | Data read | Inventory time | `--list-hosts` / build play | Peak RSS | Result |
 |---|---|---|---|---|---|---|

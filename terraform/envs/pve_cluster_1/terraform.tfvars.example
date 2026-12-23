@@ -188,9 +188,11 @@ vms = {
     # or USB device declared in `usb_passthrough.devices` as a PVE resource
     # mapping and emits the table to
     # terraform/envs/<unit>/passthrough.auto.tfvars.json. The name is validated
-    # against the VM's node at plan time. USB entries are soft-gated: when the
-    # device is absent or `usb_passthrough.enabled: false`, its mapping is
-    # removed and Terraform skips the `usb` device instead of failing the plan.
+    # against the VM's node at plan time. USB entries are soft-gated: a
+    # missing mapping (never registered, undeclared, or
+    # `usb_passthrough.enabled: false`) is skipped instead of failing the plan;
+    # a retained mapping for an unplugged declared device stays attached for
+    # runtime hotplug.
     # passthrough = [
     #   { name = "gpu" },
     #   { name = "gpu-audio" },

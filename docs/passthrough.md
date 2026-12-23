@@ -70,13 +70,16 @@ hardware menu and troubleshooting: `runbooks.md` -> PCIe / USB passthrough.
   (PVE's USB mapping matches by `id` alone and only uses `path` when present).
   Each present device is registered/updated as a PVE USB resource mapping
   (`pvesh create|set /cluster/mapping/usb`, description marker `Managed by
-  Ansible (pve usb passthrough)`); absent devices are **skipped with a warning**
-  and any Ansible-managed mapping for them is removed so a VM start does not
-  fail while the device is unplugged. Removing a device from `devices`, or
-  setting `enabled: false`, deletes every Ansible-managed USB mapping (manual
-  mappings without the marker are preserved); the refreshed bridge table
-  (`var.usb_mappings`) then makes Terraform drop the VM's `usb` entry on the
-  next apply. VMs reference a USB mapping by name with
+  Ansible (pve usb passthrough)`). A declared device that is absent is
+  **skipped with a warning** and no mapping is created; an existing
+  Ansible-managed mapping for a declared device is retained so runtime USB
+  hotplug can let QEMU/QEMU's usb-host reattach the device without a restart.
+  Removing a device from `devices`, or setting `enabled: false`, deletes every
+  Ansible-managed USB mapping (manual mappings without the marker are
+  preserved); the refreshed bridge table (`var.usb_mappings`) then makes
+  Terraform drop the VM's `usb` entry on the next apply. Duplicate
+  `vendor:product` devices without `map.path` are rejected as ambiguous
+  instead of silently choosing one. VMs reference a USB mapping by name with
   `vms.<name>.passthrough = [{ name = "estkme-dot", kind = "usb" }]`; missing
   USB mappings are soft-skipped at plan time (unlike PCI mappings, which remain
   strict). Reader and modem are both USB devices at this layer (the modem's

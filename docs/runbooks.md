@@ -35,6 +35,7 @@ make prep HOST=pve-node-1 IP=<pve-management-ip>
 # 2) Control-node prerequisites (the vault password is created by the first
 #    prep/edit/view and kept outside the repo — back it up)
 make install         # collections + sshpass + passlib + Keychain 3 (passlib installed into the Ansible interpreter: mise/pipx venv or user site)
+make key             # create the OpenTofu state-encryption passphrase outside the repo (never overwritten)
 #    The control node's long-running ssh-agent is provided by Keychain 3
 #    (auto-installed to ~/.local/bin/keychain; version+sha256 pinned in
 #    keychain.pin). It is the ONLY ssh-agent solution this project uses.
@@ -54,14 +55,15 @@ make install         # collections + sshpass + passlib + Keychain 3 (passlib ins
 #    NOTE (WSL /mnt/c keys): ssh-add rejects a private key readable by others;
 #    Keychain cannot bypass this. The ssh-agent-load playbook loads such a key
 #    via stdin (`ssh-add - < key`) only as an explicit escape hatch: set
-#    AGENT_ALLOW_INSECURE=1 and use a passphrase-protected key; identities
+#    AGENT_ALLOW_INSECURE=1 (a passphrase is not required); identities
 #    expire after agent_key_lifetime (default 8h). Prefer `chmod 600`.
 #    NixOS templates (make nixos-images) build inside a disposable LXC
 #    on the PVE host; no Nix toolchain is needed on the control node.
 
 # 3) First bootstrap on a fresh PVE host: fill root credentials ONCE, then run.
-#    The bootstrap playbook probes every host and picks iac (password then agent key)
-#    if reachable, otherwise root (password then agent key). After
+#    The bootstrap playbook probes every host and picks iac (password, explicit
+#    key file, then agent key) if reachable, otherwise root (password, explicit
+#    key file, then agent key). After
 #    hardening, root PASSWORD login stops working — subsequent runs use the
 #    'iac' user (or a root key loaded in the Keychain ssh-agent).
 make edit      # add vault_user_root_pam_password to host_vars/<host>/vault.yml
@@ -77,8 +79,8 @@ make deploy
 > The bootstrap applies sshd hardening when the effective value differs (file:
 > `99-security-hardening.conf`): `PasswordAuthentication no` +
 > `PermitRootLogin <sshd.PermitRootLogin>`, where `sshd.PermitRootLogin` in
-> `host_vars/<host>/main.yml` is `prohibit-password` (default, key-only root) or
-> `no` (root SSH disabled).
+> `host_vars/<host>/main.yml` is `no` (default, root SSH disabled) or
+> `prohibit-password` (key-only root).
 > With `no`, the root public key is NOT installed. PVE ships
 > `PermitRootLogin yes` (root password works); stock Debian/Ubuntu default to
 > `prohibit-password` (root key only, Ubuntu also locks root).
@@ -101,7 +103,7 @@ The PVE host keeps its user-facing variables in TWO files:
 
 - `ansible/inventory/host_vars/<host>/main.yml` — the single per-host file the
   operator maintains: every non-sensitive setting inline — `is_test_host`
-  (test hosts are skipped by `make deploy`/`dry-run` unless named with `HOST=`),
+  (test hosts are skipped by `make deploy` unless named with `HOST=`),
   `users` (raw PVE `userid`, `enable`, `roleid` plus `ssh` key paths and
   `uid`/`gid` 5000:5000 for admin, 6000:6000 for iac),
   `datacenter` (raw `/cluster/options` `language`, `console`, `keyboard`,
@@ -110,8 +112,8 @@ The PVE host keeps its user-facing variables in TWO files:
   `KbdInteractiveAuthentication`), `interfaces` (raw `/etc/network/interfaces`
   fields), `storage` (raw PVE storage id), `nut` (raw NUT keys), and
   `pcie_passthrough` (`id` + raw `map.id`/`map.path`). Root SSH policy is
-  `sshd.PermitRootLogin` in `host_vars/<host>/main.yml` (`prohibit-password`
-  default = key-only root | `no` = root SSH disabled, root key not installed);
+  `sshd.PermitRootLogin` in `host_vars/<host>/main.yml` (`no` default = root
+  SSH disabled, root key not installed | `prohibit-password` = key-only root);
   a configured root key under `no` is ignored with a warning.
 - `ansible/inventory/host_vars/<host>/vault.yml` — encrypted per-host
   vault (gitignored, NOT committed) holding the `vault_*` values
@@ -136,8 +138,8 @@ so `make configure` works immediately after a rebuild.
 The guest file lists `modules` and one mapping per enabled module (`network`,
 `zfs`, `samba`, `exporters`, `houston`, `gpu`, `honk`). Module knobs live under that
 mapping; defaults and the merged `<module>_cfg` live in
-`inventory/group_vars/vms/<module>.yml`. A module with no operator knobs (for
-example `houston`) appears only in `modules`. Each module declares its platform
+`inventory/group_vars/vms/<module>.yml`. Module examples such as `houston` have
+configurable URLs (`houston.repo_url`/`houston.key_url`) in `group_vars/vms/`. Each module declares its platform
 matrix in `roles/vm/vars/main.yml` (`vm_module_support`) and resolves
 `tasks/<module>/<distribution>.yml` plus `vars/<module>/<distribution>.yml`.
 The internal `base` layer is always applied (it is not listed in `modules`) and
@@ -164,7 +166,7 @@ Two **independent** settings:
   (cloud-init, default `UTC`), applied at first boot. Unrelated to the host value.
 
 ```bash
-make pve TAGS=timezone              # applies only the host tz
+make pve TAGS=time                   # applies only the host tz
 # host value: host_vars/<host>/main.yml -> timezone: UTC | Europe/Berlin
 ```
 
@@ -243,7 +245,10 @@ version is pinned** — `nvidia-open` tracks the newest branch the GPU supports
 module also blacklists nouveau **inside the guest** (the PVE host's blacklist
 does not apply to the VM kernel) and rebuilds the initramfs. A **reboot is
 required** before the driver is active; `make configure` reports the pending
-activation.
+activation. When a Debian cloud image ships a kernel whose matching headers
+package is no longer in the archive, the module installs the current
+`linux-image-amd64` + `linux-headers-amd64` instead and reports that the same
+reboot switches to the new kernel.
 Containers then use:
 
 ```bash
@@ -430,7 +435,7 @@ ansible-playbook -i ansible/inventory/hosts.yml \
 Named end-to-end flows (one Make target each). PVE-host and VM lifecycles are
 decoupled: `pve` (Ansible, the PVE host) runs before `create`
 (Terraform VM creation), and the optional
-`config` target then applies the guest runtime modules over SSH.
+`configure` target then applies the guest runtime modules over SSH.
 
 **Path A — PVE host bootstrap** (bare metal, BEFORE creating VMs)
 ```bash
@@ -438,11 +443,12 @@ make deploy    # bootstrap.yml (iac) + site.yml: base, guarded upgrade,
                  # NUT, PBS-local + PBS storage registration
 ```
 - The bootstrap play selects the connection user PER HOST by a localhost probe,
-  trying the `iac` user first (password then agent key with sudo) and then root
-  (`vault_user_root_pam_password`, then the root key via the Keychain ssh-agent). A host
+  trying the `iac` user first (password, explicit private-key path, then agent
+  key fallback with sudo) and then root (`vault_user_root_pam_password`, explicit
+  root key path, then root key via the Keychain ssh-agent). A host
   with no working credential fails loudly. `vault_user_root_pam_password` lives in
-  `host_vars/<host>/vault.yml`; KEY auth (root and iac) uses the Keychain
-  ssh-agent (keys loaded by `make ssh-agent-load`). After bootstrap, `site.yml`
+  `host_vars/<host>/vault.yml`; KEY auth tries explicit key paths first and
+  uses the Keychain ssh-agent as fallback (keys loaded by `make ssh-agent-load`). After bootstrap, `site.yml`
   uses the static `iac` account from `group_vars/all`.
 - Prints the `iac@pve` API token secret once and persists it to
   `terraform/envs/<CLUSTER>/ansible.auto.tfvars` (gitignored; Terraform auto-loads it for Path B).
@@ -450,13 +456,23 @@ make deploy    # bootstrap.yml (iac) + site.yml: base, guarded upgrade,
 **Path B — VM lifecycle + guest runtime** (Terraform + optional Ansible)
 ```bash
 make create      # create VMs + per-VM backup jobs
-make configure   # optional guest runtime modules (network, zfs, samba, exporters, houston, gpu) over SSH
+make configure   # optional guest runtime modules (network, zfs, samba, exporters, houston, gpu, honk) over SSH
 ```
 - Per-VM backup is declared in tfvars (`backup = { storage = "pbs-local" }`)
   and created by Terraform (`proxmox_backup_job`) — one job per VM.
+- Enable `Snippets` content on `snippet_storage` and create its `snippets/`
+  directory before the first `make create` on a fresh host (for the default
+  directory storage `local`: `pvesm set local --content
+  iso,vztmpl,backup,import,snippets` and `install -d -m 0755
+  /var/lib/vz/snippets`). The apply precheck fails with an actionable message
+  when either is missing.
 - Users/groups/password/keys/sshd-hardening are injected at creation by the
   cloud-init user-data snippet (see below), including the `iac` automation
   account on Debian-family VMs when `iac_sshkeys` is configured.
+- Changing the cloud-init template/tfvars updates the snippet file on the next
+  `make create`, but PVE caches each VM's cloud-init ISO. To re-run cloud-init
+  on an existing VM after such a change, run `qm cloudinit update <vmid>` first,
+  then `cloud-init clean --logs --reboot` inside the guest.
 - `make configure` uses the dynamic inventory script
   `scripts/vm_inventory_dynamic.py` (no generated `vms.yml` on disk), which reads
   the non-sensitive Terraform output `vm_inventory` on demand. A VM is included
@@ -471,7 +487,7 @@ make configure   # optional guest runtime modules (network, zfs, samba, exporter
 **Path C — operational**
 ```bash
 make upgrade       # PVE online dist-upgrade (guarded; forced variant warns)
-make nixos-images  # NixOS images only (control-node Nix builder)
+make nixos-images  # NixOS images only (disposable builder LXC on the PVE host)
 ```
 
 **Path D — full converge**
@@ -485,7 +501,8 @@ GitHub Actions live in `.github/workflows/`:
 
 - **`ci.yml`** (runs on every `pull_request` and on `main` pushes) — required
   checks: `terraform` (fmt/validate via the pinned toolchain), `ansible`
-  (syntax-check + ansible-lint + yamllint), `gitleaks` (secret scan),
+  (syntax-check + ansible-lint + yamllint, with `make lint` also running
+  `gitleaks` on the working tree), `gitleaks` (full-history secret scan),
   `keychain-pin` (verify the pinned Keychain SHA256), and the Renovate-only
   `lockfile-terraform` / `lockfile-opentofu` jobs (refresh the committed
   per-tool provider locks, `.terraform.lock.hcl.terraform` / `.opentofu`).
@@ -548,7 +565,7 @@ PVE host or VMs.
   OpenSSH's permission check, so it cannot load a `0700/0755` key on `/mnt/c`.
   That is why key loading stays in the `ssh-agent-load` playbook, whose stdin
   fallback (`ssh-add - < key`) is a gated escape hatch: it needs
-  `AGENT_ALLOW_INSECURE=1` and a passphrase-protected key, warns on every use,
+  `AGENT_ALLOW_INSECURE=1` (a passphrase is not required), warns on every use,
   and expires after `agent_key_lifetime` (default `8h`). Prefer `chmod 600`.
 - **Troubleshoot:** `keychain list` (loaded identities), `keychain inspect`
   (state snapshot), `keychain agent stop --all` (stop), `keychain wipe` (evict
@@ -601,13 +618,16 @@ Each VM may override any of them (`ciuser`
 a pubkey → never harden (password-only login, security relies on the VM network
 boundary).
 
-**Password handling (B1)**: `cipassword` / `root_password` are never written to the
-snippet as plaintext. Terraform hashes them at plan time (SHA-512 crypt, `$6$…`)
-via `modules/node/scripts/hash_password.py` (needs `python3` + `openssl` on the
-control node) with a deterministic per-VM salt, and the user-data uses
-`hashed_passwd` (cloud-init) / `passwd` (FreeBSD nuageinit). The plaintext still
-lives in `terraform/envs/<CLUSTER>/terraform.tfvars` and in the Terraform **state** — protect those with
-state encryption (see "Secrets & State") and prefer SSH keys over passwords.
+**Password handling (B1)**: for cloud-init/nuageinit families `cipassword` /
+`root_password` are hashed before reaching the snippet: Terraform hashes them at
+plan time (SHA-512 crypt, `$6$…`) via `modules/node/scripts/hash_password.py`
+(needs `python3` + `openssl` on the control node) with a deterministic per-VM
+salt, and the user-data uses `hashed_passwd` (cloud-init) / `passwd` (FreeBSD
+nuageinit). The Windows cloudbase-init template intentionally writes the admin
+password as plaintext; treat the snippet storage and state as sensitive there.
+The plaintext still lives in `terraform/envs/<CLUSTER>/terraform.tfvars` and in
+the Terraform **state** — protect those with state encryption (see "Secrets &
+State") and prefer SSH keys over passwords.
 
 ## VM base images (Terraform image catalog)
 
@@ -631,8 +651,8 @@ Each catalog entry declares how the image is obtained:
 - `method = "iso"` — the disk lives on an `iso`-content storage and is imported
   via `disk.file_id`. Used for archives prepared on the host or prebuilt images:
   - `prepare = "xz"` — download `.xz`, `xz -dc` on the host (FreeBSD).
-  - `prepare = "tar-qcow2"` — download `.tar.xz`, untar + `qemu-img convert`
-    (Kali).
+  - `prepare = "tar-qcow2"` — download `.tar.xz`, untar `disk.raw` and move it
+    to `<name>.img` (Kali; no qemu-img convert).
   - `prepare = "none"` — the file is already on the host (NixOS).
 
 Notes:
@@ -682,8 +702,8 @@ Notes:
   packages with `pkg` and enables `qemu-guest-agent`, so it behaves like the
   Linux families (`agent` can stay `true`).
 - **Kali** ships only a `.tar.xz` containing `disk.raw`, so it is prepared on
-  the host (`tar` + `qemu-img convert`); the provider's `zst` decompression
-  cannot turn a tarball into a disk.
+  the host (`tar -xf` + `mv` to `.img`, no `qemu-img convert`); the provider's
+  `zst` decompression cannot turn a tarball into a disk.
 - The kernel/systemd customization for every family (timezone / NTP / mirror /
   packages / guest agent / one-time machine-id) is in `modules/node/user_data/<os>.yaml.tftpl`.
 - **Windows**: supported through a hand-built **cloudbase-init** golden image
@@ -942,7 +962,7 @@ is gitignored; `make restore` restores the correct one for `TF_BACKEND`
 ### Terraform state & drift
 
 - **Identity** is the resource address, not the VMID:
-  `module.node_<node>.proxmox_virtual_environment_vm.this["<vm name>"]`. The
+  `module.node["<node>"].proxmox_virtual_environment_vm.this["<vm name>"]`. The
   `vms` map key is part of the address — renaming or removing a key destroys the
   old VM and creates a new one (use a `moved` block to rename without rebuild).
   `vmid` is a normal attribute (ForceNew → change = replace).
@@ -973,8 +993,8 @@ is gitignored; `make restore` restores the correct one for `TF_BACKEND`
   state. A VM created in the PVE UI that is absent from both `vms` and state is
   ignored. Conflicts only arise if a manual VM reuses a `vmid` declared in
   `vms` (apply errors). To bring an existing VM under management, `terraform
-  import 'module.node_<node>.proxmox_virtual_environment_vm.this["<name>"]'
-  <node>/<vmid>` and then add it to `vms` with the same `vmid`.
+  import 'module.node["<node>"].proxmox_virtual_environment_vm.this["<name>"]'
+  <vmid>` and then add it to `vms` with the same `vmid`.
 
 ## PVE Online Upgrade (minor version, dist-upgrade)
 
@@ -988,7 +1008,7 @@ This is part of the pve playbook (upgrade slice):
 Recommended timing — **fresh install, before creating any VM**:
 
 ```bash
-make deploy    # bootstrap -> base -> upgrade -> NUT -> PBS -> templates
+make deploy    # bootstrap -> base -> upgrade -> NUT -> PBS
 ```
 
 The upgrade step is gated by a **fresh-install guard** (default on): if the
@@ -1040,7 +1060,7 @@ counted separately — the default excludes the container runtime, kernel and
 NVIDIA driver, which must only be updated in a maintenance window.
 
 `storage-1` additionally runs **zfs_exporter** (`pdf/zfs_exporter` v2.5.1,
-pinned by SHA256 in the guest `storage` module) on `192.0.2.41:9134`, because the
+pinned by SHA256 in the guest `exporters` module when `zfs` is in `modules`) on `192.0.2.41:9134`, because the
 node_exporter ZFS collector exposes pool/dataset *activity* but no capacity. It
 is scraped by the container-stack Prometheus (`zfs-exporter` job, file_sd) and
 rendered by the `zfs` Grafana dashboard's Capacity row.
@@ -1079,10 +1099,15 @@ verify (`systemctl status docker`, `docker ps`, healthchecks, `nvidia-smi`).
 The host role's `rbac` slice (day-0, `pveum`) owns ALL PVE-side RBAC:
 
 - the **`iac@pve` bootstrap API token**, granted a least-privilege
-  **custom role** (`TerraformProvisioner`: all VM.* + Datastore.* + `Sys.Audit`;
-  the provider manages no RBAC, so no `Permissions.Modify`), persisting the
-  secret to the gitignored `terraform/envs/<CLUSTER>/ansible.auto.tfvars` (auto-loaded by
-  Terraform) and printing it once. Terraform only consumes it.
+  **custom role** (`TerraformProvisioner`) with the explicit `pve_api_privs`
+  list in `roles/host/vars/main.yml` (`VM.Allocate`/`Audit`/`Backup`/`Clone`/
+  `Config.*`/`Console`/`GuestAgent.Audit`+`Unrestricted`/`Migrate`/`PowerMgmt`/
+  `Snapshot`+`Snapshot.Rollback`, `Datastore.Allocate`/`AllocateSpace`/
+  `AllocateTemplate`/`Audit`, `Mapping.Audit`/`Use`, `SDN.Audit`/`Use`,
+  `Sys.Audit`/`Modify`; no all-Datastore grant and no `Permissions.Modify`),
+  persisting the secret to the gitignored
+  `terraform/envs/<CLUSTER>/ansible.auto.tfvars` (auto-loaded by Terraform).
+  Terraform only consumes it.
 - the operator **`<admin username>@pam`** identity (derived from
   `users.admin.userid`) -> Administrator (ACL at `/`), created only when
   `users.admin.create` is set (its OS user is created by the `users` slice
@@ -1500,14 +1525,26 @@ marker are never removed.
 
 Gate behaviour:
 
-- **Device absent**: the role warns, skips registration for that device, and
-  removes any Ansible-managed mapping for it; the bridge (`var.usb_mappings`)
-  no longer contains it and Terraform soft-skips (`no usb entry`) instead of
-  failing the plan.
+- **Device absent**: the role warns and creates no new mapping. If an
+  Ansible-managed mapping already exists for a declared device it is kept, so
+  runtime USB hotplug (unplug/replug into another USB port) can reattach
+  without a VM restart; if no mapping exists, the bridge (`var.usb_mappings`)
+  has no entry and Terraform soft-skips (`no usb entry`) instead of failing
+  the plan.
 - **`enabled: false` or device removed from `devices`**: the role deletes the
   Ansible-managed PVE USB mappings, refreshes the bridge, and the next
   `make create` removes the VM's `usb` entry (a running VM may need a
   stop/start or reboot for QEMU to detach the device).
+
+Hotplug behaviour: the mapping has no `map.path`, so PVE resolves it to
+`usb-host,vendorid=...,productid=...` and QEMU can reacquire the device on
+another USB port while the VM keeps running. The role does not watch udev
+events; hotplug persistence relies on the retained mapping/VM `usbN` entry.
+If a running VM does not show the device after replug, verify
+`/sys/bus/usb/devices` on the VM and restart the VM (or re-run
+`make pve TAGS=base,passthrough` followed by `make create`). A declared device
+that is merely unplugged keeps its mapping; remove it from `devices` (or set
+`enabled: false`) only when you intend to delete its mapping.
 
 Reference a mapping by name in the VM's `passthrough` list:
 
@@ -1548,7 +1585,8 @@ Role: `ansible/roles/host` (nut slice; `--tags nut` for a solo run).
   UPS is found the UPS configuration is skipped (no failure).
 - **Passwords**: `vault_nut_admin_password` and `vault_nut_slave_password` are
   auto-generated (unless present) into the encrypted host vault
-  (`host_vars/<host>/vault.yml`) and **printed at the end of the run**.
+  (`host_vars/<host>/vault.yml`); read them with `make view HOST=<host>` (no
+  generated-secrets summary is printed).
 - **Slaves are SELF-MANAGED** — this repo does NOT run a `nut_slave` role.
   Every protected machine configures itself and connects to the master:
 
@@ -1560,7 +1598,7 @@ Role: `ansible/roles/host` (nut slice; `--tags nut` for a solo run).
 
   Connection recipe for all slaves:
   `ups@<pve-ip>` on TCP `3493`, account **`slave`**, password =
-  `vault_nut_slave_password` (printed at run end / readable from the vault).
+  `vault_nut_slave_password` (stored in the vault; read with `make view`).
 
 ## PBS (backup) — local on the PVE host
 
@@ -1608,8 +1646,8 @@ backing model:
   Examples (both destroy data on the datastore device):
 
   ```bash
-  make pve -e pbs_datastore_format=true                            # format if not already correct
-  make pve -e pbs_datastore_format=true -e pbs_datastore_format_force=true  # force rebuild
+  make pve ANSIBLE_FLAGS='-e pbs_datastore_format=true'                              # format if not already correct
+  make pve ANSIBLE_FLAGS='-e pbs_datastore_format=true -e pbs_datastore_format_force=true'  # force rebuild
   ```
 
   One-shot extra-vars target the **flat role aliases** (`pbs_datastore_format`,
@@ -1629,7 +1667,8 @@ backing model:
   itself succeeds but PVE's `prune-backups` step fails the whole job with
   `permission check failed - missing Datastore.Modify|Datastore.Prune`. Its
   password is auto-generated into
-  `host_vars/<host>/vault.yml` (`vault_pbs_backup_password`) and printed at run end.
+  `host_vars/<host>/vault.yml` (`vault_pbs_backup_password`); read it with
+  `make view` (no generated-secrets summary is printed).
 
 ### Finding `pbs_datastore.device_id` (hardware names are error-prone)
 
@@ -1690,17 +1729,19 @@ After the PBS side is ready:
 
 ## Package mirror (Debian suite root)
 
-The same mirror setting covers BOTH the PVE host and every VM template:
-the PVE host's **Debian base** sources (deb.debian.org / security.debian.org,
-one-line, deb822 and the Debian 13 `mirror+file://` lists under
-`/etc/apt/mirrors/`) are redirected by the host role's `mirror` slice (before
-any apt operation), and the same mirror is baked into cloud-init VM templates
-during Part B. Configure in `host_vars/<host>/main.yml`:
+Two independent mirror knobs cover the PVE host and the VMs:
 
-- `mirrors.apt` — the Debian suite root, ending in `/debian`
-  (e.g. `https://mirrors.tuna.tsinghua.edu.cn/debian`). The security suite
-  derives from the same root (`…/debian-security`). Empty keeps the official
+- **PVE host** — `mirrors.apt` in `host_vars/<host>/main.yml` is the Debian
+  suite root ending in `/debian` (e.g.
+  `https://mirrors.tuna.tsinghua.edu.cn/debian`); the security suite derives
+  from the same root (`…/debian-security`). The host role's `mirror` slice
+  redirects the PVE host's Debian base sources (deb.debian.org /
+  security.debian.org, one-line, deb822 and Debian 13 `mirror+file://` lists
+  under `/etc/apt/mirrors/`) before any apt operation. Empty keeps official
   repositories; there are no provider aliases.
+- **VM guests** — Terraform top-level `vm_mirrors.package.apt` (and the other
+  `vm_mirrors.package.*` managers) in `terraform/envs/<CLUSTER>/terraform.tfvars`,
+  consumed by cloud-init user-data per VM.
 
 Proxmox repositories (enterprise / no-subscription) are **never** redirected —
 they are configured by the `pve` role.
@@ -1733,9 +1774,10 @@ Safety notes:
 | Symptom | Action |
 |---------|--------|
 | SSH refused right after VM creation | Check Cloud-Init ran (PVE: Cloud-Init status) and key format |
-| Ansible can't find a host | The PVE host is in `ansible/inventory/hosts.yml` (in a cluster group under `all_clusters`); VMs are NOT in the Ansible inventory |
+| Ansible can't find a host | The static inventory `ansible/inventory/hosts.yml` holds PVE hosts only (cluster groups under `all_clusters`); opted-in VMs appear dynamically in the `vms` group from Terraform `vm_inventory` via `scripts/vm_inventory_dynamic.py` |
 | No qemu-agent data in PVE | Guest agent enabled in VM options (module sets it); service must be started inside the VM |
 | Subscription popup reappears | Re-run `make pve` (or `--tags nag`) after a PVE upgrade (replace keeps a backup) |
+| `openipmi.service` fails on a host/guest without IPMI BMC | Default `openipmi` package behavior (PVE base install; on Debian guests `prometheus-node-exporter` Recommends pulls it in). Harmless when no IPMI hardware is present; not managed by this repo. |
 ## Manual verification on a disposable host
 
 The cases `tests/` cannot cover: they need a real PVE host, the provider API and
@@ -1774,7 +1816,7 @@ is the contract — a deviation is a defect to record, not a reason to skip.
       reachable over SSH, and a second run reports no change.
 - [ ] Cloud-init runs (user, keys, network) and a resized VM picks up the new
       memory/cores after the documented restart.
-- [ ] `make configure` converges the guest runtime modules (network, zfs, samba, exporters, houston, gpu) and
+- [ ] `make configure` converges the guest runtime modules (network, zfs, samba, exporters, houston, gpu, honk) and
       a second run is `changed=0`.
 - [ ] A GPU passthrough VM's `gpu` module converges and `nvidia-smi` works after
       the documented reboot.

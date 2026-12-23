@@ -18,18 +18,21 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   `PermitRootLogin`, `sshd_hardening_enabled`, `node_exporter`, `upgrade_*`,
   `swap_size_gb`, `packages`, `extra_runcmd`, `secure_boot`, `passthrough`,
   `hostpci`, `backup`/`backup_enabled`. `passthrough` entries with
-  `kind = "usb"` are soft-gated against the generated `usb_mappings`: an
-  absent/unplugged USB device (or `usb_passthrough.enabled: false`) drops the
-  `usb` entry from the VM instead of failing the plan; PCI entries remain
-  strict.
+  `kind = "usb"` are soft-gated against the generated `usb_mappings`: a USB
+  mapping that is absent from the table (never registered, or removed because
+  the device was undeclared / `usb_passthrough.enabled: false`) drops the `usb`
+  entry from the VM instead of failing the plan; a retained mapping for an
+  unplugged declared device stays attached for runtime hotplug. PCI entries
+  remain strict.
 - **Terraform-managed VMs (image import, no PVE templates)**: add an entry to
   the `vms` map in `terraform/envs/<unit>/terraform.tfvars` (keep your own IPAM; the
   `ipconfig0.ip` values in this file are the code-side source of truth — omit
-  `ipconfig0` (or set `ip = "dhcp"`) for DHCP). Each VM MUST set `image` (a key of the
-  Terraform-native `vm_images` catalog in `terraform/stacks/cluster/images.tf`) and `node`
-  (the PVE node it runs on) — no defaults. There are NO Ansible-built PVE
-  templates (except NixOS) and NO clone: Terraform downloads the official cloud
-  image and imports it directly as the VM disk. The per-node topology is NOT
+  `ipconfig0` (or set `ip = "dhcp"`) for DHCP). Each VM MUST set `node` (the PVE node it runs on) and exactly one of
+  `image` (a key of the Terraform-native `vm_images` catalog in
+  `terraform/stacks/cluster/images.tf`) or `nixos` (per-VM NixOS build) — no
+  defaults. There are NO Ansible-built PVE templates (except NixOS) and NO
+  clone: Terraform downloads the official cloud image and imports it directly
+  as the VM disk. The per-node topology is NOT
   hand-written: the host role's **base slice** generates the gitignored
   `terraform/envs/<unit>/inventory.auto.tfvars` (auto-loaded by Terraform) from the PVE
   inventory (`ansible_host`, per-host `storage`), so Ansible stays the
@@ -221,41 +224,44 @@ Terraform's control.
   generic `proxmox_*` prefix because the Proxmox product line also includes
   PBS/PMG; `*_storage` = the PVE storage holding VM disks, while the PBS
   backup repository keeps the term `datastore`. The node SSH user is the fixed
-  `terraform` account (not configurable).
+  `iac` automation account (not configurable).
 
 ## Cloud-init user-data (snippet-based)
 
 - **Cloud-init VM user-data (Terraform, snippet-based)**: users/groups/
-  password/ssh-key/sshd-hardening are injected at VM creation via a rendered
-  `#cloud-config` snippet built as a Terraform object (`yamlencode`) in
-  `terraform/stacks/cluster/modules/node/main.tf`, uploaded as a PVE snippet and attached with
-  `user_data_file_id`. The config MUST set `hostname: <vm_name>` explicitly
+  password/ssh-key/sshd-hardening are injected at VM creation via per-OS Go
+  templates rendered as strings in
+  `terraform/stacks/cluster/modules/node/locals.tf` and uploaded as a PVE snippet
+  by `cloud_init.tf`, attached with `user_data_file_id`; the cloud-init drive is
+  created on the VM disk storage (`vms.<name>.scsi0.storage` /
+  `nodes.<node>.storage`). The config MUST set `hostname: <vm_name>` explicitly
   (custom user-data overrides the PVE-injected local-hostname). PVE raw
-  `ipconfig0`/`nameserver`/`searchdomain` stay inline on the VM resource. The snippet creates the `admin` user (`ciuser` /
-  `cipassword`, empty => no admin user), the `iac` automation user
-  (uid/gid 6000, NOPASSWD sudo, when `iac_sshkeys` is set) AND root
-  (`root_password` + the resolved root key), with `disable_root: false`, and sets
-  `ssh_pwauthentication` off via
-  the same key-only sshd hardening. The root SSH login policy is
+  `ipconfig0`/`nameserver`/`searchdomain` stay inline on the VM resource. Debian/
+  Kali templates create the `admin` user (`ciuser` / `cipassword`, empty => no
+  admin user), the `iac` automation user (uid/gid 6000, NOPASSWD sudo, when
+  `iac_sshkeys` is set; this `iac` user is rendered only for the Debian/Kali
+  families) AND root (`root_password` + the resolved root key), with
+  `disable_root: false`, and set `ssh_pwauthentication` off via the same
+  key-only sshd hardening. The root SSH login policy is
   `vm_defaults.PermitRootLogin` / per-VM `PermitRootLogin`
   (`prohibit-password` default | `no`); with `no`, root's authorized key is not
   written (root password, if any, stays console-only). `ciuser`/`cipassword`/
-  `root_password` and
-  the root/admin keys are Terraform-only and fully decoupled from the PVE host's
-  `users` in Ansible. sshd hardening is applied only
-  when the VM has at least one authorized key (admin or root) AND the VM's
-  effective `sshd_hardening_enabled` is true. This is the ONLY
+  `root_password` and the root/admin/iac keys are Terraform-only and fully
+  decoupled from the PVE host's `users` in Ansible. sshd hardening is applied
+  only when the VM has at least one authorized key (admin, root or the iac key
+  on families that carry it) AND the VM's effective `sshd_hardening_enabled` is
+  true. This is the ONLY
   place VM users/hardening are configured — never in an image build.
   - **Per-instance `extra_runcmd`**: `vms.<name>.extra_runcmd` (optional
     `list(string)`) appends ad-hoc first-boot shell commands to the base
-    template's `runcmd` **inside the same cloud-config document** (the base
-    templates have an `${extra_runcmd_yaml}` hook). It MUST NOT be a separate
+    template's `runcmd` **inside the same cloud-config document** (wrapped in
+    `locals.tf`, using the base templates' `${extra_runcmd_yaml}` hook). It MUST NOT be a separate
     cloud-init document/MIME part: cloud-init's cross-document merge treats
     `runcmd` as **last-wins**, so a second part silently DROPS the base's
     `runcmd` (mirror write / package install / guest agent) — verified on a live
     VM. cloud-init concatenates ALL runcmd items into ONE script, so a bare
     `set -e`/`exit` in one item would abort the rest: each item is therefore
-    wrapped in a SUBSHELL by the renderer (`main.tf`), a failure records
+    wrapped in a SUBSHELL by the renderer (`cloud_init.tf`), a failure records
     `/run/proxmox-iac-runcmd.failed` (and stderr), and the base templates append
     a sentinel that fails the runcmd if the marker exists (isolation + visibility
     — a failing step does not block the other steps or the base setup).
@@ -296,11 +302,15 @@ Terraform's control.
     **Terraform** has no client-side encryption and relies on a remote backend
     with encryption at rest. `ciuser`/`cipassword`/`root_password` stay
     `sensitive` (display redaction only). **Passwords are hashed before reaching
-    the cloud-init snippet**: `modules/node/scripts/hash_password.py` computes a
-    deterministic-salt SHA-512 crypt hash at plan time (needs `python3` +
-    `openssl`) and the user-data uses `hashed_passwd` (cloud-init) / `passwd`
-    (FreeBSD nuageinit) — the snippet never contains the plaintext. The
-    plaintext remains in `terraform/envs/<unit>/terraform.tfvars` and state, so state encryption still matters.
+    the cloud-init snippet** for cloud-init/nuageinit families:
+    `modules/node/scripts/hash_password.py` computes a deterministic-salt
+    SHA-512 crypt hash at plan time (needs `python3` + `openssl`) and the
+    user-data uses `hashed_passwd` (cloud-init) / `passwd` (FreeBSD nuageinit) —
+    the snippet does not contain the plaintext there. The Windows cloudbase-init
+    template intentionally passes the admin password as plaintext; treat that
+    snippet storage and state as sensitive. The plaintext remains in
+    `terraform/envs/<unit>/terraform.tfvars` and state, so state encryption
+    still matters.
   - **State backend is the operator's choice** (`STATE_BACKEND=local|s3`, default
     `local`; never forced). `terraform/root.hcl` generates the gitignored
     `terraform/envs/<unit>/backend.tf` (the `local` backend keeps state under the

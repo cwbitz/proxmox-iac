@@ -35,9 +35,8 @@ terraform/
 │       ├── variables.bootstrap.tf # generated plumbing inputs (DO NOT SET)
 │       ├── images.tf              # VM image catalog (variable default)
 │       ├── main.tf                # module "node" for_each over var.nodes
-│       └── outputs.tf             # merged vm_summary / backup_jobs
-├── modules/
-│   └── node/                      # per-node module (VMs + snippets + backups)
+│       ├── outputs.tf             # merged vm_summary / backup_jobs / vm_inventory
+│       └── modules/node/          # per-node module (VMs + snippets + backups + tests)
 └── envs/
     └── pve_cluster_1/             # one unit = one independent PVE cluster/node
         ├── terragrunt.hcl         # include root; source = ../../stacks/cluster
@@ -143,8 +142,9 @@ Rules and constraints:
   OpenTofu state encryption (`encryption.auto.tofu`) is copied into each unit by
   the root config — see `docs/design-secrets-state.md` for the key providers,
   transitions and rollback.
-- Multi-node units require a real PVE cluster (corosync), i.e. Phase 1 of
-  `docs/design-pve-ha.md`, not implemented yet. A single-node unit works today.
+- Multi-node units work today without corosync (Phase 0 in
+  `docs/design-pve-ha.md`) on one unit with independent per-node placement;
+  clustering them requires Phase 1 (`cluster_mode_enabled`), not implemented yet.
 
 ## 7. Non-goals
 
