@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0](https://github.com/cwbitz/proxmox-iac/compare/v0.2.0...v0.3.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **config:** rename guest honk enable switch
+* **users:** migrate shared OS users role to optional admin username
+* **pve:** organize host configuration under PVE domains
+* **terraform:** restructure VM defaults, guest users and PBS backup policy
+
+### Features
+
+* **make:** support VM selection on configure and rename create to fleet ([b23da36](https://github.com/cwbitz/proxmox-iac/commit/b23da3668f3b0accb10111342b4cd2dfa03f79b6))
+* **terraform:** restructure VM defaults, guest users and PBS backup policy ([b534140](https://github.com/cwbitz/proxmox-iac/commit/b5341405918b925b240ca21e657b19aee0987816))
+* **users:** migrate shared OS users role to optional admin username ([a8c436a](https://github.com/cwbitz/proxmox-iac/commit/a8c436a97924af75904e3ca991d18af33b2580d0))
+
+
+### Code Refactoring
+
+* **config:** rename guest honk enable switch ([21310a4](https://github.com/cwbitz/proxmox-iac/commit/21310a43c7bac5b54d008acef89dbeb969316251))
+* **pve:** organize host configuration under PVE domains ([ed5acfa](https://github.com/cwbitz/proxmox-iac/commit/ed5acfa9f204c8c6f02b30f5be7e4e883c065b67))
+
 ## [0.2.0](https://github.com/cwbitz/proxmox-iac/compare/v0.1.0...v0.2.0) (2026-12-23)
 
 
