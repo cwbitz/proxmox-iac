@@ -34,10 +34,13 @@ Today:
 
 - `terraform/envs/<unit>/terraform.tfvars` is **gitignored** but holds `ciuser` /
   `cipassword` in plaintext.
-- `cipassword` is consumed by the cloud-init user-data object in
-  `terraform/stacks/cluster/modules/node/main.tf` (rendered from the per-OS `user_data/*.tftpl`),
-  uploaded as a snippet (`proxmox_virtual_environment_file.source_raw.data`) and
-  persisted to **state**.
+- `cipassword` is rendered by the per-OS templates in
+  `terraform/stacks/cluster/modules/node/locals.tf` for cloud-init/nuageinit
+  families and hashed at plan time (`hash_password.py`, `hashed_passwd`/`passwd`),
+  then uploaded as a snippet (`cloud_init.tf` /
+  `proxmox_virtual_environment_file.source_raw.data`) and persisted to **state**.
+  The Windows cloudbase-init template intentionally writes the admin password as
+  plaintext, so that snippet/state needs the same protection.
 - State is local by default (`terraform/envs/<unit>/state/terraform.tfstate`,
   plaintext JSON, gitignored).
 - `sensitive = true` is **display redaction only**; it does not encrypt the

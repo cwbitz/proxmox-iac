@@ -46,14 +46,15 @@ version is `VERSION` (bootstrapped at `0.1.0`).
 
 1. Make changes.
 2. Run available validation: `make lint` (Ansible `--syntax-check` +
-   `ansible-lint`, `scripts/audit_example_knobs.py` which keeps
+   `ansible-lint`, yamllint, `scripts/audit_example_knobs.py` which keeps
    `ansible/inventory/host_vars/example/main.yml` carrying every declared
-   per-host knob, plus `scripts/audit_tfvars.py` which keeps
+   per-host knob, `scripts/audit_tfvars.py` which keeps
    `terraform/envs/*/terraform.tfvars.example` covering every declared operator
-   variable), `scripts/check_repo_privacy.py` (rejects tracked local-only trees,
-   credential files and real addresses or host names; project constants go in
-   `.privacy-allowlist`), `make test` (the helper unit suite), and `terraform fmt` /
-   `terraform validate`.
+   variable, `scripts/check_host_keys.py`, `scripts/check_repo_privacy.py`
+   (rejects tracked local-only trees, credential files, real addresses or host
+   names; project constants go in `.privacy-allowlist`),
+   `scripts/check_script_modes.py` and `gitleaks dir . --config .gitleaks.toml`),
+   `make test` (the helper unit suite), and `terraform fmt` / `terraform validate`.
 3. Stop and report the diff for review — do not commit.
 
 ## Language Convention
@@ -72,9 +73,8 @@ This project manages EXACTLY TWO layers:
    payload and lifecycle are owned by Terraform. An OPTIONAL Ansible guest layer
    (`ansible/playbooks/vms.yml`, `scripts/vm_inventory_dynamic.py`, role
    `vm` (modules under `roles/vm/tasks/<module>/`)) owns only idempotent
-   post-boot runtime config (ZFS properties/shares, Samba accounts, ARC cap,
-   services, the verified NVIDIA GPU driver/container-toolkit recipe) over SSH as
-   the `iac` account. The VM inventory is dynamic: `scripts/vm_inventory_dynamic.py`
+   post-boot runtime config (modules `network`, `zfs`, `samba`, `exporters`,
+   `houston`, `gpu`, `honk`) over SSH as the `iac` account. The VM inventory is dynamic: `scripts/vm_inventory_dynamic.py`
    reads Terraform output `vm_inventory` on demand and stays address-only;
    `inventory/group_vars/vms/main.yml` carries the shared guest identity and
    reuses the PVE host's `users.iac.ssh.private_key`. cloud-init injects the
@@ -99,7 +99,8 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   blanket `pve_` prefix** (the role only manages the PVE host, so there is no
   in-domain collision); prefix only to avoid a real collision with a Terraform
   variable name. Terraform's VM-fleet shared defaults live in the `vm_defaults`
-  object; its PVE connection settings keep the `pve_*` prefix.
+  object; its PVE connection settings are `insecure`, `api_token`, `endpoint`
+  and `nodes` (no `proxmox_*`/`pve_*` prefix).
 - **Operator schema mirrors raw upstream PVE field names/tree**: PVE-backed
   operator keys use the actual PVE API / `/etc/pve` / pvesh config field names
   and hierarchy — never collection/module aliases or flattened project names.
@@ -146,12 +147,14 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
 
 - **Role `defaults/` vs `vars/` (placement convention)**: `roles/host/defaults/main.yml`
   holds ONLY fallback values for **operator knobs** (extra packages, upgrade
-  behaviour, fixed UID:GID scheme, NUT settings). **Role-internal constants /
+  behaviour, `nut_listen_ips`/`nut_config_group`, `interfaces`); UID/GID
+  defaults are inline in the role tasks and NUT defaults live in
+  `group_vars/all/nut.yml`. **Role-internal constants /
   derived values** live in `roles/host/vars/main.yml` and are never
   operator-overridable: static presets / deployment-independent lookup tables
   (`package_repo_profiles`,
   `vm_image_iso_dir`, `pbs_supported_fs`, `pbs_mkfs_tool_packages`,
-  `pbs_services`), generated-bridge paths (`terraform_*_file`), the vault path
+  `pbs_services`), generated-bridge directories (`terraform_envs_dir`), the vault path
   (`vault_file`), the PVE RBAC definitions (`pve_api_*`), and path
   bases derived from `playbook_dir`. **Operator knobs** are
   split by scope: **per-host knobs** (repo toggles, node_exporter, NixOS builder +
@@ -247,9 +250,9 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   secrets stay local-only on the control node; only the `*.example` templates
   (`host_vars/example/vault.yml.example`) are committed. The vault password
   stays OUTSIDE the repo at `~/.config/projects/proxmox-iac/ansible_vault_password`.
-  Auto-generated secrets (e.g. NUT passwords) are written by the role on the
-  controller, accumulated in a `generated_secrets` fact, and printed in a
-  unified summary at the end of the run. `vault_pbs_backup_password` stays
+  Auto-generated secrets (e.g. NUT/PBS passwords) are written into the
+  encrypted per-host vault on the controller and read with `make view` (no
+  generated-secrets summary is printed). `vault_pbs_backup_password` stays
   Ansible-generated (vault) — Terraform's backup jobs reference storage IDs only
   (see the PBS provider migration TODO in the roadmap).
 - **Operator config**: `host_vars/<host>/main.yml` holds every per-host knob —
@@ -320,8 +323,8 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
 - **PVE HA (future, design doc only)**: goal = real failure self-healing across
   multiple PVE hosts (shared storage + PVE cluster + `ha-manager`). NOT
   implemented — see `docs/design-pve-ha.md` for the full phased design. Planned
-  path (reserved slices `cluster` / `ha` / `watchdog` / `ceph` already
-  documented in `roles/host/tasks/main.yml`, NOT implemented):
+  path (reserved slice names `cluster` / `ha` / `watchdog` / `ceph` exist
+  only in `docs/design-pve-ha.md`, NOT implemented):
   - **Phase 0 — multi-node WITHOUT cluster** (usable today): add a second PVE
     host to `ansible/inventory/hosts.yml` + a `host_vars/<host>/` pair; gives
     capacity + per-VM placement. Already supported end-to-end: per-host role
@@ -346,10 +349,11 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
 
 Two layers, and only one of them is executable:
 
-- **Automated** — `make lint` (playbook syntax check, `ansible-lint`, the
-  knob-schema/example audit, the host-key and repository-privacy checks,
-  `gitleaks`) and `make test` (the helper suite under `tests/`). Both run in CI on
-  every change.
+- **Automated** — `make lint` (playbook syntax check, `ansible-lint`, yamllint,
+  the knob-schema/example audits, host-key/repository-privacy and script-mode
+  checks, and `gitleaks` on the working tree), a separate CI full-history
+  `gitleaks` job, and `make test` (the helper suite under `tests/`). All run in
+  CI on every change.
 - **Manual** — the cases that need a disposable host and destructive steps; they
   are a checklist in `docs/runbooks.md` and are re-run when a role, the bootstrap
   or the backup path changes. `tests/` covers the helpers, not a live SSH session

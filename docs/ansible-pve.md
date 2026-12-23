@@ -45,8 +45,10 @@ validated by `playbooks/validate_knobs.yml`).
   uses the raw PVE mapping `id` plus raw `map` properties (`map.id` =
   `<vendor:product>`, optional `map.path` = `<bus-port>`; omit `path` to match
   the device on any USB port) and optional `description`; `enabled` is the
-  slice gate. Missing devices are skipped and Ansible-managed mappings are
-  removed when a device disappears or the gate is disabled.
+  slice gate. Missing devices are warned about and skipped; an existing
+  Ansible-managed mapping for a declared device is retained so hotplug can
+  reattach it. Mappings are removed when a device is no longer declared or the
+  gate is disabled.
 - **PBS datastore** (`pbs_datastore`): raw PBS `path` plus project disk
   controls (`device_id`, `fs`, `format`, `format_force`).
 - **Base/upgrade toggles** (`remove_enterprise_repo`,
@@ -70,8 +72,9 @@ validated by `playbooks/validate_knobs.yml`).
   `datacenter` / `rbac` / `network`) target one slice; `users` runs in
   `bootstrap.yml`, not in `site.yml`; other slices keep a single noun tag
   (`upgrade` / `nut` / `pbs` / `passthrough`). Adding a slice =
-  add one task file + one `import_tasks` line in `main.yml` (reserved future
-  slices: cluster / ceph / ha / watchdog are documented there, NOT implemented).
+  add one task file + one `import_tasks` line in `main.yml` (future
+  cluster / ceph / ha / watchdog ideas live only in `docs/design-pve-ha.md`,
+  NOT implemented).
   `make pve` runs `bootstrap.yml` first, then `site.yml`.
 - **All device logic lives in the single `roles/host` role** (one role for the one
   managed device): `roles/host/tasks/*.yml` plus the `pve_*` role-internal
@@ -82,10 +85,11 @@ validated by `playbooks/validate_knobs.yml`).
 - **Connection selection (bootstrap probe, then static iac)**: `bootstrap.yml`
   starts with a localhost play that probes EVERY host in `groups['all_clusters']`
   and picks a working credential per host, in order: `iac` password
-  (`vault_user_iac_pam_password`) with sudo, `iac` key via the Keychain ssh-agent
-  with sudo, `root` password (`vault_user_root_pam_password`), then `root` key via
-  the Keychain ssh-agent. All key probes use `BatchMode`; root/iac KEY auth
-  always goes through the agent. `make ssh-agent-load` loads the PVE OS-user private keys;
+  (`vault_user_iac_pam_password`) with sudo, `iac` explicit private-key path
+  (`users.iac.ssh.private_key`), `iac` key via the Keychain ssh-agent fallback,
+  `root` password (`vault_user_root_pam_password`), `root` explicit private-key
+  path, then `root` key via the Keychain ssh-agent fallback. Key probes use
+  `BatchMode`/explicit identity files before the agent. `make ssh-agent-load` loads the PVE OS-user private keys;
   the private-key paths are recorded explicitly in `users.<id>.ssh.private_key`
   per host. A host with no working credential fails loudly. The chosen
   bootstrap vars are injected with `add_host`, so `bootstrap.yml` can create the
@@ -139,21 +143,20 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   from the static inventory. Never target a dynamic-only group: it forces either
   an empty-group declaration in the inventory or a `--syntax-check`
   "Could not match supplied host pattern" warning.
-- **Single-host bootstrap** targets the probed host by name, with a safe
-  default — `hosts: "{{ bootstrap_host | default(groups['<group>'] | default([]) | first | default('', true)) }}"` —
-  and `make <target> HOST=<name>` passes `-e bootstrap_host=<name>`.
-- **Multi-host bootstrap** targets the real inventory group. `add_host` only
-  injects the probed identity/vars onto a host already present in the inventory;
-  it never creates a play target.
+- **PVE bootstrap** keeps the probe on `hosts: localhost` (`connection: local`)
+  and lets the action play target the real `all_clusters` group. `make bootstrap` /
+  `make pve` / `make deploy` accept `HOST=<name[,name]>`, which the Makefile
+  passes as `--limit '<HOST>:localhost'`; there is no `bootstrap_host` variable.
+  `add_host` only injects the probed identity/vars onto an inventory host; it
+  never creates a play target.
 
 ## Standard users (PVE host)
 
 - **Standard users (Ansible side, PVE host)**: the `iac` automation user
   (always, key-first, NOPASSWD sudo; a password is generated only when no iac
-  public key is set). Its public key is REQUIRED while
-  `sshd.PasswordAuthentication` is `no` — hardening would otherwise leave the
-  user unreachable; with `yes` the key is optional and password login is the
-  fallback. `iac` is the ONE automation account: Ansible (config management)
+  public key is set). Its public key is REQUIRED by the role preflight
+  unconditionally; password login (`sshd.PasswordAuthentication: yes`) is an
+  additional path, not a replacement for the key. `iac` is the ONE automation account: Ansible (config management)
   and Terraform (bpg provider node access: exec/sftp for snippets, disk import
   and image preparation) both use it, so there is one UID, one key and one
   sudoers entry — NEVER root. An `admin` user (password sudo) exists when
@@ -161,7 +164,7 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   gets a password (generated when empty) plus any configured key — and a
   **root SSH key** (`users.root.ssh.public_key`, key-only root). Root key login
   is governed by `sshd.PermitRootLogin` in `host_vars/<host>/main.yml`
-  (`prohibit-password` default | `no`): with `no`, root SSH is disabled, the
+  (`no` default | `prohibit-password`): with `no`, root SSH is disabled, the
   root key is NOT installed, and a configured root key triggers a warning (root
   stays reachable via console/sudo). The `iac` automation account gets **both**
   SSH restriction layers: `restrict` on its authorized_keys entry (key-level:
@@ -170,7 +173,8 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   `AllowAgentForwarding` / `AllowTcpForwarding` / `X11Forwarding` /
   `PermitUserRC` all `no`; user-level, covers future keys too). No `from=` pin
   (the control-node address is not fixed). `admin`/root stay interactive.
-  Ansible (pipelining, no PTY) and the bpg provider (exec/sftp) are unaffected.
+  Ansible (pipelining and `usetty = False` in `ansible.cfg`, so no PTY) and the
+  bpg provider (exec/sftp) are unaffected.
   The iac/admin users use the **UID:GID allocation scheme** (fixed numeric
   identities, kept explicit in `host_vars/<host>/main.yml` as
   `users.admin.uid`/`users.admin.gid` (default 5000) and
@@ -200,8 +204,9 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   selects the idempotent modules applied over SSH by `make configure`, and each
   module has its own mapping merged with `group_vars/vms/<module>.yml`.
 - Guest module knobs also use raw upstream fields where they map to one:
-  - `network.extra_nics[]`: netplan/PVE NIC fields `set-name`, `macaddress`,
-    optional `vlan-id` (instead of `name`/`mac`/`id`).
+  - `network.extra_nics[]`: netplan/PVE NIC fields `set-name`, `macaddress`
+    (VLAN tagging is configured on the Terraform side via `netN.tag`, not in the
+    guest layer).
   - `zfs`: `zfs_arc_max` (raw ZFS module parameter), `datasets[].{name,
     properties}` (raw dataset names and ZFS properties), `services`.
   - `samba`: raw smb.conf-style `shares[].options[].{key,value}`, account
@@ -209,7 +214,19 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   - `exporters.zfs.web.listen-address` mirrors the zfs_exporter raw CLI flag
     `--web.listen-address`; `smartctl` textfile timer is always installed.
   - `honk` fields are project application extensions around the honk-core
-    service/config templates.
+    service/config templates. `honk.geodata_base_url` has no group default and
+    must be set explicitly per guest when `honk` is listed in `modules`; it is
+    the base URL the role appends `/geosite.dat` and `/geoip.dat` to.
+    `honk.asset_url` can be overridden per guest to a GitHub mirror/release
+    proxy in restricted networks (the download uses a 120 s timeout).
+  - `houston`: `houston.repo_url` and `houston.key_url` default to the 45Drives
+    repository/key and can be overridden per guest for a reachable mirror or
+    proxy.
+  - `zfs` and `gpu` read the live `uname -r` and require kernel headers for that
+    kernel. If the Debian archive no longer carries the running image kernel's
+    headers package, `zfs` installs the current `linux-image-amd64` +
+    `linux-headers-amd64` and reboots the guest once; `gpu` installs the same
+    packages and reports that the driver activation reboot also switches kernel.
 - Guest `sshd` in `group_vars/vms/main.yml` uses the raw `sshd_config`
   directives `PermitRootLogin`, `PasswordAuthentication`,
   `KbdInteractiveAuthentication`, applied to `/etc/ssh/sshd_config.d/`.
@@ -220,7 +237,8 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   `dispatch_secrets` / `store_secret` tasks)**: parameterized
   secret provisioning (the per-host encrypted `host_vars/<host>/vault.yml`);
   generates missing secrets with openssl on the control node, never rotates
-  existing values, and prints generated secrets at run end. **Vault-key naming
+  existing values, and stores them in the vault (read with `make view`; no
+  generated-secrets summary is printed). **Vault-key naming
   (MANDATORY)**: every vault key is prefixed `vault_`, including the per-host
   auto-generated OS-user passwords. Vault keys are therefore
   `vault_user_admin_pam_password` / `vault_user_iac_pam_password` (per-host,
@@ -238,11 +256,16 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 
 - **PVE RBAC (Ansible-owned)**: the host role's `rbac` slice owns ALL PVE-side
   RBAC on day-0: (a) the **`iac@pve` bootstrap API token**, granted a
-  least-privilege **custom role** (`TerraformProvisioner`): all VM.* +
-  Datastore.* + `Sys.Audit`, plus the PVE 9 privileges the bpg provider needs
-  to create VMs: `SDN.Audit`/`SDN.Use` (attach a bridge), `Sys.Modify` (set the
-  VM `tags`, i.e. the typed `role-`/`env-` dimensions), and
-  `Mapping.Audit`/`Mapping.Use` (PCI passthrough resource mappings).
+  least-privilege **custom role** (`TerraformProvisioner`) whose explicit
+  `pve_api_privs` list in `roles/host/vars/main.yml` is: `VM.Allocate`,
+  `VM.Audit`, `VM.Backup`, `VM.Clone`, `VM.Config.CDROM`, `VM.Config.CPU`,
+  `VM.Config.Cloudinit`, `VM.Config.Disk`, `VM.Config.HWType`, `VM.Config.Memory`,
+  `VM.Config.Network`, `VM.Config.Options`, `VM.Console`, `VM.GuestAgent.Audit`,
+  `VM.GuestAgent.Unrestricted`, `VM.Migrate`, `VM.PowerMgmt`,
+  `VM.Snapshot`, `VM.Snapshot.Rollback`, `Datastore.Allocate`,
+  `Datastore.AllocateSpace`, `Datastore.AllocateTemplate`, `Datastore.Audit`,
+  `Mapping.Audit`, `Mapping.Use`, `SDN.Audit`, `SDN.Use`, `Sys.Audit`,
+  `Sys.Modify` (not all Datastore.* privileges).
   `VM.Monitor` does not exist in PVE 9. The provider manages no RBAC, so no
   `Permissions.Modify` is needed), whose secret is persisted to the gitignored
   `terraform/envs/<unit>/ansible.auto.tfvars`; and (b) the operator
@@ -313,9 +336,9 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   the PVE enums), plus top-level `theme` (`auto | light | dark`). Proxmox VE
   stores the color theme per browser (`PVEThemeCookie`), so `theme` is
   validated and recorded only; select it in the Web GUI under *My Settings*.
-  The role falls back to `theme: dark`, `language: en`, `console: xtermjs`,
-  `keyboard: en-us` (`group_vars/all/datacenter.yml`) when the mapping is
-  absent.
+  `theme` defaults inline to `dark` (it is not in
+  `group_vars/all/datacenter.yml`); the other datacenter fallbacks live in the
+  committed group vars/role defaults when the mapping is absent.
 
 ## Host networking
 
@@ -324,16 +347,18 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   `bridge-vlan-aware`, `bridge-vids`, `address`, `gateway`,
   `vlan-raw-device`, `vlan-id`); empty `interfaces` keeps the current file and
   only makes existing `vmbr*` bridges VLAN-aware (re-rendered idempotently).
-  Applying a changed file is guarded by `ifquery` and a dead-man switch; the
-  operator reloads from the console or at reboot — NEVER mid-play (that would
-  drop the SSH session).
+  Applying a changed file is guarded by `ifquery`, a dead-man switch and an
+  async `ifreload -a`; if the management connection drops, the role waits for
+  it to return and only then cancels the dead-man switch. Uplinks are emitted
+  as `inet manual` stanzas without `auto`, so unused or absent NIC entries do
+  not block `vmbr0` at boot.
 
 ## Deferred features (reserved slices, NOT implemented)
 
 - **Deferred PVE features (extension interface reserved, NOT implemented)**:
   cluster / multi-node / corosync / Ceph / HA groups / watchdog (IPMI/NMI).
-  The host role documents the reserved tags and the add-one-import wiring so
-  they can be introduced later without restructuring. ZFS is NOT managed on the
+  The ideas live only in `docs/design-pve-ha.md` (no reserved slices are wired
+  in the host role). ZFS is NOT managed on the
   PVE host in this operator's default setup (the storage VM `storage-1`
   owns it via HBA passthrough); the only supported PVE-host ZFS usage is the
   opt-in ZFS-backed PBS datastore (`pbs_datastore.fs: zfs`).
@@ -345,11 +370,16 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   their own devices (HAOS integration, TrueNAS UI/API, manual RPi config) and
   connect to the master over TCP 3493 with the low-privilege `slave` account
   defined in `upsd.users`. The shared `vault_nut_slave_password` is
-  auto-generated, stored in the encrypted vault, and printed at the end of the
-  run so operators can distribute it to slaves. Operator knobs use raw
+  auto-generated and stored in the encrypted vault (read it with `make view` to
+  distribute it to slaves; no summary is printed). Operator knobs use raw
   ups.conf/upsmon.conf keys: `nut.driver`, `nut.port`, `nut.desc`, `nut.ups`,
   `nut.default.battery.charge.low`, `nut.override.battery.charge.low` and the
-  `nut.enabled` gate.
+  `nut.enabled` gate. On Debian 13 NUT runs the driver as
+  `nut-driver@<ups>.service`; after installing NUT the role reloads and
+  triggers the USB udev rules so the `nut` group can open the UPS (the device
+  permissions are not updated for an already-attached USB device otherwise),
+  starts the driver if it is not active, and restarts it when `ups.conf`
+  changes.
 
 ## Package mirror & apt sources (PVE host)
 
@@ -390,7 +420,11 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
 - **PBS (backup)**: Proxmox Backup Server runs **locally on the PVE host**
   (host role pbs slice). PBS runs **only** when a datastore is configured.
   Default datastore path is `/mnt/pbs_datastore`; `pbs_datastore.fs` (default
-  `ext4`, allowed `ext4`/`xfs`/`zfs` — asserted) selects the backing model:
+  `ext4`, allowed `ext4`/`xfs`/`zfs` — asserted) selects the backing model.
+  When the path already holds a PBS datastore (`.chunks` directory, e.g. after
+  a host reinstall), the role registers it with `--reuse-datastore true` so
+  existing backups are preserved; a non-empty path without a datastore is still
+  rejected by PBS rather than overwritten.
   `ext4`/`xfs` are block-device filesystems enabled by `pbs_datastore.device_id`
   (the stable `/dev/disk/by-id` name — never the filesystem UUID, which changes
   on `mkfs`) and mounted by that by-id path via fstab
@@ -410,7 +444,8 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
     the Terraform backup job's `prune-backups` step fails the whole job when
     the storage identity lacks it (`DatastoreBackup` only allows backup/
     restore). Its password is auto-generated into `host_vars/<host>/vault.yml`
-    (`vault_pbs_backup_password`) and printed at run end.
+    (`vault_pbs_backup_password`) and read with `make view` (no generated-secrets
+    summary is printed).
   - **PVE-side storage registration is Ansible** (host role pbs slice): the
     local PBS datastore is registered AUTOMATICALLY as PVE storage id
     `pbs-local` (`pbs_local_storage_id`), fingerprint read from the local PBS

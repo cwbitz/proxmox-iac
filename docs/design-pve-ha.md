@@ -2,9 +2,9 @@
 
 > **STATUS: DESIGN ONLY — NOT IMPLEMENTED.**
 > This document is the decided roadmap for real HA across multiple PVE hosts.
-> Nothing here is implemented yet; the reserved slices `cluster` / `ceph` /
-> `ha` / `watchdog` stay documented-but-inert in `roles/host/tasks/main.yml`. The
-> AGENTS.md "Roadmap / Future Work" section carries the short version.
+> Nothing here is implemented yet; the reserved slice names `cluster` / `ceph` /
+> `ha` / `watchdog` exist only in this design document (not wired in the host
+> role). The AGENTS.md "Roadmap / Future Work" section carries the short version.
 
 ## 1. Goals / Non-Goals
 
@@ -46,8 +46,9 @@ These are independent axes and are deliberately phased (below).
 
 ### Already multi-node-ready (works today)
 
-- **Inventory**: `ansible/inventory/hosts.yml` already nests hosts under a `pve`
-  group; adding `pve-node-2` is an append. The Ansible role already runs
+- **Inventory**: `ansible/inventory/hosts.yml` nests hosts under an
+  `all_clusters` parent and a cluster group such as `pve_cluster_1`; adding
+  `pve-node-2` to that cluster group is an append. The Ansible role already runs
   per-host; per-host values are already factored into
   `host_vars/<host>/main.yml` + the per-host encrypted `vault.yml`
   (`iac`/`admin` users, the fixed 5000:5000 / 6000:6000 UID:GID scheme,
@@ -64,8 +65,8 @@ These are independent axes and are deliberately phased (below).
 - **Images per node**: each node downloads/caches the base images it needs
   itself (no shared PVE template), prepared on the host when the image is an
   archive.
-- **Reserved slice wiring**: `roles/host/tasks/main.yml` documents the `cluster` /
-  `ceph` / `ha` / `watchdog` tags and the add-one-import extension pattern.
+- **Reserved slice names**: `cluster` / `ceph` / `ha` / `watchdog` are reserved
+  in this design only; the host role has no such slices wired yet.
 
 ### Missing / single-node assumptions to remove
 
@@ -91,7 +92,8 @@ These are independent axes and are deliberately phased (below).
 Add a second PVE host purely for **capacity + per-VM placement**. No corosync,
 no live migration, no self-heal.
 
-- Add the host under `pve:` in `ansible/inventory/hosts.yml`.
+- Add the host under the cluster group (for example `pve_cluster_1`) in
+  `ansible/inventory/hosts.yml`.
 - Copy `host_vars/example/` -> `host_vars/pve-node-2/` (`main.yml` + encrypted
   `vault.yml`), assign its UIDs/keys/IP.
 - Images are downloaded/cached and imported by Terraform per node (no shared
@@ -104,8 +106,8 @@ no live migration, no self-heal.
   the right user per host.
 
 Expected result: two independent PVE hosts, each with its own fleet slice, one
-Terraform state, per-node template clones. VM count and placement flexibility
-double; nothing is HA yet.
+Terraform state, per-node image imports (no template clones). VM count and
+placement flexibility double; nothing is HA yet.
 
 ### Phase 1 — `cluster` slice (corosync / `pvecm`)
 
@@ -186,7 +188,7 @@ documented fallback only.
 
 - **One playbook per concern**: cluster formation gets its own
   `pve-cluster.yml`; the per-host `site.yml` role stays unchanged except the
-  reserved slices being filled in later. Do NOT fold cross-host ordering into
+  future reserved slice names being filled in later. Do NOT fold cross-host ordering into
   the per-host role.
 - **Gates default-off**: `cluster_mode_enabled`, and later HA/ceph toggles,
   mirror the existing `pbs_datastore.device_id` pattern (skip unless set).
