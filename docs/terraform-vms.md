@@ -11,16 +11,22 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   `vmid`, `node`, `cores`, `memory`, `balloon`, `scsihw`, `scsi0` (`storage`,
   `size`, `discard` `on|off`, `iothread`, `ssd`), `net0`..`net3` (`model`,
   `bridge`, `tag`, `mac`), `ipconfig0` (`ip`, `gw`), `nameserver`,
-  `searchdomain`, `ciuser`, `cipassword`, `sshkeys`, `ostype`, `bios`,
-  `machine`, `cpu`, `agent`, `onboot`, `startup` (`order=<n>`), `vga`,
-  `serial0`, `tpmstate0`, `tags`. Project-only extensions are `image`/`nixos`,
-  `groups`/`shell`, `uid`/`gid`, `iac_sshkeys`/`root_sshkeys`,
-  `PermitRootLogin`, `sshd_hardening_enabled`, `node_exporter`, `upgrade_*`,
-  `swap_size_gb`, `packages`, `extra_runcmd`, `secure_boot`, `passthrough`,
-  `hostpci`, `backup`/`backup_enabled`. `passthrough` entries with
+  `searchdomain`, `ostype`, `bios`, `machine`, `cpu`, `agent`, `onboot`,
+  `startup` (`order=<n>`), `vga`, `serial0`, `tpmstate0`, `tags`. Guest-wide
+  settings are all defaults inside `vm_defaults` (timezone, NTP, mirrors,
+  user/identity `users` — `admin.username` / `password` / `ssh.public_key` /
+  `uid`/`gid`/`groups`/`shell`, `root.password`/`ssh.public_key` — and `sshd`
+  raw `PermitRootLogin` / `PasswordAuthentication` /
+  `KbdInteractiveAuthentication`, plus nameserver,
+  searchdomain, vga, serial0, node_exporter, upgrade_*, swap_size_gb). A VM
+  overrides only the fields it needs under `vms.<name>` with the same key path;
+  scalar values replace, nested maps (`users`, `sshd`, `vm_mirrors`) merge
+  field-by-field. Project-only extensions are `image`/`nixos`, `packages`,
+  `extra_runcmd`, `secure_boot`, `passthrough`, `hostpci`,
+  `backup`. `passthrough` entries with
   `kind = "usb"` are soft-gated against the generated `usb_mappings`: a USB
   mapping that is absent from the table (never registered, or removed because
-  the device was undeclared / `usb_passthrough.enabled: false`) drops the `usb`
+  the device was undeclared / `datacenter.resource_mappings.usb.enable: false`) drops the `usb`
   entry from the VM instead of failing the plan; a retained mapping for an
   unplugged declared device stays attached for runtime hotplug. PCI entries
   remain strict.
@@ -35,35 +41,45 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   as the VM disk. The per-node topology is NOT
   hand-written: the host role's **base slice** generates the gitignored
   `terraform/envs/<unit>/inventory.auto.tfvars` (auto-loaded by Terraform) from the PVE
-  inventory (`ansible_host`, per-host `storage`), so Ansible stays the
-  single source for host/storage and the operator never restates it. On the
-  Ansible side the VM-disk storage is the per-host `storage`
+  inventory (`ansible_host`, per-host `datacenter.storage.vm_disks`), so Ansible
+  stays the single source for host/storage and the operator never restates it.
+  On the Ansible side the VM-disk storage is `datacenter.storage.vm_disks`
   (`host_vars/<host>/main.yml`, REQUIRED, no default). VM disk storage resolves
   as `vms.<name>.scsi0.storage` > `nodes.<node>.storage` (both empty =
   error). The image catalog declares how each image is obtained: `method =
   "import"` (uncompressed qcow2 -> `disk.import_from`) or `method = "iso"`
   (`disk.file_id`, with `prepare = "xz"` | `"tar-qcow2"` done on the host, or
-  `"none"` for a prebuilt NixOS image). Shared cloud-init user defaults are the
-  top-level `ciuser` / `cipassword` / `root_password` (all `sensitive`; empty =
-  no admin user / no root password), the fixed `uid` / `gid`
-  (default 5000:5000 — the shared data identity, matching the host
-  `uid`/`gid`) and the `vm_defaults` object (`groups`
-  / `shell` / `sshkeys` / `iac_sshkeys` /
-  `root_sshkeys` / `PermitRootLogin` / `sshd_hardening_enabled` /
-  `nameserver` / `searchdomain` / `vga` / `serial0`). Each identity uses ONLY its own explicitly configured key
-  (`sshkeys` for admin, `iac_sshkeys` for the `iac`
-  automation account, `root_sshkeys` for root) — there is NO
-  admin->root fallback; a missing key is not installed and a `check` warns when
-  hardening (key-only login) is enabled without it.
-  Each VM may override any of them per-VM (`ciuser` / `cipassword` /
-  `root_password` / `uid` / `gid` / `groups` / `shell` /
-  `sshkeys` / `iac_sshkeys` / `root_sshkeys` /
-  `PermitRootLogin` / `sshd_hardening_enabled` / `nameserver` /
-  `searchdomain` / `vga` / `serial0`). `groups` / `shell` default per OS family (sudo/wheel;
-  `/bin/sh` for FreeBSD). The node module renders a per-OS-family cloud-init
-  user-data (`modules/node/user_data/<os>.yaml.tftpl`) that carries the whole
-  first-boot bootstrap (timezone / NTP / mirror / packages / qemu-guest-agent /
-  a one-time machine-id) plus users/keys/hardening; FreeBSD instead uses nuageinit with a
+  `"none"` for a prebuilt NixOS image). Shared guest defaults live in the
+  `vm_defaults` object: `timezone`, `ntp_servers`, `vm_mirrors` (package /
+  docker_registry / github), `users` (shared iac schema: `admin.username` /
+  `password` / `ssh.public_key`, `root.password` / `ssh.public_key`; empty
+  `admin.username` = no admin user, empty `root.password` = no root password;
+  `admin.uid`/`admin.gid` default 5000:5000 — the shared data identity,
+  matching the host `uid`/`gid`; Linux cloud-init families create/update the
+  admin's primary group with `gid` in `bootcmd` and create the user with that
+  `primary_group` + `uid`; FreeBSD applies `uid`/`gid` in `runcmd` via `pw`
+  after nuageinit creates the user; Windows cloudbase-init has no POSIX
+  uid/gid and ignores them; `os = "none"` has no cloud-init at all),
+  `nameserver`, `searchdomain`, `vga`, `serial0`, `node_exporter`, `upgrade_*`
+  and `swap_size_gb`. Terraform does
+  NOT create the `iac` automation account: each iac project provisions its own
+  guest account. `sshd` is set per VM (`vms.<name>.sshd`), not as a fleet
+  default: `PermitRootLogin` (`yes` | `prohibit-password` | `no`) /
+  `PasswordAuthentication` / `KbdInteractiveAuthentication`. Each identity uses
+  ONLY its own explicitly configured key (`users.admin.ssh.public_key` for
+  admin, `users.root.ssh.public_key` for root) — there is NO admin->root
+  fallback; a missing key is not installed and a `check` warns when the sshd
+  policy (key-only login) is active without it. Each VM may override the other
+  defaults per-VM with the same key path under `vms.<name>` (`timezone`,
+  `ntp_servers`, `vm_mirrors`, `users.<role>.<field>`, `sshd.<directive>`,
+  `nameserver`, `searchdomain`, `vga`, `serial0`); nested maps merge
+  field-by-field so only
+  the specified leaves change. `groups` / `shell` default per OS family
+  (sudo/wheel; `/bin/sh` for FreeBSD). The node module renders a per-OS-family
+  cloud-init user-data (`modules/node/user_data/<os>.yaml.tftpl`) that carries
+  the whole first-boot bootstrap (timezone / NTP / mirror / packages /
+  qemu-guest-agent / a one-time machine-id) plus users/keys/hardening; FreeBSD
+  instead uses nuageinit with a
   v2 network-config. The machine-id is reset ONCE via a guard file outside
   `/var/lib/cloud`; NEVER truncate `/etc/machine-id` on every boot — an
   empty/changing machine-id makes cloud-init treat each boot as a new instance
@@ -74,8 +90,9 @@ import, cloud-init user-data and per-VM backup jobs. Layout/state design:
   `backup = { storage, schedule?, mode?, compress?, prune-backups? }` (raw PVE
   retention keys `keep-daily`/`keep-weekly`/`keep-monthly`) and created by
   Terraform (`proxmox_backup_job`); a fleet-wide `vm_backup_defaults` (default
-  `enabled=false`) can auto-add every VM, with per-VM `backup_enabled=false` as
-  the opt-out. Terraform NEVER clones; before creating a VM it runs
+  `enable=false`) can auto-add every VM without an explicit `backup` block.
+  Omitting both `backup` and the fleet default means no backup job.
+  Terraform NEVER clones; before creating a VM it runs
   `terraform_data.image_precheck` (asserts the image storage exposes `Import` and
   the host has `qemu-img`) and, for archives, `terraform_data.image_prepare`
   (untar/convert/xz on the host, via the `iac` user, host from
@@ -127,7 +144,7 @@ creation. Two independent knobs:
 
 Because the resource ignores `started` after creation (a static
 `ignore_changes` entry, so it applies to every VM), a VM started or stopped by
-hand — in the UI or with `qm start/stop` — is left alone by `make create`. A
+hand — in the UI or with `qm start/stop` — is left alone by `make fleet`. A
 rebuild (`vmid`/image change) applies `started` again, as creation.
 
 Use `onboot = false` + `started = "ignored"` for a VM the operator switches on
@@ -154,7 +171,7 @@ Terraform's control.
 - **One definition, no duplicate lists**: a tag exists because a
   `vms.<name>.tags` entry declares it; Terraform holds no name list, and Ansible
   and Terraform never share a hand-maintained tag table. Presentation lives in
-  Ansible only (`datacenter.tag-style` in `host_vars/<pve-host>/main.yml`, see
+  Ansible only (`datacenter.options.tag-style` in `host_vars/<pve-host>/main.yml`, see
   `docs/ansible-pve.md`): it colors the tags you curate and leaves every other
   tag on PVE's text-derived color, so adding a tag costs zero Ansible edits and
   forgetting a color is cosmetic, never an error.
@@ -173,7 +190,7 @@ Terraform's control.
   path/pool-based, and PVE cannot select backup guests by tag at all. So a tag
   earns its place only if it splits the fleet into groups a human filters by.
 - **GUI styling is Ansible-owned**: the host role's `datacenter` slice writes
-  `tag-style` into `/etc/pve/datacenter.cfg` from the per-host `datacenter.tag-style`
+  `tag-style` into `/etc/pve/datacenter.cfg` from the per-host `datacenter.options.tag-style`
   knob (`host_vars/<pve-host>/main.yml`). `shape=full` is deliberate: a dot-only
   (`circle`) encoding cannot be read in both the light and the dark GUI theme — a dot needs
   >=3:1 contrast against `#fff` **and** against the dark UI background, which
@@ -237,21 +254,27 @@ Terraform's control.
   `nodes.<node>.storage`). The config MUST set `hostname: <vm_name>` explicitly
   (custom user-data overrides the PVE-injected local-hostname). PVE raw
   `ipconfig0`/`nameserver`/`searchdomain` stay inline on the VM resource. Debian/
-  Kali templates create the `admin` user (`ciuser` / `cipassword`, empty => no
-  admin user), the `iac` automation user (uid/gid 6000, NOPASSWD sudo, when
-  `iac_sshkeys` is set; this `iac` user is rendered only for the Debian/Kali
-  families) AND root (`root_password` + the resolved root key), with
-  `disable_root: false`, and set `ssh_pwauthentication` off via the same
-  key-only sshd hardening. The root SSH login policy is
-  `vm_defaults.PermitRootLogin` / per-VM `PermitRootLogin`
-  (`prohibit-password` default | `no`); with `no`, root's authorized key is not
-  written (root password, if any, stays console-only). `ciuser`/`cipassword`/
-  `root_password` and the root/admin/iac keys are Terraform-only and fully
-  decoupled from the PVE host's `users` in Ansible. sshd hardening is applied
-  only when the VM has at least one authorized key (admin, root or the iac key
-  on families that carry it) AND the VM's effective `sshd_hardening_enabled` is
-  true. This is the ONLY
-  place VM users/hardening are configured — never in an image build.
+  Kali templates create the `admin` user (`vm_defaults.users.admin.username` /
+  `password`, empty => no admin user) AND root
+  (`vm_defaults.users.root.password` + the resolved root key), with
+  `disable_root: false`, and apply the VM's per-VM `sshd` policy. The admin
+  account uses `users.admin.uid`/`gid`: Linux cloud-init templates pre-create
+  or update the admin group with `gid` in `bootcmd` and set
+  `primary_group: <admin>` on the user; FreeBSD's nuageinit has no numeric
+  uid/gid field, so the template's `runcmd` applies `pw groupmod/groupadd`,
+  `pw usermod -u/-g`, and chowns the home directory. Windows uses Windows SIDs
+  (cloudbase-init cannot set POSIX uid/gid), and `os = "none"` has no
+  cloud-init. The root SSH
+  login policy is `vms.<name>.sshd.PermitRootLogin` (`yes` | `prohibit-password`
+  | `no`); with `no`, root's authorized key is not written and root's password,
+  if any, stays console-only; with `yes`, root password login is allowed. The
+  Terraform does NOT create the `iac` account — each iac project creates its own
+  automation account. The `users` passwords and the root/admin keys are
+  Terraform-only and fully decoupled from the PVE host's `users` in Ansible.
+  The sshd policy (`PermitRootLogin` / `PasswordAuthentication` /
+  `KbdInteractiveAuthentication`) is applied only when the VM has at least one
+  authorized key (admin or root). This is the ONLY place VM users/hardening are
+  configured — never in an image build.
   - **Per-instance `extra_runcmd`**: `vms.<name>.extra_runcmd` (optional
     `list(string)`) appends ad-hoc first-boot shell commands to the base
     template's `runcmd` **inside the same cloud-config document** (wrapped in
@@ -300,8 +323,10 @@ Terraform's control.
     All plaintext/PBKDF2/OpenBao transitions are verified (see
     `docs/runbooks.md`).
     **Terraform** has no client-side encryption and relies on a remote backend
-    with encryption at rest. `ciuser`/`cipassword`/`root_password` stay
-    `sensitive` (display redaction only). **Passwords are hashed before reaching
+    with encryption at rest. `vm_defaults.users.admin.password` and
+    `vm_defaults.users.root.password` stay redacted in plan/apply output via
+    `sensitive()` (display redaction only; values are plaintext in gitignored
+    tfvars and state). **Passwords are hashed before reaching
     the cloud-init snippet** for cloud-init/nuageinit families:
     `modules/node/scripts/hash_password.py` computes a deterministic-salt
     SHA-512 crypt hash at plan time (needs `python3` + `openssl`) and the
@@ -347,8 +372,9 @@ Terraform's control.
   content; PVE download-url rejects `.qcow2`/`.xz` names for iso content, so
   those files use `.img`. There is NO
   `virt-customize` / `qm template` / clone; the first-boot customization
-  (timezone / NTP / mirror / packages / qemu-guest-agent / a one-time machine-id) lives in
-  the per-OS-family cloud-init user-data. The family default package list is the
+  (timezone / NTP / mirror / packages / qemu-guest-agent / a one-time machine-id)
+  from `vm_defaults` (per-VM overrides under `vms.<name>`) lives in the
+  per-OS-family cloud-init user-data. The family default package list is the
   8 base tools (`wget` / `curl` / `sudo` / `vim` / `htop` / `rsync` /
   `qemu-guest-agent` / `ca-certificates`) only. Docker and its compose/builder
   CLI are operator-supplied on the VM; this project does not install or pin
@@ -366,14 +392,14 @@ Terraform's control.
   NixOS is the only image still built by Ansible
   (`make nixos-images`, `nixos_templates.yml`): it is COMPILED with
   nixos-generators inside a **dedicated, disposable builder LXC** on the PVE
-  host (`nixos_builder_*` knobs; the LXC template is chosen by PATTERN so no
+  host (`nixos.builder` knobs; the LXC template is chosen by PATTERN so no
   point-release is pinned), which keeps `/nix`, the `nixbld` users and the
   build off the hypervisor, bind-mounts `vm_image_iso_dir` (zero transfer) and
-  is destroyed after the build unless `nixos_builder_keep`. Nix +
+  is destroyed after the build unless `nixos.builder.keep`. Nix +
   `nixos-generators` are installed automatically INSIDE that container (no
   control-node Nix toolchain). Images land in `vm_image_iso_dir` for Terraform
   import. TWO modes: the **shared fallback**
-  (`vms.<name>.image = "nixos-generic"`, one image from the `nixos_templates`
+  (`vms.<name>.image = "nixos-generic"`, one image from the `nixos.templates`
   shared flake output) and a **dedicated per-VM image** declared with the
   first-class `vms.<name>.nixos = { packages }` block (image
   `<name>.img`, built from the generated bridge
@@ -384,7 +410,7 @@ Terraform's control.
   cannot see it); the playbook copies the shipped flake (`ansible/nix-flake`,
   nixpkgs pinned to `nixos-unstable`) into the container and builds
   `path:/root/nix-flake/nix-flake#<attr>`
-  (`nixos_templates[].attr`, default `template`; the bare name under
+  (`nixos.templates[].attr`, default `template`; the bare name under
   `nixosConfigurations`). No sshd hardening / users / password
   in any image — those belong to the Terraform cloud-init user-data at VM
   creation.
@@ -405,7 +431,7 @@ Terraform's control.
   qdisc/softnet, sysctl/sockstat and the whole `tcpstat` row) — the package
   ships them disabled — and the guest upgrade-policy script carries every
   non-textfile flag through when it rewrites the textfile arg. The PVE
-  host's own node_exporter stays Ansible-owned (`install_node_exporter`). The
+  host's own node_exporter stays Ansible-owned (`monitoring.node_exporter.enable`). The
   NixOS image **pins node_exporter's single listen address** to the VM's static
   address (the `ipconfig0.ip` source of truth, carried through the generated
   Terraform→Nix bridge as `ip`): no `0.0.0.0` listener. A DHCP VM has nothing to

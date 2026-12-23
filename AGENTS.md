@@ -99,30 +99,43 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   blanket `pve_` prefix** (the role only manages the PVE host, so there is no
   in-domain collision); prefix only to avoid a real collision with a Terraform
   variable name. Terraform's VM-fleet shared defaults live in the `vm_defaults`
-  object; its PVE connection settings are `insecure`, `api_token`, `endpoint`
+  object (guest identities and sshd policy in its `users` / `sshd` nested
+  maps); its PVE connection settings are `insecure`, `api_token`, `endpoint`
   and `nodes` (no `proxmox_*`/`pve_*` prefix).
 - **Operator schema mirrors raw upstream PVE field names/tree**: PVE-backed
   operator keys use the actual PVE API / `/etc/pve` / pvesh config field names
   and hierarchy — never collection/module aliases or flattened project names.
-  Examples: host users (`users.<id>.userid`, `enable`, `roleid`), sshd
-  (`sshd.PermitRootLogin`, `PasswordAuthentication`,
-  `KbdInteractiveAuthentication`), datacenter options (`datacenter.language`,
-  `console`, `keyboard`, `tag-style.shape`/`ordering`/`color-map`), host storage
-  (`storage`), network (`interfaces` with `iface`, `bridge-ports`,
-  `bridge-vlan-aware`, `bridge-vids`, `address`, `gateway`, `vlan-raw-device`,
-  `vlan-id`), NUT (`nut.driver`, `port`, `desc`, `ups`,
-  `default.battery.charge.low`, `override.battery.charge.low`), PCI mappings
-  (`pcie_passthrough.devices[].{id,map.id,map.path}`), USB mappings
-  (`usb_passthrough.devices[].{id,map.id,map.path,description}`), and VM config (`vmid`,
+  Examples: PVE datacenter (`datacenter.options.{console,keyboard,tag-style.color-map}`,
+  `datacenter.permissions.users.<id>.{userid,enable,acl}`,
+  `datacenter.resource_mappings.pci`/`usb` with `id`/`map.id`/`map.path`,
+  `datacenter.storage.vm_disks`), Web UI (`webui.{language,theme}`), OS users
+  (`users.<id>.ssh`, `uid`/`gid`/`groups`, `users.admin.username`), host system
+  (`system.timezone`, `system.sshd.{PermitRootLogin,PasswordAuthentication,KbdInteractiveAuthentication}`,
+  `system.apt.{debian.uri,pve-enterprise.enable,pve-no-subscription.enable,pbs-no-subscription.enable}`,
+  `system.subscription_nag`, `system.packages`, `system.upgrade.*`,
+  `system.kernel.{iommu,kvm}`), host network (`host_network.interfaces` with
+  `iface`, `bridge-ports`, `bridge-vlan-aware`, `bridge-vids`, `address`,
+  `gateway`, `vlan-raw-device`, `vlan-id`), NUT (`nut.driver`, `port`, `desc`,
+  `ups`, `default.battery.charge.low`, `override.battery.charge.low`),
+  monitoring (`monitoring.node_exporter.enable`, `monitoring.pve_exporter.enable`),
+  PBS (`pbs.datastore.{device_id,path,fs,format,format_force,gc-schedule}`,
+  `pbs.verification.{id,schedule,outdated-after}`), NixOS images
+  (`nixos.templates`, `nixos.builder.*`), and VM config (`vmid`,
   `node`, `cores`, `memory`, `balloon`, `scsihw`, `scsi0`, `net0`..`net3`,
-  `ostype`, `ipconfig0`, `nameserver`, `searchdomain`, `ciuser`, `cipassword`,
-  `sshkeys`, `bios`, `machine`, `cpu`, `agent`, `onboot`, `startup`, `tags`,
-  `vga`, `serial0`, `tpmstate0`). Internal role/stack adapters may translate
+  `ostype`, `ipconfig0`, `nameserver`, `searchdomain`, `bios`, `machine`, `cpu`,
+  `agent`, `onboot`, `startup`, `tags`, `vga`, `serial0`, `tpmstate0`). Guest
+  cloud-init identities follow the shared iac `users` schema under
+  `vm_defaults.users` (`admin.username`/`password`/`ssh.public_key` plus
+  `uid`/`gid`/`groups`/`shell`, `root.password`/`ssh.public_key`). Terraform
+  does not create the `iac` account; each iac project provisions its own. Each
+  VM sets its own `sshd` (`PermitRootLogin` `yes`/`prohibit-password`/`no`,
+  `PasswordAuthentication`, `KbdInteractiveAuthentication`) and may override
+  other defaults under `vms.<name>`. Internal role/stack adapters may translate
   these to provider/module arguments. Keep only structural/project-only
   containers, enable gates, cross-resource derivations and project controls
-  outside that rule (e.g. `is_test_host`, `theme`, `vm_defaults`,
-  `vm_backup_defaults`, `image`/`nixos`, `backup`, `upgrade_*`,
-  `node_exporter`, `swap_size_gb`, `extra_runcmd`, `secure_boot`, `passthrough`,
+  outside that rule (e.g. `vm_defaults`,
+  `vm_backup_defaults`, `image`/`nixos`, `backup`, VM `upgrade_*`,
+  VM `node_exporter`, `swap_size_gb`, `extra_runcmd`, `secure_boot`, `passthrough`,
   `hostpci`, guest module `modules`), and document every extension in
   `docs/ansible-pve.md` / `docs/terraform-vms.md`.
 
@@ -146,10 +159,10 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
 ### Variable placement (`defaults/` vs `vars/`, operator knobs)
 
 - **Role `defaults/` vs `vars/` (placement convention)**: `roles/host/defaults/main.yml`
-  holds ONLY fallback values for **operator knobs** (extra packages, upgrade
-  behaviour, `nut_listen_ips`/`nut_config_group`, `interfaces`); UID/GID
-  defaults are inline in the role tasks and NUT defaults live in
-  `group_vars/all/nut.yml`. **Role-internal constants /
+  holds ONLY fallback values for **operator knobs** (`nut_listen_ips`,
+  `nut_config_group`); UID/GID defaults are inline in the role tasks and the
+  structured per-domain defaults live in `group_vars/all/<domain>.yml`.
+  **Role-internal constants /
   derived values** live in `roles/host/vars/main.yml` and are never
   operator-overridable: static presets / deployment-independent lookup tables
   (`package_repo_profiles`,
@@ -162,34 +175,32 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   PCIe/GPU passthrough devices + blacklist, per-host user/sshd settings) live in
   `host_vars/<host>/main.yml` (template under `host_vars/example/`); the
   **per-cluster policy** (`terraform_env`, `api_endpoint_*`,
-  `cluster_mode_enabled` / `cluster_mode_leader`) lives in that cluster's
+  `cluster_mode_enable` / `cluster_mode_leader`) lives in that cluster's
   `group_vars/pve_cluster_<N>/main.yml` (local only, `*.example` committed) and is
   read ONCE per unit — never per host; the committed
   `group_vars/all/main.yml` holds only the identity wiring, while the committed
   per-domain files (`group_vars/all/<domain>.yml`) own the nested operator
   defaults. The role MUST NOT restate their default values in `defaults/`. Every
   task that reads a role-facing knob supplies its own safe fallback inline
-  (`pcie_passthrough_enabled | default(false)`,
-  `vfio_blacklist_drivers | default([])`, `sshd_cfg.PermitRootLogin | default('no')`) or resolves it once via a task-level `set_fact` with a default
-  (e.g. `pbs_datastore_fs`), so the role still runs when the knob is absent.
+  (`datacenter_mappings_pci_enable | default(false)`,
+  `vfio_blacklist_drivers | default([])`, `sshd_cfg.PermitRootLogin | default('no')`)
+  or resolves it once via a task-level `set_fact` with a default, so the role
+  still runs when the knob is absent.
   **Nested operator domains**: knobs of one subsystem are grouped into a single
-  mapping in `host_vars/<host>/main.yml` (`nut`, `pbs_datastore`,
-  `pcie_passthrough`, `usb_passthrough`, `iommu`, `sshd`, `datacenter`, `interfaces`, `mirrors`)
+  mapping in `host_vars/<host>/main.yml` (`datacenter`, `webui`, `users`,
+  `system`, `host_network`, `monitoring`, `nut`, `pbs`, `nixos`)
   plus the user wiring (`users`) in `roles/users/defaults` and
   `group_vars/all/main.yml`. The committed
   `group_vars/all/<domain>.yml` owns that domain's fallbacks
   (`<domain>_defaults`), merges the operator mapping once (`<domain>_cfg =
   <domain>_defaults | combine(<domain> | default({}, true), recursive=True)`),
-  and maps the result back to the flat variable names the role reads; `mirrors`
-  has no fallback file and is validated (with the user mapping
-  domains) in `playbooks/validate_knobs.yml`.
-  Required inputs instead fail loudly via `assert`. Concretely, `timezone`
-  defaults to `UTC` (inline `timezone | default('UTC')`) and the base slice's
-  `time` task applies it to the PVE **host** OS; a per-host `timezone` in
-  `host_vars/<host>/main.yml` overrides the group value. VM guest timezones are
-  the separate Terraform `timezone` var (cloud-init, default `UTC`), NOT this
-  one. Rationale: one authoritative
-  source for operator settings, no duplicated default values.
+  and maps the result back to the flat variable names the role reads.
+  Required inputs instead fail loudly via `assert`. Concretely, `system.timezone`
+  defaults to `UTC` and the base slice's `time` task applies it to the PVE
+  **host** OS; a per-host `system.timezone` in `host_vars/<host>/main.yml`
+  overrides the group value. VM guest timezones are the separate Terraform
+  `timezone` var (cloud-init, default `UTC`), NOT this one. Rationale: one
+  authoritative source for operator settings, no duplicated default values.
 
 ### Vault files: quoting & null/empty handling (MANDATORY)
 
@@ -212,16 +223,18 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
 ## Commands (automation paths)
 
 - **Automation paths** are named end-to-end flows, one Make target each
-  (`pve`, `create`, `configure`, `deploy`), documented in
+  (`pve`, `fleet`, `configure`, `deploy`), documented in
   docs/runbooks.md -> Automation Paths. PVE-host and VM lifecycles are
-  decoupled: `pve` (Ansible: base + upgrade + NUT + PBS) runs before `create`
+  decoupled: `pve` (Ansible: base + upgrade + NUT + PBS) runs before `fleet`
   (Terraform: VMs + per-VM backup jobs); `configure` then applies the guest
-  runtime modules over SSH. `deploy` = `pve` + `create`. The Ansible half
+  runtime modules over SSH. `deploy` = `pve` + `fleet`. The Ansible half
   (`bootstrap`, `pve`, `deploy`, `nixos-images`) accepts `HOST=<name>`
   (comma-separated for several) and passes `--limit '<HOST>:localhost'`, so
-  `make deploy HOST=pve-1` reaches one PVE host while `create` still runs the
-  Terraform part; `hostkeys` follows the same selection. `CLUSTER=<name>`
-  (default `pve_cluster_1`) names the cluster: it selects both
+  `make deploy HOST=pve-1` reaches one PVE host while `fleet` still runs the
+  Terraform part; `hostkeys` follows the same selection. `configure` accepts
+  `HOST=<pve-host>` (all guests of those PVE hosts) and/or `VM=<guest>[,<guest>]`
+  (specific runtime-managed guests; e.g. `make configure VM=honk-prod-1`).
+  `CLUSTER=<name>` (default `pve_cluster_1`) names the cluster: it selects both
   `terraform/envs/<CLUSTER>/` and the Ansible inventory group
   `group_vars/<CLUSTER>/`, and `prep HOST=<host> CLUSTER=<cluster>` scaffolds a
   host into that cluster. `make install` is the single control-node dependency
@@ -232,10 +245,10 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   per behaviour: a rename replaces the old name in the same change instead of
   leaving an equivalent target or variable behind. `make help` lists only the
   operator's main path — `install`, `prep`, `key`, `edit`, `view`, the flows
-  `pve` / `create` / `configure` / `deploy`, and `help`; Terraform primitives
+  `pve` / `fleet` / `configure` / `deploy`, and `help`; Terraform primitives
   (`init`, `plan`, `destroy`, `restore`, `save`), one-shot administration and
   destructive targets stay runnable but hidden, documented in
-  docs/runbooks.md. Provisioning is `create` (Terraform); post-boot
+  docs/runbooks.md. Provisioning is `fleet` (Terraform); post-boot
   configuration is `configure` (Ansible) — not `provision` and not `config`.
 - Every SSH-consuming target is wrapped by the shared
   `scripts/run-with-ssh-agent.sh`: it sources the prepared agent (internal
@@ -311,13 +324,13 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
 - **PBS provider migration (TODO)**: evaluate moving PBS-side object
   management from Ansible CLI to a community PBS provider (`yavasura/pbs`):
   migrate **`pbs_user` (`backup@pbs`) + `pbs_acl` (DatastorePowerUser)**
-  first (non-destructive), optionally `pbs_datastore` registration. Keep
+  first (non-destructive), optionally `pbs` datastore registration. Keep
   OS-level work (datastore device mount/fstab, systemd services) and the
   PVE-side storage registration in Ansible. **The vault→Terraform password
   flow must be solved FIRST** (extract a shared secret generation layer) before
   any Terraform-side PBS resource that needs `vault_pbs_backup_password`. Adopt only
   after the NetBox two-pass Terraform flow works.
-- **ZFS-backed PBS datastore**: opt-in via `pbs_datastore.fs: zfs` (see the PBS
+- **ZFS-backed PBS datastore**: opt-in via `pbs.datastore.fs: zfs` (see the PBS
   convention bullet); the datastore path must be an operator-created,
   **pre-mounted ZFS dataset**.
 - **PVE HA (future, design doc only)**: goal = real failure self-healing across
@@ -333,7 +346,7 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
   - **Phase 1 — `cluster` slice** (corosync): ordered orchestration play
     `pve-cluster.yml` (probe leader, `pvecm create` on leader, `pvecm add` on
     the rest, idempotent via `pvecm status`), gated default-off
-    (`cluster_mode_enabled`), run during day-0 BEFORE creating VMs (joining
+    (`cluster_mode_enable`), run during day-0 BEFORE creating VMs (joining
     nodes must be clean to avoid storage/VMID conflicts). Prereqs: `/etc/hosts`
     interop, consistent NTP, unicast on the management network.
   - **Phase 2 — `ha` + `watchdog`**: `ha-manager` groups/resources (Terraform

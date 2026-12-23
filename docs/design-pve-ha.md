@@ -78,7 +78,7 @@ These are independent axes and are deliberately phased (below).
 - **Shared storage**: VMs currently live on per-node `local-lvm`.
 - **Fencing**: HA needs a watchdog/`ha-manager` fencing path so a wedged node
   does not keep running split-brain VMs.
-- **Local-only services**: PBS (local datastore `pbs_datastore.device_id`) and the
+- **Local-only services**: PBS (local datastore `pbs.datastore.device_id`) and the
   NUT master are node-local today; a multi-node fleet needs a stated policy for
   "which node owns them" (out of scope to solve now — see §8).
 - **Cluster-wide side effects**: PVE users/tokens/ACLs and storage configs are
@@ -112,7 +112,7 @@ placement flexibility double; nothing is HA yet.
 ### Phase 1 — `cluster` slice (corosync / `pvecm`)
 
 Turn the hosts into one PVE cluster. **Gated default-off**
-(`cluster_mode_enabled: false` in the cluster's `group_vars/pve_cluster_<N>/main.yml`).
+(`cluster_mode_enable: false` in the cluster's `group_vars/pve_cluster_<N>/main.yml`).
 
 - New orchestration play `ansible/playbooks/pve-cluster.yml` (the single entry,
   analogous to `site.yml`), NOT a per-host slice: cluster formation is an
@@ -124,7 +124,7 @@ Turn the hosts into one PVE cluster. **Gated default-off**
     `cluster_mode_leader` in that group's policy file.
   - Play 3 (the rest): `pvecm add <leader-ip>` when not yet in a cluster.
   - Every step idempotent via `pvecm status` (already a cluster -> skip).
-- Cluster vars: `cluster_mode_enabled`, optional `cluster_mode_leader` (and a
+- Cluster vars: `cluster_mode_enable`, optional `cluster_mode_leader` (and a
   future `cluster_name`); per-host ring address if the management iface is not
   the default (`cluster_link_addr`, unicast on the management network).
 - Prerequisites (asserted, not silently fixed): `/etc/hosts` name interop
@@ -190,10 +190,10 @@ documented fallback only.
   `pve-cluster.yml`; the per-host `site.yml` role stays unchanged except the
   future reserved slice names being filled in later. Do NOT fold cross-host ordering into
   the per-host role.
-- **Gates default-off**: `cluster_mode_enabled`, and later HA/ceph toggles,
-  mirror the existing `pbs_datastore.device_id` pattern (skip unless set).
+- **Gates default-off**: `cluster_mode_enable`, and later HA/ceph toggles,
+  mirror the existing `pbs.datastore.device_id` pattern (skip unless set).
 - **Day-0 before VMs**: cluster + upgrade + templates all precede
-  `create`; keep the runbook ordering.
+  `fleet`; keep the runbook ordering.
 - **Terraform is cluster-wide post-join**: one API token (created by the
   `rbac` slice) covers all nodes; VM `node` still controls
   placement. In the env-per-unit model a clustered unit is simply one unit whose
