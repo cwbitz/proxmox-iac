@@ -18,16 +18,8 @@ module "node" {
   image_storage        = var.image_storage
   vm_image_mirror_root = var.vm_image_mirror_root
   snippet_storage      = var.snippet_storage
-  ciuser               = var.ciuser
-  cipassword           = var.cipassword
-  uid                  = var.uid
-  gid                  = var.gid
-  root_password        = var.root_password
   vm_defaults          = var.vm_defaults
   vm_backup_defaults   = var.vm_backup_defaults
-  timezone             = var.timezone
-  ntp_servers          = var.ntp_servers
-  vm_mirrors           = var.vm_mirrors
   pci_mappings         = var.pci_mappings
   usb_mappings         = var.usb_mappings
 }

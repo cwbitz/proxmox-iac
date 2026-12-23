@@ -26,43 +26,7 @@ variable "snippet_storage" {
   default     = "local"
 }
 
-# --- VM guest-wide settings (cloud-init) -------------------------------------
-
-variable "timezone" {
-  description = "[OPTIONAL] Timezone set inside each VM at first boot (cloud-init)."
-  type        = string
-  default     = "UTC"
-}
-
-variable "ntp_servers" {
-  description = "[OPTIONAL] NTP servers configured inside each VM (systemd-timesyncd). Empty => leave the image default."
-  type        = list(string)
-  default     = []
-}
-
-variable "vm_mirrors" {
-  description = <<-EOT
-    [OPTIONAL] Guest mirror / proxy settings, in THREE categories:
-      * package         - one entry per PACKAGE MANAGER (apt / pacman / suse /
-                          rhel / freebsd). Each value is that manager's mirror
-                          base URL ("" => it keeps its official repositories).
-      * docker_registry - Docker Hub registry mirrors (list) for the Docker
-                          daemon.json / podman registries.conf.
-      * github          - GitHub proxy ROOT for git `url.insteadOf`.
-  EOT
-  type = object({
-    package = optional(object({
-      apt     = optional(string, "")
-      pacman  = optional(string, "")
-      suse    = optional(string, "")
-      rhel    = optional(string, "")
-      freebsd = optional(string, "")
-    }), { apt = "", pacman = "", suse = "", rhel = "", freebsd = "" })
-    docker_registry = optional(list(string), [])
-    github          = optional(string, "")
-  })
-  default = {}
-}
+# --- Base-image download mirror ROOT (Terraform download, not a VM knob) -----
 
 variable "vm_image_mirror_root" {
   description = "[OPTIONAL] Base-image download mirror ROOT. Each `vm_images` entry is fetched from `<root><mirror_path>` unless it sets its own `url`. Empty (default) => each entry must provide its own `url`. Most public mirrors host package repos, NOT cloud images, so entries generally carry explicit urls."
@@ -70,70 +34,55 @@ variable "vm_image_mirror_root" {
   default     = ""
 }
 
-# --- Shared VM admin identity (defaults; per-VM overrides live in the vms map) --
-# Raw PVE cloud-init fields `ciuser` / `cipassword` (the user cloud-init creates
-# INSIDE each VM). Terraform-only and fully decoupled from the PVE host's OS
-# users (`users.admin.userid` in Ansible). Empty `ciuser` => no admin user.
-# Both are sensitive: plan/apply output is redacted. NOTE: `sensitive` is display
-# redaction only — values remain plaintext in terraform/envs/<unit>/terraform.tfvars and in the state
-# file. At-rest protection is a separate concern (roadmap: SOPS / encrypted state).
-
-variable "ciuser" {
-  description = "[OPTIONAL] Shared cloud-init admin username created inside each VM (raw PVE `ciuser`). Empty => no admin user. Per-VM override: vms.<name>.ciuser"
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
-variable "cipassword" {
-  description = "[OPTIONAL] Shared cloud-init admin password (raw PVE `cipassword`, password sudo) for the in-VM user. Empty => no admin password. Per-VM override: vms.<name>.cipassword"
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
-# Fixed UID:GID allocation scheme (project convention). The admin user is the
-# "shared data identity": the SAME numeric identity on the PVE host
-# (users.admin.uid/gid in Ansible) and inside every VM, so shared data (e.g. NFS
-# exports) has consistent ownership. Per-VM override: vms.<name>.uid / gid.
-variable "uid" {
-  description = "[OPTIONAL] Fixed UID for the in-VM admin user (shared data identity; matches the PVE host admin UID). Per-VM override: vms.<name>.uid"
-  type        = number
-  default     = 5000
-}
-
-variable "gid" {
-  description = "[OPTIONAL] Fixed primary GID for the in-VM admin user (matches uid; useradd gives the same-named group this GID). Per-VM override: vms.<name>.gid"
-  type        = number
-  default     = 5000
-}
-
-variable "root_password" {
-  description = "[OPTIONAL] Shared cloud-init root password (console/sudo) set inside each VM. Empty => no root password. Per-VM override: vms.<name>.root_password. Root SSH PASSWORD login stays disabled by the sshd hardening (key-only root)."
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
-# Fleet-wide defaults merged into each VM when the per-VM field is unset. Per-VM
-# values override (an explicit [] overrides groups to "no groups").
+# --- Fleet-wide VM defaults (per-VM overrides live in `vms`) ------------------
+# Every guest-wide setting is a default here; a VM overrides only the fields it
+# needs via the same key path under `vms.<name>` (scalars replace, nested maps
+# merge field-by-field). `users` follows the shared iac `users` hierarchy
+# (`admin` / `root`), with `name`, `password` and `ssh.public_key`. Terraform
+# does not create the `iac` account; each iac project provisions its own.
+# Passwords are plaintext in gitignored tfvars + state (display-only redaction
+# via `sensitive()`); use OpenTofu state encryption or an encrypted backend.
 variable "vm_defaults" {
-  description = "[OPTIONAL] Fleet-wide defaults merged into each VM when the per-VM field is unset."
+  description = "[OPTIONAL] Fleet-wide VM defaults merged into each VM when the per-VM field is unset (timezone, ntp_servers, vm_mirrors, users, sshd, nameserver, searchdomain, vga, serial0, node_exporter, upgrade_*, swap_size_gb)."
   type = object({
-    # Unset => the per-OS family default is used (sudo/wheel, /bin/bash or /bin/sh).
-    groups = optional(list(string))
-    shell  = optional(string)
-    # Public key file installed for the ADMIN user (raw PVE `sshkeys`; per-VM
-    # override: vms.<name>.sshkeys). Root's key is root_sshkeys.
-    sshkeys = optional(string)
-    # Public key file installed for the IAC automation user (uid/gid 6000,
-    # NOPASSWD sudo) that the optional Ansible guest layer connects as. Empty
-    # => no iac user. Per-VM override: vms.<name>.iac_sshkeys.
-    iac_sshkeys  = optional(string)
-    root_sshkeys = optional(string)
-    # Raw sshd directive `PermitRootLogin`: prohibit-password | no.
-    PermitRootLogin        = optional(string, "prohibit-password")
-    sshd_hardening_enabled = optional(bool, false)
+    timezone    = optional(string, "UTC")
+    ntp_servers = optional(list(string), [])
+    vm_mirrors = optional(object({
+      package = optional(object({
+        apt     = optional(string, "")
+        pacman  = optional(string, "")
+        suse    = optional(string, "")
+        rhel    = optional(string, "")
+        freebsd = optional(string, "")
+      }), {})
+      docker_registry = optional(list(string), [])
+      github          = optional(string, "")
+    }), {})
+    users = optional(object({
+      admin = optional(object({
+        username = optional(string, "")
+        password = optional(string, "")
+        ssh = optional(object({
+          public_key = optional(string, "")
+        }), {})
+        # Shared data identity (Linux cloud-init + FreeBSD; ignored on Windows).
+        uid    = optional(number, 5000)
+        gid    = optional(number, 5000)
+        groups = optional(list(string))
+        shell  = optional(string)
+      }), {})
+      root = optional(object({
+        password = optional(string, "")
+        ssh = optional(object({
+          public_key = optional(string, "")
+        }), {})
+      }), {})
+    }), {})
+    sshd = optional(object({
+      PermitRootLogin              = optional(string, "prohibit-password")
+      PasswordAuthentication       = optional(string, "no")
+      KbdInteractiveAuthentication = optional(string, "no")
+    }), {})
     # Raw PVE cloud-init fields `nameserver` (space-separated servers) and
     # `searchdomain`. Empty nameserver => none configured.
     nameserver   = optional(string, "")
@@ -173,11 +122,35 @@ variable "vm_defaults" {
   })
   default = {}
   validation {
+    condition     = length(trimspace(var.vm_defaults.timezone)) > 0
+    error_message = "vm_defaults.timezone must be a non-empty IANA timezone name (e.g. UTC, Asia/Shanghai)."
+  }
+  validation {
     condition = contains(
-      ["prohibit-password", "no"],
-      var.vm_defaults.PermitRootLogin,
+      ["yes", "prohibit-password", "no"],
+      var.vm_defaults.sshd.PermitRootLogin,
     )
-    error_message = "vm_defaults.PermitRootLogin must be 'prohibit-password' or 'no'."
+    error_message = "vm_defaults.sshd.PermitRootLogin must be 'yes', 'prohibit-password' or 'no'."
+  }
+  validation {
+    condition     = contains(["yes", "no"], var.vm_defaults.sshd.PasswordAuthentication)
+    error_message = "vm_defaults.sshd.PasswordAuthentication must be 'yes' or 'no'."
+  }
+  validation {
+    condition     = contains(["yes", "no"], var.vm_defaults.sshd.KbdInteractiveAuthentication)
+    error_message = "vm_defaults.sshd.KbdInteractiveAuthentication must be 'yes' or 'no'."
+  }
+  validation {
+    condition     = var.vm_defaults.users.admin.username == "" || can(regex("^[a-z_][a-z0-9_-]*$", var.vm_defaults.users.admin.username))
+    error_message = "vm_defaults.users.admin.username must be empty (no admin user) or a valid Unix login name (lowercase letters/digits/_/- starting with a letter or _)."
+  }
+  validation {
+    condition     = var.vm_defaults.users.admin.uid >= 0 && var.vm_defaults.users.admin.uid <= 65535
+    error_message = "vm_defaults.users.admin.uid must be an integer in 0..65535."
+  }
+  validation {
+    condition     = var.vm_defaults.users.admin.gid >= 0 && var.vm_defaults.users.admin.gid <= 65535
+    error_message = "vm_defaults.users.admin.gid must be an integer in 0..65535."
   }
   validation {
     condition = contains(
@@ -211,7 +184,7 @@ variable "vm_defaults" {
 variable "vm_backup_defaults" {
   description = "[OPTIONAL] Fleet-wide PBS backup default. enabled=true auto-adds every VM to a backup job (per-VM `backup` overrides; `backup_enabled=false` opts out)."
   type = object({
-    enabled  = optional(bool, false)
+    enable   = optional(bool, false)
     storage  = optional(string, "pbs-local")
     schedule = optional(string, "02:00")
     mode     = optional(string, "snapshot")
@@ -367,19 +340,47 @@ variable "vms" {
     # Optional extra first-boot commands appended to the base template's runcmd
     # inside the SAME cloud-config document.
     extra_runcmd = optional(list(string), [])
-    # Per-VM cloud-init / guest identity overrides (unset => shared default).
-    ciuser                 = optional(string)
-    cipassword             = optional(string)
-    root_password          = optional(string)
-    uid                    = optional(number)
-    gid                    = optional(number)
-    groups                 = optional(list(string))
-    shell                  = optional(string)
-    sshkeys                = optional(string)
-    iac_sshkeys            = optional(string)
-    root_sshkeys           = optional(string)
-    PermitRootLogin        = optional(string)
-    sshd_hardening_enabled = optional(bool)
+    # Per-VM guest-wide overrides (unset => vm_defaults.*).
+    timezone    = optional(string)
+    ntp_servers = optional(list(string))
+    vm_mirrors = optional(object({
+      package = optional(object({
+        apt     = optional(string)
+        pacman  = optional(string)
+        suse    = optional(string)
+        rhel    = optional(string)
+        freebsd = optional(string)
+      }))
+      docker_registry = optional(list(string))
+      github          = optional(string)
+    }))
+    # Per-VM guest identity overrides (unset => vm_defaults.users default;
+    # partial nested entries override only the named leaves).
+    users = optional(object({
+      admin = optional(object({
+        username = optional(string)
+        password = optional(string)
+        ssh = optional(object({
+          public_key = optional(string)
+        }))
+        uid    = optional(number)
+        gid    = optional(number)
+        groups = optional(list(string))
+        shell  = optional(string)
+      }))
+      root = optional(object({
+        password = optional(string)
+        ssh = optional(object({
+          public_key = optional(string)
+        }))
+      }))
+    }))
+    # Per-VM sshd policy overrides (unset => vm_defaults.sshd default).
+    sshd = optional(object({
+      PermitRootLogin              = optional(string)
+      PasswordAuthentication       = optional(string)
+      KbdInteractiveAuthentication = optional(string)
+    }))
     # Per-VM node_exporter toggle (unset => vm_defaults.node_exporter => true).
     node_exporter = optional(bool)
     # Per-VM upgrade policy / blacklist / time (unset => vm_defaults.*).
@@ -454,11 +455,48 @@ variable "vms" {
     condition = alltrue([
       for name, vm in var.vms :
       contains(
-        ["prohibit-password", "no"],
-        coalesce(vm.PermitRootLogin, var.vm_defaults.PermitRootLogin, "prohibit-password"),
+        ["yes", "prohibit-password", "no"],
+        try(vm.sshd.PermitRootLogin, null) != null ? vm.sshd.PermitRootLogin : var.vm_defaults.sshd.PermitRootLogin,
       )
     ])
-    error_message = "vms.<name>.PermitRootLogin must be 'prohibit-password' or 'no'."
+    error_message = "vms.<name>.sshd.PermitRootLogin must be 'yes', 'prohibit-password' or 'no'."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      try(vm.sshd.PasswordAuthentication, null) == null ||
+      contains(["yes", "no"], vm.sshd.PasswordAuthentication)
+    ])
+    error_message = "vms.<name>.sshd.PasswordAuthentication must be 'yes' or 'no'."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      try(vm.users.admin.uid, null) == null || (vm.users.admin.uid >= 0 && vm.users.admin.uid <= 65535)
+    ])
+    error_message = "vms.<name>.users.admin.uid must be an integer in 0..65535."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      try(vm.users.admin.gid, null) == null || (vm.users.admin.gid >= 0 && vm.users.admin.gid <= 65535)
+    ])
+    error_message = "vms.<name>.users.admin.gid must be an integer in 0..65535."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      vm.timezone == null || length(trimspace(vm.timezone)) > 0
+    ])
+    error_message = "vms.<name>.timezone must be a non-empty IANA timezone name."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      try(vm.sshd.KbdInteractiveAuthentication, null) == null ||
+      contains(["yes", "no"], vm.sshd.KbdInteractiveAuthentication)
+    ])
+    error_message = "vms.<name>.sshd.KbdInteractiveAuthentication must be 'yes' or 'no'."
   }
   validation {
     condition = alltrue([

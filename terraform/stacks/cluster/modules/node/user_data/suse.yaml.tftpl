@@ -7,6 +7,7 @@ disable_root: false
 
 users:
   - name: ${admin_user}
+    primary_group: ${admin_user}
     groups: [${admin_groups}]
     uid: ${admin_uid}
     shell: ${shell}
@@ -30,8 +31,9 @@ write_files:
 %{ if hardening }
   - path: /etc/ssh/sshd_config.d/99-security-hardening.conf
     content: |
-      PasswordAuthentication no
       PermitRootLogin ${permit_root_login}
+      PasswordAuthentication ${password_authentication}
+      KbdInteractiveAuthentication ${kbd_interactive_authentication}
 %{ endif }
 %{ if length(docker_registry_mirrors) > 0 }
   # Docker Hub registry mirrors (global vm_docker_registry_mirrors).
@@ -49,6 +51,7 @@ write_files:
 %{ endif }
 
 bootcmd:
+  - [cloud-init-per, once, admin-group, sh, -c, 'if [ -n "${admin_user}" ]; then if getent group "${admin_user}" >/dev/null 2>&1; then groupmod -g ${admin_gid} "${admin_user}"; else groupadd -g ${admin_gid} "${admin_user}"; fi; fi']
   - [cloud-init-per, once, ensure-growpart, sh, -c, 'command -v growpart >/dev/null 2>&1 || (zypper --non-interactive install -y cloud-utils-growpart || zypper --non-interactive install -y growpart) || true']
 
 runcmd:

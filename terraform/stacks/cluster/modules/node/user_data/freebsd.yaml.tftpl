@@ -26,6 +26,16 @@ users:
 %{ endif }
 
 runcmd:
+%{ if admin_user != "" }
+  - |
+    if pw groupshow "${admin_user}" >/dev/null 2>&1; then
+      pw groupmod "${admin_user}" -g ${admin_gid}
+    else
+      pw groupadd "${admin_user}" -g ${admin_gid}
+    fi
+    pw usermod "${admin_user}" -u ${admin_uid} -g "${admin_user}"
+    [ ! -d "/home/${admin_user}" ] || chown -R ${admin_uid}:${admin_gid} "/home/${admin_user}"
+%{ endif }
   # FreeBSD cloud images ship WITHOUT SSH host keys, so the boot-time sshd start
   # fails and the guest is UNREACHABLE until something generates them. Generate
   # keys + start sshd FIRST, before the (slow) package installs below.
@@ -96,7 +106,7 @@ runcmd:
     printf '%s\n' '[url "${github_mirror}/https://github.com/"]' '  insteadOf = https://github.com/' > /etc/gitconfig
 %{ endif }
 %{ if hardening }
-  - sh -c 'mkdir -p /etc/ssh/sshd_config.d; printf "PasswordAuthentication no\nPermitRootLogin ${permit_root_login}\n" > /etc/ssh/sshd_config.d/99-security-hardening.conf; grep -q "sshd_config.d" /etc/ssh/sshd_config || echo "Include /etc/ssh/sshd_config.d/*.conf" >> /etc/ssh/sshd_config'
+  - sh -c 'mkdir -p /etc/ssh/sshd_config.d; printf "PermitRootLogin ${permit_root_login}\nPasswordAuthentication ${password_authentication}\nKbdInteractiveAuthentication ${kbd_interactive_authentication}\n" > /etc/ssh/sshd_config.d/99-security-hardening.conf; grep -q "sshd_config.d" /etc/ssh/sshd_config || echo "Include /etc/ssh/sshd_config.d/*.conf" >> /etc/ssh/sshd_config'
   - service sshd restart
 %{ endif }
   - rm -f /var/log/*.log

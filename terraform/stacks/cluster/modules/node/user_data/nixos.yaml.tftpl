@@ -6,6 +6,7 @@ disable_root: false
 
 users:
   - name: ${admin_user}
+    primary_group: ${admin_user}
     groups: [${admin_groups}]
     uid: ${admin_uid}
     shell: ${shell}
@@ -28,9 +29,13 @@ users:
 write_files:
   - path: /etc/ssh/sshd_config.d/99-security-hardening.conf
     content: |
-      PasswordAuthentication no
       PermitRootLogin ${permit_root_login}
+      PasswordAuthentication ${password_authentication}
+      KbdInteractiveAuthentication ${kbd_interactive_authentication}
 %{ endif }
+
+bootcmd:
+  - [sh, -c, 'if [ -n "${admin_user}" ]; then if getent group "${admin_user}" >/dev/null 2>&1; then groupmod -g ${admin_gid} "${admin_user}"; else groupadd -g ${admin_gid} "${admin_user}"; fi; fi']
 
 runcmd:
 %{ if hardening }

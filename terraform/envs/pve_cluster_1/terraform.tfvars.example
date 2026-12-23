@@ -37,28 +37,62 @@ insecure        = true            # [OPTIONAL] skip TLS verification (self-signe
 snippet_storage = "local"         # [OPTIONAL] PVE storage id with 'Snippets' content
 image_storage   = "local"         # [OPTIONAL] PVE storage id with 'Import' + 'Iso' content
 
-# --- VM guest-wide settings (cloud-init first boot) ---------------------------
-timezone    = "Asia/Shanghai"     # [OPTIONAL] timezone set inside each VM
-ntp_servers = []                  # [OPTIONAL] e.g. ["ntp.aliyun.com"]; empty => image default
-# --- Guest mirrors / proxies ---------------------------------------------------
-# [OPTIONAL] Guest mirrors/proxies in three categories:
-#   package         = one entry per package manager (apt/pacman/suse/rhel/freebsd);
-#                     each value is that manager's mirror base URL ("" => official repos).
-#   docker_registry = Docker Hub registry mirrors (daemon.json / podman conf).
-#   github          = git `url.insteadOf` proxy ROOT.
-vm_mirrors = {
-  package = {
-    apt     = "https://mirrors.ustc.edu.cn" # Debian / Ubuntu / Kali
-    pacman  = "https://mirrors.ustc.edu.cn" # Arch
-    suse    = "https://mirrors.ustc.edu.cn" # openSUSE
-    rhel    = "https://mirrors.ustc.edu.cn" # Rocky / Fedora / CentOS Stream
-    freebsd = "https://mirrors.ustc.edu.cn" # FreeBSD pkg(8) (<url>/freebsd-pkg)
+# --- VM defaults (per-VM overrides live in the vms map) -----------------------
+# Every guest-wide knob is a default here; a VM overrides only the needed
+# fields under `vms.<name>` with the same key path (scalars replace, nested
+# maps like `users`/`sshd`/`vm_mirrors` merge field-by-field).
+# `users` follows the shared iac users schema: `admin.username`,
+# `admin.password`, `admin.ssh.public_key`, `root.password`,
+# `root.ssh.public_key`. Terraform does NOT create the `iac` account; each iac
+# project provisions its own automation account. Passwords are hashed at plan
+# time (SHA-512 crypt) before reaching the cloud-init snippet; the plaintext
+# stays in this gitignored file and in the state (use OpenTofu state encryption).
+vm_defaults = {
+  timezone    = "Asia/Shanghai"     # [OPTIONAL] timezone set inside each VM
+  ntp_servers = []                  # [OPTIONAL] e.g. ["ntp.aliyun.com"]; empty => image default
+  vm_mirrors = {
+    package = {
+      apt     = "https://mirrors.ustc.edu.cn" # Debian / Ubuntu / Kali
+      pacman  = "https://mirrors.ustc.edu.cn" # Arch
+      suse    = "https://mirrors.ustc.edu.cn" # openSUSE
+      rhel    = "https://mirrors.ustc.edu.cn" # Rocky / Fedora / CentOS Stream
+      freebsd = "https://mirrors.ustc.edu.cn" # FreeBSD pkg(8) (<url>/freebsd-pkg)
+    }
+    docker_registry = ["https://docker.1ms.run"]
+    github          = "" # e.g. "https://ghproxy.net"
   }
-  docker_registry = ["https://docker.1ms.run"]
-  github          = "" # e.g. "https://ghproxy.net"
+  users = {
+    root = {
+      password = "CHANGE_ME_STRONG_PASSWORD" # [OPTIONAL] in-VM root password (console/sudo); empty => none
+      ssh = {
+        public_key = "/home/CHANGE_ME_USER/.ssh/id_ed25519.pub" # [OPTIONAL] root key (key-only root); no fallback to the admin key
+      }
+    }
+    admin = {
+      username     = "admin"                     # [OPTIONAL] in-VM admin login; empty => no admin user
+      password     = "CHANGE_ME_STRONG_PASSWORD" # [OPTIONAL] in-VM admin password; empty => none
+      ssh = {
+        public_key = "/home/CHANGE_ME_USER/.ssh/id_ed25519.pub" # [OPTIONAL] admin key; empty = no key on VMs
+      }
+      # Fixed UID:GID = the "shared data identity": the SAME numeric identity on
+      # the PVE host (users.admin.uid/gid) and inside every VM, so shared data
+      # (e.g. NFS exports) keeps consistent ownership. cloud-init sets the user's
+      # uid; useradd gives the same-named group the same gid.
+      uid    = 5000                        # [OPTIONAL]
+      gid    = 5000                        # [OPTIONAL]
+      groups = ["sudo"]                    # [OPTIONAL] unset => per-OS-family default
+      shell  = "/bin/bash"                 # [OPTIONAL] unset => per-OS-family default
+    }
+  }
+  nameserver   = "192.0.2.1" # [OPTIONAL] raw PVE nameserver (space-separated)
+  searchdomain = "internal"  # [OPTIONAL] raw PVE searchdomain
+  vga          = "std"       # [OPTIONAL] raw PVE vga: std (noVNC) | qxl (SPICE)
+  # serial0    = "socket"    # [OPTIONAL] raw PVE serial0: "socket" = xterm.js; "" = off
+  node_exporter = true       # [OPTIONAL] install+enable prometheus-node-exporter in every cloud-init VM
 }
 # [OPTIONAL] Base-image download ROOT. Empty => every `vm_images` entry must
 # carry its own `url` (public mirrors host package repos, NOT cloud images).
+
 # vm_image_mirror_root = "https://mirrors.ustc.edu.cn"
 
 # --- Shared VM admin identity (all VMs; per-VM overrides in the vms map) ------
@@ -102,7 +136,7 @@ vm_defaults = {
 # backup job; a per-VM `backup` block overrides it, `backup_enabled=false` opts out.
 # `prune-backups` holds the raw PVE retention keys.
 # vm_backup_defaults = {
-#   enabled      = true
+#   enable       = true
 #   storage      = "pbs-local"
 #   schedule     = "02:00"       # PVE systemd-calendar event; nightly 02:00
 #   prune-backups = {
@@ -117,15 +151,20 @@ vm_defaults = {
 # [REQUIRED] VM fleet. Raw PVE keys: `vmid`, `node`, `cores`, `memory`,
 # `balloon`, `scsihw`, `scsi0` (`storage`, `size`, `discard`, `iothread`, `ssd`),
 # `net0`..`net3` (`model`, `bridge`, `tag`, `mac`), `ipconfig0` (`ip`, `gw`),
-# `nameserver`, `searchdomain`, `ciuser`, `cipassword`, `sshkeys`, `tags`,
-# `onboot`, `startup` (`order=<n>`), `agent`, `vga`, `serial0`, `machine`,
-# `cpu`, `bios`, `tpmstate0`, `ostype`. `node` is REQUIRED (a key of the
+# `nameserver`, `searchdomain`, `tags`, `onboot`, `startup` (`order=<n>`),
+# `agent`, `vga`, `serial0`, `machine`, `cpu`, `bios`, `tpmstate0`, `ostype`.
+# `node` is REQUIRED (a key of the
 # generated `nodes` map). Set EXACTLY ONE of `image` (a key of the `vm_images`
 # catalog in images.tf) or `nixos` (a dedicated per-VM NixOS image built from
 # the flake). Disk storage resolution:
 #   vms.<name>.scsi0.storage  >  nodes.<node>.storage  (both empty = error)
 # Leave ipconfig0.ip/gw empty (or `ip = "dhcp"`) for DHCP.
 # Per-VM project extensions: `groups` / `shell` / `sshkeys` / `iac_sshkeys` /
+    sshd = {
+      PermitRootLogin              = "no"
+      PasswordAuthentication       = "no"
+      KbdInteractiveAuthentication = "no"
+    }
 # `root_sshkeys` / `PermitRootLogin` / `sshd_hardening_enabled` / `node_exporter` /
 # `upgrade_policy` / `upgrade_blacklist` / `upgrade_time` / `swap_size_gb` /
 # `packages` / `extra_runcmd` / `nixos` / `secure_boot` / `passthrough` / `hostpci` /
@@ -136,12 +175,22 @@ vm_defaults = {
 # `nixos = { packages = [...] }` for a dedicated per-VM image instead of `image`.
 # MULTI-HOST PLACEMENT: `node` selects which host runs the VM; `vmid` must be
 # unique within the unit. Two independent clusters are two units, not two nodes.
+    sshd = {
+      PermitRootLogin              = "no"
+      PasswordAuthentication       = "no"
+      KbdInteractiveAuthentication = "no"
+    }
 vms = {
   nas-01 = {
     vmid      = 201
     node      = "pve-node-1"
     image     = "debian-13-generic"
     cores     = 2
+    sshd = {
+      PermitRootLogin              = "no"
+      PasswordAuthentication       = "no"
+      KbdInteractiveAuthentication = "no"
+    }
     memory    = 2048
     scsi0     = { size = 20 }
     net0      = { bridge = "vmbr0", tag = 40 }
@@ -181,16 +230,25 @@ vms = {
     scsi0  = { size = 64 }
     net0   = { bridge = "vmbr0", tag = 40 }
     net1   = { bridge = "vmbr0", tag = 70 }
-    tags   = ["role-docker", "env-prod"]
-    groups = ["sudo", "docker"]
+    tags = ["role-docker", "env-prod"]
+    users = {
+      admin = {
+        groups = ["sudo", "docker"]
+      }
+    }
+    sshd = {
+      PermitRootLogin              = "no"
+      PasswordAuthentication       = "no"
+      KbdInteractiveAuthentication = "no"
+    }
     # PCI(e)/USB passthrough by MAPPING NAME. The pve role registers each
-    # PCI device declared in host_vars/<host>/main.yml `pcie_passthrough.devices`
-    # or USB device declared in `usb_passthrough.devices` as a PVE resource
+    # PCI device declared in host_vars/<host>/main.yml `datacenter.resource_mappings.pci.devices`
+    # or USB device declared in `datacenter.resource_mappings.usb.devices` as a PVE resource
     # mapping and emits the table to
     # terraform/envs/<unit>/passthrough.auto.tfvars.json. The name is validated
     # against the VM's node at plan time. USB entries are soft-gated: a
     # missing mapping (never registered, undeclared, or
-    # `usb_passthrough.enabled: false`) is skipped instead of failing the plan;
+    # `datacenter.resource_mappings.usb.enable: false`) is skipped instead of failing the plan;
     # a retained mapping for an unplugged declared device stays attached for
     # runtime hotplug.
     # passthrough = [

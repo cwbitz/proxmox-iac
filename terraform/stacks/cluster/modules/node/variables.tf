@@ -296,7 +296,7 @@ variable "vms" {
 # Fleet-wide PBS backup default (mirrors the root variable).
 variable "vm_backup_defaults" {
   type = object({
-    enabled  = optional(bool, false)
+    enable   = optional(bool, false)
     storage  = optional(string, "pbs-local")
     schedule = optional(string, "02:00")
     mode     = optional(string, "snapshot")
@@ -315,84 +315,95 @@ variable "vm_backup_defaults" {
 variable "snippet_storage" {
   description = "PVE storage id for cloud-init snippets."
   type        = string
-}
-
-variable "timezone" {
-  description = "Timezone set inside each VM at first boot."
-  type        = string
-}
-
-variable "ntp_servers" {
-  description = "NTP servers configured inside each VM (systemd-timesyncd)."
-  type        = list(string)
-}
-
-variable "vm_mirrors" {
-  description = "Guest mirror/proxy settings: package (per manager -> base URL), docker_registry (list), github (proxy ROOT)."
-  type = object({
-    package = object({
-      apt     = string
-      pacman  = string
-      suse    = string
-      rhel    = string
-      freebsd = string
-    })
-    docker_registry = list(string)
-    github          = string
-  })
-}
-
-# --- Shared VM admin identity (per-VM overrides live in `vms`) ----------------
-# Raw PVE cloud-init `ciuser` / `cipassword`; project-only `uid`/`gid`/root
-# password extensions stay separate.
-
-variable "ciuser" {
-  description = "Shared cloud-init admin username (raw PVE ciuser; per-VM override: vms.<name>.ciuser). Empty => no admin user in the VM."
-  type        = string
-  sensitive   = true
-}
-
-variable "cipassword" {
-  description = "Shared cloud-init admin password (raw PVE cipassword; per-VM override: vms.<name>.cipassword). Empty => no admin password."
-  type        = string
-  sensitive   = true
-}
-
-variable "uid" {
-  description = "Fixed UID for the in-VM admin user (shared data identity; matches the PVE host admin UID). Per-VM override: vms.<name>.uid."
-  type        = number
-  default     = 5000
-}
-
-variable "gid" {
-  description = "Fixed primary GID for the in-VM admin user (matches uid). Per-VM override: vms.<name>.gid."
-  type        = number
-  default     = 5000
-}
-
-variable "root_password" {
-  description = "Shared cloud-init root password (per-VM override: vms.<name>.root_password). Empty => no root password. Root SSH password login stays disabled by the sshd hardening."
-  type        = string
-  sensitive   = true
-  default     = ""
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      try(vm.users.admin.uid, null) == null || (vm.users.admin.uid >= 0 && vm.users.admin.uid <= 65535)
+    ])
+    error_message = "vms.<name>.users.admin.uid must be an integer in 0..65535."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      try(vm.users.admin.gid, null) == null || (vm.users.admin.gid >= 0 && vm.users.admin.gid <= 65535)
+    ])
+    error_message = "vms.<name>.users.admin.gid must be an integer in 0..65535."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      contains(
+        ["yes", "prohibit-password", "no"],
+        try(vm.sshd.PermitRootLogin, null) != null ? vm.sshd.PermitRootLogin : var.vm_defaults.sshd.PermitRootLogin,
+      )
+    ])
+    error_message = "vms.<name>.sshd.PermitRootLogin must be 'yes', 'prohibit-password' or 'no'."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      try(vm.sshd.PasswordAuthentication, null) == null ||
+      contains(["yes", "no"], vm.sshd.PasswordAuthentication)
+    ])
+    error_message = "vms.<name>.sshd.PasswordAuthentication must be 'yes' or 'no'."
+  }
+  validation {
+    condition = alltrue([
+      for name, vm in var.vms :
+      try(vm.sshd.KbdInteractiveAuthentication, null) == null ||
+      contains(["yes", "no"], vm.sshd.KbdInteractiveAuthentication)
+    ])
+    error_message = "vms.<name>.sshd.KbdInteractiveAuthentication must be 'yes' or 'no'."
+  }
 }
 
 # Fleet-wide defaults merged into each VM when the per-VM field is unset.
 variable "vm_defaults" {
   type = object({
-    groups                 = optional(list(string))
-    shell                  = optional(string)
-    sshkeys                = optional(string)
-    iac_sshkeys            = optional(string)
-    root_sshkeys           = optional(string)
-    PermitRootLogin        = optional(string, "prohibit-password")
-    sshd_hardening_enabled = optional(bool, false)
-    nameserver             = optional(string, "")
-    searchdomain           = optional(string, "internal")
-    vga                    = optional(string, "std")
-    serial0                = optional(string)
-    node_exporter          = optional(bool, true)
-    upgrade_policy         = optional(string, "off")
+    timezone    = optional(string, "UTC")
+    ntp_servers = optional(list(string), [])
+    vm_mirrors = optional(object({
+      package = optional(object({
+        apt     = optional(string, "")
+        pacman  = optional(string, "")
+        suse    = optional(string, "")
+        rhel    = optional(string, "")
+        freebsd = optional(string, "")
+      }), {})
+      docker_registry = optional(list(string), [])
+      github          = optional(string, "")
+    }), {})
+    users = optional(object({
+      admin = optional(object({
+        username = optional(string, "")
+        password = optional(string, "")
+        ssh = optional(object({
+          public_key = optional(string, "")
+        }), {})
+        # Shared data identity (Linux cloud-init + FreeBSD; ignored on Windows).
+        uid    = optional(number, 5000)
+        gid    = optional(number, 5000)
+        groups = optional(list(string))
+        shell  = optional(string)
+      }), {})
+      root = optional(object({
+        password = optional(string, "")
+        ssh = optional(object({
+          public_key = optional(string, "")
+        }), {})
+      }), {})
+    }), {})
+    sshd = optional(object({
+      PermitRootLogin              = optional(string, "prohibit-password")
+      PasswordAuthentication       = optional(string, "no")
+      KbdInteractiveAuthentication = optional(string, "no")
+    }), {})
+    nameserver     = optional(string, "")
+    searchdomain   = optional(string, "internal")
+    vga            = optional(string, "std")
+    serial0        = optional(string)
+    node_exporter  = optional(bool, true)
+    upgrade_policy = optional(string, "off")
     upgrade_blacklist = optional(list(string), [
       "^docker\\.io$", "^docker-ce", "^docker-ce-cli", "^containerd", "^runc$",
       "^linux-image", "^linux-headers", "^linux-modules", "^nvidia",
@@ -402,9 +413,34 @@ variable "vm_defaults" {
   })
   validation {
     condition = contains(
-      ["prohibit-password", "no"],
-      var.vm_defaults.PermitRootLogin,
+      ["yes", "prohibit-password", "no"],
+      var.vm_defaults.sshd.PermitRootLogin,
     )
-    error_message = "vm_defaults.PermitRootLogin must be 'prohibit-password' or 'no'."
+    error_message = "vm_defaults.sshd.PermitRootLogin must be 'yes', 'prohibit-password' or 'no'."
+  }
+  validation {
+    condition     = contains(["yes", "no"], var.vm_defaults.sshd.PasswordAuthentication)
+    error_message = "vm_defaults.sshd.PasswordAuthentication must be 'yes' or 'no'."
+  }
+  validation {
+    condition     = contains(["yes", "no"], var.vm_defaults.sshd.KbdInteractiveAuthentication)
+    error_message = "vm_defaults.sshd.KbdInteractiveAuthentication must be 'yes' or 'no'."
+  }
+  validation {
+    condition     = var.vm_defaults.users.admin.username == "" || can(regex("^[a-z_][a-z0-9_-]*$", var.vm_defaults.users.admin.username))
+    error_message = "vm_defaults.users.admin.username must be empty or a valid Unix login name."
+  }
+  validation {
+    condition     = var.vm_defaults.users.admin.uid >= 0 && var.vm_defaults.users.admin.uid <= 65535
+    error_message = "vm_defaults.users.admin.uid must be an integer in 0..65535."
+  }
+  validation {
+    condition     = var.vm_defaults.users.admin.gid >= 0 && var.vm_defaults.users.admin.gid <= 65535
+    error_message = "vm_defaults.users.admin.gid must be an integer in 0..65535."
   }
 }
+  default = {}
+  validation {
+    condition     = length(trimspace(var.vm_defaults.timezone)) > 0
+    error_message = "vm_defaults.timezone must be a non-empty IANA timezone name."
+  }
