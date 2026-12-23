@@ -68,8 +68,9 @@ resource "proxmox_virtual_environment_vm" "this" {
     }
 
     # ... that mapping must belong to THIS VM's node. USB entries are gated on
-    # presence: an absent/unplugged USB device has no registered mapping and is
-    # skipped (no `usb` device attached) instead of failing the plan.
+    # presence in the bridge: a missing mapping is skipped (no `usb` device
+    # attached) instead of failing the plan; a retained mapping for an unplugged
+    # declared device remains attached for runtime hotplug.
     precondition {
       condition = alltrue([
         for p in each.value.passthrough :
@@ -190,6 +191,9 @@ resource "proxmox_virtual_environment_vm" "this" {
   dynamic "initialization" {
     for_each = local.vm_os[each.key] == "none" ? [] : [1]
     content {
+      # The cloud-init drive must live on a storage that exists on this node
+      # (the provider default `local-lvm` is not present on every PVE install).
+      datastore_id = local.vm_storage[each.key]
       # FreeBSD gets a v2 network-config; everyone else uses inline ip/dns.
       dynamic "ip_config" {
         for_each = local.vm_os[each.key] == "freebsd" ? [] : [1]
