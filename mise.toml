@@ -34,9 +34,9 @@ run = "make pve"
 description = "PVE online dist-upgrade (forced; reboots running VMs)"
 run = "make upgrade"
 
-[tasks.create]
-description = "Create the VM fleet (Terraform)"
-run = "make create"
+[tasks.fleet]
+description = "Create/update the VM fleet (Terraform)"
+run = "make fleet"
 
 [tasks.deploy]
 description = "End-to-end: PVE host bootstrap -> VM fleet"
