@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Print the deployable hosts of an inventory group.
-
-A host whose ``is_test_host`` is true is skipped; an explicit ``HOST=<name>``
-bypasses this helper in the Makefile.
-"""
+"""Print the hosts of an inventory group."""
 
 from __future__ import annotations
 
@@ -32,12 +28,8 @@ def main() -> int:
             hosts += group_hosts(child, seen)
         return hosts
 
-    hostvars = data.get("_meta", {}).get("hostvars", {})
-    deployable = [
-        host for host in dict.fromkeys(group_hosts(group, set()))
-        if not (hostvars.get(host, {}).get("is_test_host") or False)
-    ]
-    print(",".join(deployable))
+    hosts = list(dict.fromkeys(group_hosts(group, set())))
+    print(",".join(hosts))
     return 0
 
 

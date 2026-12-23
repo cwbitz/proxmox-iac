@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-SUPPORTED_MAKE_VARS := ANSIBLE_FLAGS ANSIBLE_PYTHON ANSIBLE_VAULT_PASSWORD_FILE ANS_DIR ANS_PLAY CLUSTER CURDIR DEPLOY_ARG DEPLOY_GROUP DEPLOY_HOSTS DEPLOY_LIST EFFECTIVE_HOST ENVS_DIR FORCE FORCE_PRUNE HELP_TARGETS HOME HOST HOST_ARG HOST_LIST HOST_LITERAL_BAD HOST_RETURNED_VAULT_KEYS HOST_SINGLE_GUARD INV INVENTORY_HOST_COUNT IP KEYCHAIN_AGENT KEYCHAIN_ASSET KEYCHAIN_BIN KEYCHAIN_CACHE KEYCHAIN_PIN KEYCHAIN_SHA256 KEYCHAIN_URL KEYCHAIN_VERSION KNOWN_HOSTS MAKE MAKECMDGOALS MAKEFILE_LIST PY ROTATE_APPLY ROTATE_POSITIONAL ROTATE_SECRETS ROTATE_VAULT_KEYS SECRET SHELL SSHPASS_BIN SSH_AGENT_ENV SSH_AGENT_FORCE SSH_AGENT_KEYS_MAP SSH_AGENT_LOAD_PLAYBOOK SSH_AGENT_PREPARE SSH_AGENT_PROBE SSH_AGENT_RUN STATE_BACKEND STATE_ENC STATE_KEY_FILE STATE_KEY_GUARD TAGS TAGS_ARG TF_BACKEND TF_DIR TF_LOCK TF_LOCK_SAVED TF_TOOL UNIT_DIR VAULT_PASSWORD_HINT VMS_INVENTORY VMS_NODE_HOST_MAP comma key mktemp secret v
+SUPPORTED_MAKE_VARS := ANSIBLE_FLAGS ANSIBLE_PYTHON ANSIBLE_VAULT_PASSWORD_FILE ANS_DIR ANS_PLAY CLUSTER CURDIR DEPLOY_ARG DEPLOY_GROUP DEPLOY_HOSTS DEPLOY_LIST EFFECTIVE_HOST ENVS_DIR FORCE FORCE_PRUNE HELP_TARGETS HOME HOST HOST_ARG HOST_LIST HOST_LITERAL_BAD HOST_RETURNED_VAULT_KEYS HOST_SINGLE_GUARD INV INVENTORY_HOST_COUNT IP KEYCHAIN_AGENT KEYCHAIN_ASSET KEYCHAIN_BIN KEYCHAIN_CACHE KEYCHAIN_PIN KEYCHAIN_SHA256 KEYCHAIN_URL KEYCHAIN_VERSION KNOWN_HOSTS MAKE MAKECMDGOALS MAKEFILE_LIST PY ROTATE_APPLY ROTATE_POSITIONAL ROTATE_SECRETS ROTATE_VAULT_KEYS SECRET SHELL SSHPASS_BIN SSH_AGENT_ENV SSH_AGENT_FORCE SSH_AGENT_KEYS_MAP SSH_AGENT_LOAD_PLAYBOOK SSH_AGENT_PREPARE SSH_AGENT_PROBE SSH_AGENT_RUN STATE_BACKEND STATE_ENC STATE_KEY_FILE STATE_KEY_GUARD TAGS TAGS_ARG TF_BACKEND TF_DIR TF_LOCK TF_LOCK_SAVED TF_TOOL UNIT_DIR VAULT_PASSWORD_HINT VM VMS_INVENTORY VMS_NODE_HOST_MAP comma key mktemp secret v
 UNKNOWN_MAKE_VARS := $(filter-out $(SUPPORTED_MAKE_VARS),$(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $(v))),$(v))))
 ifneq ($(UNKNOWN_MAKE_VARS),)
 $(error unsupported variable(s): $(UNKNOWN_MAKE_VARS))
@@ -46,6 +46,7 @@ INV      := $(ANS_DIR)/inventory/hosts.yml
 export ANSIBLE_VAULT_PASSWORD_FILE := $(HOME)/.config/projects/proxmox-iac/ansible_vault_password
 
 HOST    ?=
+VM      ?=
 FORCE ?=
 FORCE_PRUNE := $(if $(filter dry-run,$(MAKECMDGOALS)),0,1)
 IP      ?=
@@ -55,6 +56,10 @@ HOST_LITERAL_BAD = $(strip $(findstring *,$(HOST))$(findstring ?,$(HOST))$(finds
 $(if $(HOST_LITERAL_BAD),$(error HOST must be comma-separated literal host names (no Ansible pattern syntax); got '$(HOST)'))
 $(if $(word 2,$(HOST)),$(error HOST must be comma-separated literal host names (no spaces); got '$(HOST)'))
 HOST_LIST = $(strip $(subst $(comma), ,$(HOST)))
+VM_LITERAL_BAD = $(strip $(findstring *,$(VM))$(findstring ?,$(VM))$(findstring [,$(VM))$(findstring ],$(VM))$(findstring !,$(VM))$(findstring :,$(VM)))
+$(if $(VM_LITERAL_BAD),$(error VM must be comma-separated literal guest names (no Ansible pattern syntax); got '$(VM)'))
+$(if $(word 2,$(VM)),$(error VM must be comma-separated literal guest names (no spaces); got '$(VM)'))
+VM_LIST = $(strip $(subst $(comma), ,$(VM)))
 HOST_ARG = $(if $(HOST),--limit '$(HOST):localhost',)
 HOST_SINGLE_GUARD = test "$$(printf '%s' '$(HOST_LIST)' | wc -w)" -le 1 || { echo "ERROR: this target needs exactly one HOST; got '$(HOST)'." >&2; exit 2; }
 DEPLOY_GROUP := all_clusters
@@ -64,7 +69,7 @@ DEPLOY_LIST   = $(strip $(subst $(comma), ,$(DEPLOY_HOSTS)))
 EFFECTIVE_HOST = $(if $(HOST),$(HOST),$(shell ansible-inventory -i $(INV) --list 2>/dev/null | python3 -c 'import json,sys; h=list(json.load(sys.stdin).get("_meta",{}).get("hostvars",{}) or {}); print(h[0] if len(h)==1 else "")'))
 INVENTORY_HOST_COUNT = $(or $(shell ansible-inventory -i $(INV) --list 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin).get("_meta",{}).get("hostvars",{}) or {}))' 2>/dev/null),0)
 
-$(foreach v,HOST IP CLUSTER,$(if $(filter environment,$(origin $(v))),$(warning $(v) is inherited from the environment; pass $(v)=... explicitly if unintended)))
+$(foreach v,HOST IP CLUSTER VM,$(if $(filter environment,$(origin $(v))),$(warning $(v) is inherited from the environment; pass $(v)=... explicitly if unintended)))
 
 VAULT_PASSWORD_HINT := ERROR: Ansible Vault cannot decrypt this file - the password in $(ANSIBLE_VAULT_PASSWORD_FILE) is missing or incorrect. Restore the original password, or re-encrypt the vault file with the current one.
 
@@ -112,11 +117,11 @@ define SSH_AGENT_PREPARE
 endef
 
 HELP_TARGETS := install prep key edit view rotate \
-                pve create configure deploy \
+                pve fleet configure deploy \
                 help
 
 .PHONY: help restore save key init fmt plan destroy tf-lint tf-docs \
-        agent-setup install prep bootstrap hostkeys create configure pve upgrade deploy \
+        agent-setup install prep bootstrap hostkeys fleet configure pve upgrade deploy \
         nixos-images nixos-sync ssh-agent-load vault-init edit view
 
 .PHONY: ensure-python ensure-sshpass ensure-passlib ensure-ansible-collections \
@@ -127,7 +132,7 @@ HELP_TARGETS := install prep key edit view rotate \
 help: ## Show this help
 	@printf '\nUsage: make <target> [VAR=value ...]\n\n'
 	@printf 'CLUSTER=<name> selects the Terraform cluster (default pve_cluster_1).\n'
-	@printf 'HOST=<name> selects the Ansible hosts; each target that takes one says how.\n\n'
+	@printf 'HOST=<name> selects the Ansible hosts; VM=<guest> selects specific runtime-managed guests for configure.\n\n'
 	@awk -v order="$(HELP_TARGETS)" 'BEGIN { FS=":.*?## "; n=split(order, a, " "); for (i=1;i<=n;i++) rank[a[i]]=i } \
 		/^[a-zA-Z0-9_-]+:.*?## / { if ($$1 in rank) desc[$$1]=$$2 } \
 		END { for (i=1;i<=n;i++) { t=a[i]; if (t in desc) printf "  \033[36m%-25s\033[0m %s\n", t, desc[t] } }' \
@@ -151,7 +156,7 @@ key: ## Generate the state encryption passphrase outside the repo (never overwri
 		echo "state encryption passphrase exists: $(STATE_KEY_FILE)"; \
 	fi
 
-init: restore ## Initialise the cluster; only needed to switch TF_BACKEND, STATE_BACKEND or STATE_ENC (plan, create and destroy do it)
+init: restore ## Initialise the cluster; only needed to switch TF_BACKEND, STATE_BACKEND or STATE_ENC (plan, fleet and destroy do it)
 	@$(STATE_KEY_GUARD)
 	terragrunt --working-dir $(UNIT_DIR) run -- init
 
@@ -171,12 +176,12 @@ plan: init ## Show the cluster plan without changing anything
 destroy: agent-prepare init ## Destroy every resource of the cluster
 	@$(SSH_AGENT_RUN) terragrunt --working-dir $(UNIT_DIR) run -- destroy
 
-create: agent-prepare init ## Create the cluster's VMs and per-VM backup jobs
+fleet: agent-prepare init ## Create/update the cluster's VM fleet and per-VM backup jobs
 	@$(SSH_AGENT_RUN) terragrunt --working-dir $(UNIT_DIR) run -- apply -auto-approve
-	@echo "create done: VMs and per-VM backup jobs applied"
+	@echo "fleet done: VM fleet and per-VM backup jobs applied"
 
 bootstrap: vault-init rebuild-reset validate-knobs install hostkeys agent-prepare ## Bootstrap: probe root/iac and create the iac automation account; HOST=<name>, TAGS=<tags>
-	@test -n "$(DEPLOY_HOSTS)" || { echo "ERROR: every host is is_test_host: true; pass HOST=<name> to target a test host deliberately." >&2; exit 1; }
+	@test -n "$(DEPLOY_HOSTS)" || { echo "ERROR: inventory group $(DEPLOY_GROUP) has no hosts." >&2; exit 1; }
 	@echo ""
 	@echo "!! Bootstrap probes each PVE host: root password -> root agent key -> iac password -> iac agent key"
 	@echo "!! Root PASSWORD (fresh host): vault_user_root_pam_password in host_vars/<host>/vault.yml"
@@ -188,21 +193,22 @@ pve: bootstrap ## Converge the PVE host: baseline, guarded upgrade, NUT and PBS;
 	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml $(ANSIBLE_FLAGS)
 
 
-configure: vault-init agent-prepare ## Apply the guest runtime modules over SSH; HOST=<name> selects the PVE hosts whose guests to configure
+configure: vault-init agent-prepare ## Apply the guest runtime modules over SSH; HOST=<pve-host>, VM=<guest>
 	@set -e; \
 	export VMS_UNIT_DIRS='$(CURDIR)/$(UNIT_DIR)' VMS_NODE_HOST_MAP='$(VMS_NODE_HOST_MAP)' VMS_HOST_VARS_DIR='$(CURDIR)/$(ANS_DIR)/inventory/host_vars'; \
-	if [ -n "$(HOST)" ]; then \
-		guests="$$(ansible-inventory -i $(VMS_INVENTORY) --list \
-			| HOSTS='$(HOST_LIST)' python3 -c 'import json,os,sys; sel=set(os.environ["HOSTS"].split()); hv=json.load(sys.stdin).get("_meta",{}).get("hostvars",{}); print(",".join(sorted(n for n,v in hv.items() if v.get("pve_host") in sel)))')"; \
-		test -n "$$guests" || { echo "ERROR: HOST='$(HOST)' owns no guest in the dynamic VM inventory (check pve_host values and VMS_NODE_HOST_MAP)." >&2; exit 1; }; \
-		limit="--limit $$guests"; \
-	else \
-		guests="$$(ansible-inventory -i $(VMS_INVENTORY) --list \
-			| python3 -c 'import json,sys; hv=json.load(sys.stdin).get("_meta",{}).get("hostvars",{}); print(",".join(sorted(hv)))')"; \
-		test -n "$$guests" || { echo "ERROR: the dynamic VM inventory has no guests (check host_vars/<pve_host>/vms/<guest>/main.yml)." >&2; exit 1; }; \
-		limit=""; \
-	fi; \
-	$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) -i $(VMS_INVENTORY) $(ANS_DIR)/playbooks/vms.yml $$limit
+	guests="$$(ansible-inventory -i $(VMS_INVENTORY) --list \
+		| HOSTS='$(HOST_LIST)' VMS='$(VM_LIST)' python3 -c 'import json,os,sys; host_sel=set(os.environ["HOSTS"].split()); vm_sel=set(os.environ["VMS"].split()); hv=json.load(sys.stdin).get("_meta",{}).get("hostvars",{}); print(",".join(sorted(n for n,v in hv.items() if (not host_sel or v.get("pve_host") in host_sel) and (not vm_sel or n in vm_sel))))')"; \
+	test -n "$$guests" || { \
+		if [ -n "$(VM)" ] && [ -n "$(HOST)" ]; then \
+			echo "ERROR: VM '$(VM)' is not a runtime-managed guest on HOST '$(HOST)' in the dynamic VM inventory (check the vms map, host_vars/<pve_host>/vms/<guest>/main.yml and VMS_NODE_HOST_MAP)." >&2; \
+		elif [ -n "$(VM)" ]; then \
+			echo "ERROR: VM '$(VM)' is not a runtime-managed guest in the dynamic VM inventory (check the vms map, host_vars/<pve_host>/vms/<guest>/main.yml and VMS_NODE_HOST_MAP)." >&2; \
+		elif [ -n "$(HOST)" ]; then \
+			echo "ERROR: HOST='$(HOST)' owns no guest in the dynamic VM inventory (check pve_host values and VMS_NODE_HOST_MAP)." >&2; \
+		else \
+			echo "ERROR: the dynamic VM inventory has no guests (check host_vars/<pve_host>/vms/<guest>/main.yml)." >&2; \
+		fi; exit 1; }; \
+	$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) -i $(VMS_INVENTORY) $(ANS_DIR)/playbooks/vms.yml --limit $$guests
 
 keychain-fetch:
 	@set -e; \
@@ -265,7 +271,7 @@ agent-needed: vault-init
 agent-prepare: ensure-keychain
 	$(SSH_AGENT_PREPARE)
 
-create: SSH_AGENT_FORCE := 1
+fleet: SSH_AGENT_FORCE := 1
 destroy: SSH_AGENT_FORCE := 1
 
 SSHPASS_BIN  ?= $(HOME)/.local/bin/sshpass
@@ -392,7 +398,7 @@ rebuild-reset: vault-init
 			set -- $$hosts; \
 			if [ "$$#" -ne 1 ]; then \
 				if [ "$$#" -eq 0 ]; then \
-					echo "ERROR: FORCE=1 could not resolve a deployable host from $(INV) (every host is is_test_host: true or the inventory is empty); pass HOST=<name>." >&2; \
+					echo "ERROR: FORCE=1 could not resolve a host from $(INV) (the inventory is empty)." >&2; \
 				else \
 					echo "ERROR: FORCE=1 requires a single HOST=<name> to prune host-returned vault secrets (the selection has $$# hosts)." >&2; \
 				fi; \
@@ -461,7 +467,7 @@ upgrade: bootstrap ## PVE online dist-upgrade (forced; reboots interrupt running
 	@echo "!!          Recommended: run on a fresh install BEFORE creating VMs."
 	@echo "!!          For production, target one node at a time: HOST=<name>"
 	@echo ""
-	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml -e require_fresh_install=false --tags upgrade $(HOST_ARG)
+	@$(SSH_AGENT_RUN) $(ANS_PLAY) -i $(INV) $(ANS_DIR)/playbooks/site.yml -e system_upgrade_require_fresh_install=false --tags upgrade $(HOST_ARG)
 
 nixos-sync: init ## Generate the Terraform -> Nix per-VM NixOS bridge (gitignored; see AGENTS.md -> Conventions)
 	@python3 $(ANS_DIR)/nix-flake/scripts/gen_vms.py \
@@ -547,7 +553,7 @@ view: vault-init ## Print one host's vault; HOST=<name> required when the invent
 			|| { printf '%s\n' "$(VAULT_PASSWORD_HINT)" >&2; exit 1; }; \
 	else cat "$$f"; fi
 
-deploy: pve create ## Converge the PVE host, then create the cluster's VMs; HOST=<name> narrows the Ansible half (test hosts are skipped unless named), FORCE=1 after a rebuild
+deploy: pve fleet ## Converge the PVE host, then create/update the cluster's VM fleet; HOST=<name> narrows the Ansible half (test hosts are skipped unless named), FORCE=1 after a rebuild
 	@echo "deploy done: PVE host + VM fleet provisioned"
 
 .PHONY: validate-knobs
