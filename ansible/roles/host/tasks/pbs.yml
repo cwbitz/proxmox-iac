@@ -57,6 +57,7 @@
       ansible.builtin.command: blkid -o value -s TYPE {{ pbs_datastore_device_path }}
       changed_when: false
       failed_when: false
+      check_mode: false
       register: pbs_device_fstype
 
     - name: Format the datastore device (opt-in; DESTRUCTIVE)
@@ -72,6 +73,7 @@
           ansible.builtin.command: lsblk -no MOUNTPOINTS {{ pbs_datastore_device_path }}
           changed_when: false
           failed_when: false
+          check_mode: false
           register: pbs_format_mounts
 
         - name: Refuse to format a mounted device
@@ -112,6 +114,7 @@
       ansible.builtin.command: blkid -o value -s TYPE {{ pbs_datastore_device_path }}
       changed_when: false
       failed_when: false
+      check_mode: false
       register: pbs_device_fstype_recheck
 
     - name: Assert the datastore is formatted with the configured filesystem
@@ -127,6 +130,7 @@
             mkfs.{{ pbs_datastore_fs }} {{ pbs_datastore_device_path }}
           or opt in to let this role format it:
             -e pbs_datastore_format=true
+      when: not ansible_check_mode or not (pbs_datastore_format | default(false) | bool)
 
 - name: Assert valid PBS identifiers
   ansible.builtin.assert:
@@ -183,6 +187,7 @@
             --noheadings --output SOURCE
           changed_when: false
           failed_when: false
+          check_mode: false
           register: pbs_zfs_check
 
         - name: Assert ZFS path and device_id consistency
@@ -219,23 +224,43 @@
         /etc/proxmox-backup/datastore.cfg
       changed_when: false
       failed_when: false
+      check_mode: false
       register: pbs_datastore_registered
 
+    - name: Check for an existing PBS datastore directory
+      ansible.builtin.stat:
+        path: "{{ pbs_datastore_path }}/.chunks"
+      register: pbs_existing_chunks
+
     - name: Create PBS datastore
-      ansible.builtin.command: "proxmox-backup-manager datastore create {{ pbs_datastore_name }} {{ pbs_datastore_path }}"
+      ansible.builtin.command:
+        argv: >-
+          {{ ['proxmox-backup-manager', 'datastore', 'create',
+              pbs_datastore_name, pbs_datastore_path]
+             + (['--reuse-datastore', 'true']
+                if (pbs_existing_chunks.stat.exists | default(false)) else []) }}
       changed_when: true
       when: pbs_datastore_registered.rc != 0
 
+    - name: Check the PBS service units
+      ansible.builtin.stat:
+        path: "/lib/systemd/system/{{ item if (item.endswith('.service') or item.endswith('.timer')) else item ~ '.service' }}"
+      loop: "{{ pbs_services }}"
+      register: pbs_service_units
+
     - name: Enable and start PBS services
       ansible.builtin.systemd_service:
-        name: "{{ item }}"
+        name: "{{ item.item }}"
         state: started
         enabled: true
-      loop: "{{ pbs_services }}"
+      loop: "{{ pbs_service_units.results }}"
+      when: item.stat.exists
 
     - name: List PBS users
       ansible.builtin.command: proxmox-backup-manager user list --output-format json
       changed_when: false
+      failed_when: false
+      check_mode: false
       register: pbs_users
 
     - name: Create the dedicated PBS backup user
@@ -246,7 +271,8 @@
       changed_when: true
       when: >-
         pbs_user not in
-        (pbs_users.stdout | from_json | map(attribute='userid') | list)
+        ((((pbs_users.stdout | default('', true) | trim) or '[]') | from_json)
+         | map(attribute='userid') | list)
 
     - name: Grant datastore ACL to the backup user
       ansible.builtin.command: >-
@@ -260,6 +286,7 @@
         /etc/proxmox-backup/datastore.cfg
       changed_when: false
       failed_when: false
+      check_mode: false
       register: pbs_gc_schedule_ok
 
     - name: Set the PBS datastore GC schedule
@@ -272,6 +299,8 @@
     - name: List PBS verification jobs
       ansible.builtin.command: proxmox-backup-manager verify-job list --output-format json
       changed_when: false
+      failed_when: false
+      check_mode: false
       register: pbs_verify_jobs
 
     - name: Create the PBS verification job (when missing)
@@ -284,17 +313,22 @@
       changed_when: true
       when: >-
         (pbs_verify_job_id | default('autoverify')) not in
-        (pbs_verify_jobs.stdout | from_json | map(attribute='id') | list)
+        ((((pbs_verify_jobs.stdout | default('', true) | trim) or '[]') | from_json)
+         | map(attribute='id') | list)
 
     - name: List registered datastores
       ansible.builtin.command: proxmox-backup-manager datastore list
       changed_when: false
+      failed_when: false
+      check_mode: false
 
 - name: Read the local PBS certificate fingerprint
   ansible.builtin.command: >-
     openssl x509 -in /etc/proxmox-backup/proxy.pem
     -noout -fingerprint -sha256
   changed_when: false
+  check_mode: false
+  failed_when: false
   register: pbs_local_fingerprint_raw
   when: pbs_configured
 
@@ -306,16 +340,18 @@
           'id': pbs_local_storage_id,
           'server': 'localhost',
           'datastore': pbs_datastore_name,
-          'fingerprint': pbs_local_fingerprint_raw.stdout.split('=')[-1].strip()
+          'fingerprint': (pbs_local_fingerprint_raw.stdout | default('')).split('=')[-1].strip()
         }]
       }}
   when:
     - pbs_configured
-    - pbs_local_fingerprint_raw.stdout != ''
+    - (pbs_local_fingerprint_raw.stdout | default('')) != ''
 
 - name: List existing PVE storages
   ansible.builtin.command: pvesm status
   changed_when: false
+  failed_when: false
+  check_mode: false
   register: pbs_storage_status
   when: pbs_local_storage_entry | default([]) | length > 0
 
@@ -333,4 +369,4 @@
   loop: "{{ pbs_local_storage_entry | default([]) }}"
   when:
     - pbs_local_storage_entry | default([]) | length > 0
-    - item.id not in pbs_storage_status.stdout
+    - item.id not in (pbs_storage_status.stdout | default('', true))
