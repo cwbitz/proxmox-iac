@@ -213,6 +213,7 @@ make fleet
 | `make upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
 | `make deploy` | End-to-end: pve + fleet. `HOST=<name>` narrows the Ansible half, e.g. `make deploy HOST=pve-1` |
 | `make edit` / `view` | Edit / view one host's vault (`HOST=<name>`); a save is refused when the vault changed during the edit |
+| `make rotate [SECRET...] HOST=<name>` | Rotate only keys declared eligible in `rotate_policy.yml` (default: `vault_honk_ui_secret`, `vault_pve_exporter_token_secret`), back up the vault, then apply |
 
 `make lint` (Ansible `--syntax-check` + `ansible-lint`, yamllint, example/knob
 audits, host-key/privacy checks, script-mode check, and working-tree `gitleaks`)

@@ -44,3 +44,35 @@
       response=OK
     mode: "0644"
   notify: Restart NetworkManager
+
+- name: Configure IPv6 sysctl
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-network-ipv6.conf
+    sysctl_set: true
+    state: present
+    reload: true
+  loop:
+    - name: net.ipv6.conf.all.disable_ipv6
+      value: "{{ 0 if network_cfg.ipv6 else 1 }}"
+    - name: net.ipv6.conf.default.disable_ipv6
+      value: "{{ 0 if network_cfg.ipv6 else 1 }}"
+
+- name: Flush existing global IPv6 addresses when IPv6 is disabled
+  ansible.builtin.command:
+    argv: [ip, -6, addr, flush, scope, global]
+  changed_when: false
+  when:
+    - not (network_cfg.ipv6 | bool)
+    - not ansible_check_mode
+
+- name: Check for global IPv6 addresses
+  ansible.builtin.command:
+    argv: [ip, -6, -o, addr, show, scope, global]
+  register: vm_network_ipv6_addrs
+  changed_when: false
+  failed_when: >-
+    (not (network_cfg.ipv6 | bool))
+    and (vm_network_ipv6_addrs.stdout | trim | length > 0)
+  when: not ansible_check_mode

@@ -74,6 +74,9 @@ system:
       unsafe_interrupts: false
     kvm:
       ignore_msrs: false
+  cpu:
+    governor: "" # performance | powersave | schedutil | ... (empty = leave kernel default)
+    energy_performance_preference: "" # performance | balance_performance | balance_power | power (empty = leave kernel default)
 
 # --- Host networking (raw /etc/network/interfaces directives) -----------------
 host_network:

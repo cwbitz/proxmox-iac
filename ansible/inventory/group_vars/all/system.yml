@@ -38,6 +38,9 @@ system_defaults:
       unsafe_interrupts: false
     kvm:
       ignore_msrs: false
+  cpu:
+    governor: ""
+    energy_performance_preference: ""
 
 system_cfg: "{{ system_defaults | combine(system | default({}, true), recursive=True) }}"
 sshd_cfg: "{{ system_cfg.sshd }}"
@@ -54,3 +57,5 @@ system_kernel: "{{ system_cfg.kernel }}"
 system_kernel_iommu_passthrough: "{{ system_cfg.kernel.iommu.passthrough }}"
 system_kernel_iommu_unsafe_interrupts: "{{ system_cfg.kernel.iommu.unsafe_interrupts }}"
 system_kernel_kvm_ignore_msrs: "{{ system_cfg.kernel.kvm.ignore_msrs }}"
+system_cpu_governor: "{{ system_cfg.cpu.governor }}"
+system_cpu_energy_performance_preference: "{{ system_cfg.cpu.energy_performance_preference }}"

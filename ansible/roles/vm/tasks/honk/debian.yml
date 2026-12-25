@@ -201,7 +201,7 @@
       {{ honk_cfg.config_source_dir }} is missing; create the layered
       .config/honk directory next to the VM host_vars (config.dae,
       global.dae, subscription.dae, 00-default-routing.dae,
-      99-custom-routing.dae, ...).
+      99-general-routing.dae, ...).
     quiet: true
 
 - name: List the honk configuration files

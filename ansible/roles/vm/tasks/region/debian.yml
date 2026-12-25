@@ -1,0 +1,198 @@
+---
+- name: Read the configured system timezone
+  ansible.builtin.slurp:
+    src: /etc/timezone
+  register: vm_region_timezone_raw
+
+- name: Resolve the region environment timezone
+  ansible.builtin.set_fact:
+    vm_region_timezone: >-
+      {{ (vm_region_timezone_raw.content | b64decode | trim)
+         if (vm_region_timezone_raw.content | b64decode | trim) | length > 0
+         else 'UTC' }}
+
+- name: Configure the system locale
+  when: region_cfg.locale | trim | length > 0
+  block:
+    - name: Ensure the locales package is installed
+      ansible.builtin.apt:
+        name: locales
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+    - name: Generate the configured locale
+      community.general.locale_gen:
+        name: "{{ region_cfg.locale }}"
+        state: present
+    - name: Set the PAM locale
+      ansible.builtin.copy:
+        dest: /etc/default/locale
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          LANG={{ region_cfg.locale }}
+          LC_ALL={{ region_cfg.locale }}
+    - name: Set the systemd locale
+      ansible.builtin.copy:
+        dest: /etc/locale.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          LANG={{ region_cfg.locale }}
+          LC_ALL={{ region_cfg.locale }}
+
+- name: Configure the console keyboard layout
+  ansible.builtin.copy:
+    dest: /etc/vconsole.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      KEYMAP={{ region_cfg.keyboard }}
+  when: region_cfg.keyboard | trim | length > 0
+
+- name: Configure the X11 keyboard layout
+  ansible.builtin.copy:
+    dest: /etc/default/keyboard
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      XKBLAYOUT="{{ region_cfg.keyboard }}"
+      XKBMODEL="pc105"
+      XKBVARIANT=""
+      XKBOPTIONS=""
+      BACKSPACE="guess"
+  when: region_cfg.keyboard | trim | length > 0
+
+- name: Configure the X11 keyboard layout directory
+  ansible.builtin.file:
+    path: /etc/X11/xorg.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: region_cfg.keyboard | trim | length > 0
+
+- name: Configure the X11 keyboard layout file
+  ansible.builtin.copy:
+    dest: /etc/X11/xorg.conf.d/00-keyboard.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Section "InputClass"
+          Identifier "system-keyboard"
+          MatchIsKeyboard "on"
+          Option "XkbLayout" "{{ region_cfg.keyboard }}"
+          Option "XkbModel" "pc105"
+      EndSection
+  when: region_cfg.keyboard | trim | length > 0
+
+- name: Set the system environment region values with locale
+  ansible.builtin.copy:
+    dest: /etc/environment
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      LANG={{ region_cfg.locale }}
+      LC_ALL={{ region_cfg.locale }}
+      TZ={{ vm_region_timezone }}
+  when: region_cfg.locale | trim | length > 0
+
+- name: Set the system environment region values without locale
+  ansible.builtin.copy:
+    dest: /etc/environment
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      TZ={{ vm_region_timezone }}
+  when: region_cfg.locale | trim | length == 0
+
+- name: Set the login shell region environment values with locale
+  ansible.builtin.copy:
+    dest: /etc/profile.d/00-region.sh
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible - region environment
+      export LANG="{{ region_cfg.locale }}"
+      export LC_ALL="{{ region_cfg.locale }}"
+      export TZ="{{ vm_region_timezone }}"
+  when: region_cfg.locale | trim | length > 0
+
+- name: Set the login shell region environment values without locale
+  ansible.builtin.copy:
+    dest: /etc/profile.d/00-region.sh
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible - region environment
+      export TZ="{{ vm_region_timezone }}"
+  when: region_cfg.locale | trim | length == 0
+
+- name: Configure the NTP region servers
+  when: region_cfg.ntp_servers | length > 0
+  block:
+    - name: Ensure the timesyncd drop-in directory exists
+      ansible.builtin.file:
+        path: /etc/systemd/timesyncd.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+    - name: Write the timesyncd region servers
+      ansible.builtin.copy:
+        dest: /etc/systemd/timesyncd.conf.d/99-region.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Time]
+          NTP={{ region_cfg.ntp_servers | join(' ') }}
+          FallbackNTP={{ region_cfg.ntp_servers | join(' ') }}
+      register: vm_region_timesyncd
+    - name: Enable systemd-timesyncd
+      ansible.builtin.systemd_service:
+        name: systemd-timesyncd
+        enabled: true
+        state: started
+    - name: Enable NTP synchronization
+      ansible.builtin.command:
+        argv: [timedatectl, set-ntp, true]
+      changed_when: false
+    - name: Restart systemd-timesyncd after a config change
+      ansible.builtin.systemd_service:
+        name: systemd-timesyncd
+        state: restarted
+      when: vm_region_timesyncd.changed | default(false)
+      # noqa: no-handler (the restart must run inside the block before later tasks)
+
+- name: Configure the Debian apt mirror region
+  when: region_cfg.apt_mirror | trim | length > 0
+  block:
+    - name: Ensure the apt mirrors directory exists
+      ansible.builtin.file:
+        path: /etc/apt/mirrors
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+    - name: Point Debian apt sources at the region mirror
+      ansible.builtin.copy:
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: "{{ item.url }}\n"
+      loop:
+        - dest: /etc/apt/mirrors/debian.list
+          url: "{{ region_cfg.apt_mirror | regex_replace('/+$', '') }}/debian"
+        - dest: /etc/apt/mirrors/debian-security.list
+          url: "{{ region_cfg.apt_mirror | regex_replace('/+$', '') }}/debian-security"

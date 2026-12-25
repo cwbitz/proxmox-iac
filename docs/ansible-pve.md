@@ -56,8 +56,10 @@ validated by `playbooks/validate_knobs.yml`).
   `apt.debian.uri` (Debian suite root; empty keeps official sources) and
   `apt.<repo>.enable` (`pve-enterprise`, `pve-no-subscription`,
   `pbs-no-subscription`); `subscription_nag`; `packages` (extra apt packages);
-  `upgrade` (PVE host upgrade/reboot policy); and `kernel.iommu` /
-  `kernel.kvm` (kernel cmdline / modprobe options).
+  `upgrade` (PVE host upgrade/reboot policy); `kernel.iommu` /
+  `kernel.kvm` (kernel cmdline / modprobe options); and `cpu` (`governor` /
+  `energy_performance_preference`; empty leaves the kernel default, non-empty
+  persists the host-wide policy via the `cpu-frequency-policy` systemd unit).
 - **Host monitoring** (`monitoring`): `node_exporter.enable` and
   `pve_exporter.enable` slice gates.
 - **Host networking** (`host_network.interfaces`, mirroring
@@ -85,7 +87,7 @@ validated by `playbooks/validate_knobs.yml`).
   `group_vars/all` and runs `roles/host`. The role's `tasks/main.yml` dispatches
   per-concern task files via **static `import_tasks` + tags** (tag
   inheritance): umbrella `--tags base` runs the whole base;
-  per-concern tags (`time` / `sshd` / `repo` / `nag` / `monitoring` /
+  per-concern tags (`time` / `cpu` / `sshd` / `repo` / `nag` / `monitoring` /
   `datacenter` / `rbac` / `network`) target one slice; `users` runs in
   `bootstrap.yml`, not in `site.yml`; other slices keep a single noun tag
   (`upgrade` / `nut` / `pbs` / `passthrough`). Adding a slice =
@@ -228,6 +230,23 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   - `network.extra_nics[]`: netplan/PVE NIC fields `set-name`, `macaddress`
     (VLAN tagging is configured on the Terraform side via `netN.tag`, not in the
     guest layer).
+  - `network.ipv6`: boolean (default true); `false` disables IPv6 in the guest
+    via `/etc/sysctl.d/99-network-ipv6.conf` and asserts no global IPv6 address
+    remains.
+  - `region.locale`: optional locale name (for example `en_US.UTF-8`)
+    generated and exported as `LANG`/`LC_ALL` in `/etc/default/locale` and
+    `/etc/locale.conf`.
+  - `region.keyboard`: optional keyboard layout written to `/etc/vconsole.conf`
+    and `/etc/default/keyboard` (for example `us`).
+  - `region.ntp_servers`: list of NTP server names written to
+    `/etc/systemd/timesyncd.conf.d/99-region.conf`; systemd-timesyncd is enabled
+    and restarted when the list changes.
+  - `region.apt_mirror`: optional Debian mirror root (for example
+    `https://ftp.us.debian.org`) written to `/etc/apt/mirrors/debian.list` and
+    `/etc/apt/mirrors/debian-security.list`.
+  - The region module also exports the current system timezone (`/etc/timezone`)
+    as `TZ` in `/etc/environment` and `/etc/profile.d/00-region.sh`. Timezone
+    itself stays Terraform-owned (`vms.<name>.timezone`).
   - `zfs`: `zfs_arc_max` (raw ZFS module parameter), `datasets[].{name,
     properties}` (raw dataset names and ZFS properties), `services`.
   - `samba`: raw smb.conf-style `shares[].options[].{key,value}`, account
@@ -258,8 +277,11 @@ Shared by the `*-iac` repos; keep this chain statically resolvable so
   `dispatch_secrets` / `store_secret` tasks)**: parameterized
   secret provisioning (the per-host encrypted `host_vars/<host>/vault.yml`);
   generates missing secrets with openssl on the control node, never rotates
-  existing values, and stores them in the vault (read with `make view`; no
-  generated-secrets summary is printed). **Vault-key naming
+  existing values implicitly, and stores them in the vault (read with `make
+  view`; no generated-secrets summary is printed). Explicit rotation is
+  policy-driven by `rotate_policy.yml`: only project-owned `delete-redeploy`
+  keys (`vault_honk_ui_secret`, `vault_pve_exporter_token_secret`) are eligible
+  by default; operator, project-`never` and persistent keys are refused. **Vault-key naming
   (MANDATORY)**: every vault key is prefixed `vault_`, including the per-host
   auto-generated OS-user passwords. Vault keys are therefore
   `vault_user_admin_pam_password` / `vault_user_iac_pam_password` (per-host,

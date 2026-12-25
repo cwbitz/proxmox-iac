@@ -1,0 +1,47 @@
+---
+vault_honk_ui_secret:
+  owner: project
+  rotate: delete-redeploy
+  set: apply
+  verify: deploy
+vault_nut_admin_password:
+  owner: project
+  rotate: never
+  set: manual
+  verify: manual
+vault_nut_slave_password:
+  owner: project
+  rotate: never
+  set: manual
+  verify: manual
+vault_pbs_backup_password:
+  owner: persistent
+  rotate: never
+  set: manual
+  verify: manual
+vault_pve_exporter_token_secret:
+  owner: project
+  rotate: delete-redeploy
+  set: apply
+  verify: deploy
+  gate: monitoring.pve_exporter.enable
+vault_user_admin_gui_password:
+  owner: operator
+  rotate: never
+  set: manual
+  verify: manual
+vault_user_admin_pam_password:
+  owner: project
+  rotate: never
+  set: apply
+  verify: shadow
+vault_user_iac_pam_password:
+  owner: project
+  rotate: never
+  set: apply
+  verify: shadow
+vault_user_root_pam_password:
+  owner: operator
+  rotate: never
+  set: manual
+  verify: manual

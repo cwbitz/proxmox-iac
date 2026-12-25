@@ -7,6 +7,7 @@ vm_known_modules:
   - houston
   - gpu
   - honk
+  - region
 vm_internal_modules:
   - base
 
@@ -29,5 +30,8 @@ vm_module_support:
     os: [debian]
     arch: [x86_64]
   honk:
+    os: [debian]
+    arch: [x86_64]
+  region:
     os: [debian]
     arch: [x86_64]
