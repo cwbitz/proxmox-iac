@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/cwbitz/proxmox-iac/compare/v0.3.0...v0.4.0) (2026-12-25)
+
+
+### Features
+
+* add vault policy tooling, PAM convergence, and CPU/region runtime support ([#23](https://github.com/cwbitz/proxmox-iac/issues/23)) ([c7b0a32](https://github.com/cwbitz/proxmox-iac/commit/c7b0a32e2106f89596dc476704669e0bc188bbc5))
+
 ## [0.3.0](https://github.com/cwbitz/proxmox-iac/compare/v0.2.0...v0.3.0) (2026-12-23)
 
 
