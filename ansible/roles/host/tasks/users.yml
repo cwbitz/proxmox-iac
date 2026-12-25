@@ -25,11 +25,11 @@
 - name: Record whether the iac and admin OS accounts already exist
   ansible.builtin.set_fact:
     host_iac_exists: >-
-      {{ 'iac' in (host_iac_lookup.ansible_facts.getent_passwd | default({})) }}
+      {{ (host_iac_lookup.ansible_facts.getent_passwd | default({})).get('iac') is not none }}
     host_admin_exists: >-
       {{ (users_admin_username | default('', true) | string | trim | length > 0)
-         and (users_admin_username in ((host_admin_lookup.ansible_facts | default({}))
-              .getent_passwd | default({}))) }}
+         and ((host_admin_lookup.ansible_facts | default({})).getent_passwd
+              | default({})).get(users_admin_username) is not none }}
 
 - name: Check whether sudo is installed
   ansible.builtin.stat:
@@ -160,7 +160,7 @@
     create_home: true
     home: /home/iac
     password: >-
-      {{ (vault_user_iac_pam_password | default('', true) | password_hash('sha512'))
+      {{ (vault_user_iac_pam_password | default('', true) | password_hash('sha512', users_iac_pam_salt))
          if (users.iac.ssh.public_key | default('', true) | string | length == 0) else omit }}
     update_password: on_create
   no_log: true
@@ -252,7 +252,7 @@
         groups: "{{ users.admin.groups | default('sudo', true) }}"
         append: true
         password: >-
-          {{ (vault_user_admin_pam_password | default('', true) | password_hash('sha512'))
+          {{ (vault_user_admin_pam_password | default('', true) | password_hash('sha512', users_admin_pam_salt))
              if (vault_user_admin_pam_password | default('', true) | length > 0) else omit }}
         update_password: on_create
       no_log: true
@@ -271,3 +271,119 @@
         content: "{{ users_admin_username }} ALL=(ALL) ALL\n"
         mode: "0440"
         validate: /usr/sbin/visudo -cf %s
+
+- name: "Users | Read the current iac shadow hash"
+  when:
+    - not ansible_check_mode
+    - vault_user_iac_pam_password | default('', true) | string | length > 0
+  ansible.builtin.command:
+    argv: [getent, shadow, "iac"]
+  register: host_iac_shadow_before
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: "Users | Converge the iac PAM password from the vault"
+  when:
+    - not ansible_check_mode
+    - vault_user_iac_pam_password | default('', true) | string | length > 0
+  block:
+    - name: "Users | Write the iac PAM password hash"
+      ansible.builtin.user:
+        name: "iac"
+        password: "{{ (vault_user_iac_pam_password | default('', true)) | password_hash('sha512', users_iac_pam_salt) }}"
+        update_password: always
+      register: host_iac_password_write
+      no_log: true
+
+    - name: "Users | Read the converged iac shadow hash"
+      ansible.builtin.command:
+        argv: [getent, shadow, "iac"]
+      register: host_iac_shadow_after
+      changed_when: false
+      no_log: true
+
+    - name: "Users | Verify the iac PAM password hash"
+      ansible.builtin.assert:
+        that:
+          - (host_iac_shadow_after.stdout.split(':') | length) > 1
+          - >-
+            (host_iac_shadow_after.stdout.split(':')[1] | default('')) == ((vault_user_iac_pam_password | default('', true))
+            | password_hash('sha512', users_iac_pam_salt))
+        fail_msg: "Users | the iac shadow hash did not match the vault password after update"
+        quiet: true
+      no_log: true
+  rescue:
+    - name: "Users | Restore the previous iac shadow hash after failure"
+      when:
+        - host_iac_shadow_before is defined
+        - ((host_iac_shadow_before.stdout | default('')).split(':') | length) > 1
+        - (host_iac_shadow_before.stdout.split(':')[1] | default('')) not in ['', '*', '!', '!!']
+      ansible.builtin.user:
+        name: "iac"
+        password: "{{ host_iac_shadow_before.stdout.split(':')[1] }}"
+        update_password: always
+      no_log: true
+    - name: "Users | Fail after restoring the iac shadow hash"
+      ansible.builtin.fail:
+        msg: "Users | failed to converge the iac PAM password; previous shadow hash restored where possible"
+
+- name: "Users | Read the current admin shadow hash"
+  when:
+    - not ansible_check_mode
+    - vault_user_admin_pam_password | default('', true) | string | length > 0
+    - users_admin_username | default('', true) | string | trim | length > 0
+    - users_admin_username not in ['root', 'iac']
+  ansible.builtin.command:
+    argv: [getent, shadow, "{{ users_admin_username }}"]
+  register: host_admin_shadow_before
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: "Users | Converge the admin PAM password from the vault"
+  when:
+    - not ansible_check_mode
+    - vault_user_admin_pam_password | default('', true) | string | length > 0
+    - users_admin_username | default('', true) | string | trim | length > 0
+    - users_admin_username not in ['root', 'iac']
+  block:
+    - name: "Users | Write the admin PAM password hash"
+      ansible.builtin.user:
+        name: "{{ users_admin_username }}"
+        password: "{{ (vault_user_admin_pam_password | default('', true)) | password_hash('sha512', users_admin_pam_salt) }}"
+        update_password: always
+      register: host_admin_password_write
+      no_log: true
+
+    - name: "Users | Read the converged admin shadow hash"
+      ansible.builtin.command:
+        argv: [getent, shadow, "{{ users_admin_username }}"]
+      register: host_admin_shadow_after
+      changed_when: false
+      no_log: true
+
+    - name: "Users | Verify the admin PAM password hash"
+      ansible.builtin.assert:
+        that:
+          - (host_admin_shadow_after.stdout.split(':') | length) > 1
+          - >-
+            (host_admin_shadow_after.stdout.split(':')[1] | default('')) == ((vault_user_admin_pam_password | default('', true))
+            | password_hash('sha512', users_admin_pam_salt))
+        fail_msg: "Users | the admin shadow hash did not match the vault password after update"
+        quiet: true
+      no_log: true
+  rescue:
+    - name: "Users | Restore the previous admin shadow hash after failure"
+      when:
+        - host_admin_shadow_before is defined
+        - ((host_admin_shadow_before.stdout | default('')).split(':') | length) > 1
+        - (host_admin_shadow_before.stdout.split(':')[1] | default('')) not in ['', '*', '!', '!!']
+      ansible.builtin.user:
+        name: "{{ users_admin_username }}"
+        password: "{{ host_admin_shadow_before.stdout.split(':')[1] }}"
+        update_password: always
+      no_log: true
+    - name: "Users | Fail after restoring the admin shadow hash"
+      ansible.builtin.fail:
+        msg: "Users | failed to converge the admin PAM password; previous shadow hash restored where possible"

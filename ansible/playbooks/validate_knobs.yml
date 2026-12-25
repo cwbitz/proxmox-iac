@@ -310,7 +310,7 @@
           - system | default({}, true) is mapping
           - >-
             (system | default({}, true)).keys()
-            | difference(['timezone', 'sshd', 'apt', 'subscription_nag', 'packages', 'upgrade', 'kernel'])
+            | difference(['timezone', 'sshd', 'apt', 'subscription_nag', 'packages', 'upgrade', 'kernel', 'cpu'])
             | length == 0
           - system_cfg.timezone is string and (system_cfg.timezone | trim | length) > 0
           - >-
@@ -370,11 +370,27 @@
           - system_kernel.iommu.passthrough is boolean
           - system_kernel.iommu.unsafe_interrupts is boolean
           - system_kernel.kvm.ignore_msrs is boolean
+          - >-
+            ((system | default({}, true)).get('cpu') | default({}, true)).keys()
+            | difference(['governor', 'energy_performance_preference']) | length == 0
+          - >-
+            system_cfg.cpu.governor is string
+            and system_cfg.cpu.governor in [
+              '', 'conservative', 'ondemand', 'performance', 'powersave',
+              'schedutil', 'userspace'
+            ]
+          - >-
+            system_cfg.cpu.energy_performance_preference is string
+            and system_cfg.cpu.energy_performance_preference in [
+              '', 'default', 'performance', 'balance_performance',
+              'balance_power', 'power'
+            ]
         fail_msg: >-
           {{ inventory_hostname }}: invalid system mapping — allowed raw
           sections are timezone, sshd (raw directives), apt (debian.uri plus
           pve-enterprise / pve-no-subscription / pbs-no-subscription enable),
-          subscription_nag, packages, upgrade and kernel (iommu/kvm).
+          subscription_nag, packages, upgrade, kernel (iommu/kvm) and cpu
+          (governor / energy_performance_preference).
         quiet: true
 
     - name: Validate the monitoring knobs

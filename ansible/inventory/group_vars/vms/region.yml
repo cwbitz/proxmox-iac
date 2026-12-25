@@ -1,0 +1,8 @@
+---
+region_defaults:
+  locale: ""
+  keyboard: ""
+  ntp_servers: []
+  apt_mirror: ""
+
+region_cfg: "{{ region_defaults | combine(region | default({}, true), recursive=True) }}"

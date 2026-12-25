@@ -11,6 +11,21 @@ mirror_debian_security: >-
 
 package_repo_scheme: http
 
+host_cpu_frequency_governors:
+  - conservative
+  - ondemand
+  - performance
+  - powersave
+  - schedutil
+  - userspace
+host_cpu_energy_performance_preferences:
+  - default
+  - performance
+  - balance_performance
+  - balance_power
+  - power
+host_cpu_frequency_policy_unit: cpu-frequency-policy
+
 nag_scan_dir: "/usr/share/"
 nag_fingerprint: "checked_command:\\s*function\\s*(orig_cmd)"
 

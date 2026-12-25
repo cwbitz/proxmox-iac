@@ -1,0 +1,26 @@
+---
+- name: Validate the region knobs
+  ansible.builtin.assert:
+    that:
+      - region_cfg.locale is string
+      - region_cfg.locale | trim | length == 0
+        or region_cfg.locale is match('^[A-Za-z0-9_.@-]+$')
+      - region_cfg.keyboard is string
+      - region_cfg.keyboard | trim | length == 0
+        or region_cfg.keyboard is match('^[A-Za-z0-9_-]+$')
+      - region_cfg.ntp_servers is sequence
+      - region_cfg.ntp_servers is not string
+      - region_cfg.ntp_servers | reject('match', '^[A-Za-z0-9_.:-]+$') | list | length == 0
+      - region_cfg.apt_mirror is string
+      - region_cfg.apt_mirror | trim | length == 0
+        or region_cfg.apt_mirror is match('^https?://[^\s]+$')
+    fail_msg: >-
+      region knobs are invalid: locale/keyboard must be safe names (or empty),
+      ntp_servers a list of hostnames/IPs, apt_mirror an http(s) URL or empty
+      (see host_vars/<guest>/main.yml).
+    quiet: true
+
+- name: Dispatch the region implementation
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/_platform.yml"
+  vars:
+    vm_module: region

@@ -7,6 +7,10 @@
   ansible.builtin.import_tasks: time.yml
   tags: [base, time]
 
+- name: Configure the PVE host CPU frequency policy
+  ansible.builtin.import_tasks: cpu.yml
+  tags: [base, cpu]
+
 - name: Harden sshd
   ansible.builtin.import_tasks: sshd_harden.yml
   tags: [base, sshd]

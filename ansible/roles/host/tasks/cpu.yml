@@ -1,0 +1,118 @@
+---
+- name: Resolve the CPU frequency policy knobs
+  ansible.builtin.set_fact:
+    host_cpu_governor: >-
+      {{ system_cpu_governor | default('', true) | string | trim }}
+    host_cpu_energy_performance_preference: >-
+      {{ system_cpu_energy_performance_preference | default('', true) | string | trim }}
+
+- name: Assert the CPU frequency policy knobs are valid
+  ansible.builtin.assert:
+    that:
+      - host_cpu_governor == '' or host_cpu_governor in host_cpu_frequency_governors
+      - >-
+        host_cpu_energy_performance_preference == ''
+        or host_cpu_energy_performance_preference in host_cpu_energy_performance_preferences
+    fail_msg: >-
+      {{ inventory_hostname }}: invalid system.cpu — governor must be empty or
+      one of {{ host_cpu_frequency_governors | join(', ') }};
+      energy_performance_preference must be empty or one of
+      {{ host_cpu_energy_performance_preferences | join(', ') }}.
+    quiet: true
+
+- name: Check that the CPU frequency scaling sysfs interface exists
+  ansible.builtin.stat:
+    path: /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor
+  register: host_cpu_cpufreq_interface
+
+- name: Check that the CPU energy performance preference interface exists
+  ansible.builtin.stat:
+    path: /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference
+  register: host_cpu_epp_interface
+  when: host_cpu_energy_performance_preference | length > 0
+
+- name: Read the available CPU governors
+  ansible.builtin.slurp:
+    src: /sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors
+  register: host_cpu_available_governors
+  when:
+    - host_cpu_governor | length > 0
+    - host_cpu_cpufreq_interface.stat.exists
+
+- name: Read the available energy performance preferences
+  ansible.builtin.slurp:
+    src: /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_available_preferences
+  register: host_cpu_available_epp
+  when:
+    - host_cpu_energy_performance_preference | length > 0
+    - host_cpu_epp_interface.stat.exists
+
+- name: Assert the configured CPU frequency policy is supported by the host
+  ansible.builtin.assert:
+    that:
+      - host_cpu_governor == '' or host_cpu_cpufreq_interface.stat.exists
+      - >-
+        host_cpu_governor == ''
+        or host_cpu_governor in
+        (host_cpu_available_governors.content | default('') | b64decode).split()
+      - >-
+        host_cpu_energy_performance_preference == ''
+        or (host_cpu_epp_interface.stat.exists
+            and host_cpu_energy_performance_preference in
+            (host_cpu_available_epp.content | default('') | b64decode).split())
+    fail_msg: >-
+      {{ inventory_hostname }}: configured system.cpu policy is unavailable on this host
+      (governor='{{ host_cpu_governor }}', energy_performance_preference='{{ host_cpu_energy_performance_preference }}',
+      available governors='{{ host_cpu_available_governors.get('content', '') | b64decode | trim }}',
+      available epp='{{ host_cpu_available_epp.get('content', '') | b64decode | trim }}').
+    quiet: true
+
+- name: Install the CPU frequency policy systemd unit
+  ansible.builtin.template:
+    src: cpu-frequency-policy.service.j2
+    dest: "/etc/systemd/system/{{ host_cpu_frequency_policy_unit }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  when: >-
+    host_cpu_governor | length > 0
+    or host_cpu_energy_performance_preference | length > 0
+  notify: Reload and apply CPU frequency policy
+
+- name: Enable and start the CPU frequency policy service
+  ansible.builtin.systemd_service:
+    name: "{{ host_cpu_frequency_policy_unit }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: >-
+    host_cpu_governor | length > 0
+    or host_cpu_energy_performance_preference | length > 0
+
+- name: Check for an existing CPU frequency policy systemd unit
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ host_cpu_frequency_policy_unit }}.service"
+  register: host_cpu_frequency_policy_unit_file
+  when: >-
+    host_cpu_governor | length == 0
+    and host_cpu_energy_performance_preference | length == 0
+
+- name: Disable the CPU frequency policy service when unconfigured
+  ansible.builtin.systemd_service:
+    name: "{{ host_cpu_frequency_policy_unit }}"
+    enabled: false
+    state: stopped
+  when:
+    - host_cpu_governor | length == 0
+    - host_cpu_energy_performance_preference | length == 0
+    - host_cpu_frequency_policy_unit_file.stat.exists
+
+- name: Remove the CPU frequency policy systemd unit when unconfigured
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ host_cpu_frequency_policy_unit }}.service"
+    state: absent
+  when:
+    - host_cpu_governor | length == 0
+    - host_cpu_energy_performance_preference | length == 0
+    - host_cpu_frequency_policy_unit_file.stat.exists
+  notify: Reload systemd

@@ -4,7 +4,8 @@
     that:
       - network_cfg.extra_nics is sequence
       - network_cfg.extra_nics is not string
-    fail_msg: "network.extra_nics must be a list (see host_vars/<guest>/main.yml)."
+      - network_cfg.ipv6 is boolean
+    fail_msg: "network.extra_nics must be a list and network.ipv6 a boolean (see host_vars/<guest>/main.yml)."
     quiet: true
 
 - name: Dispatch the network implementation

@@ -1,5 +1,6 @@
 ---
 network_defaults:
   extra_nics: []
+  ipv6: true
 
 network_cfg: "{{ network_defaults | combine(network | default({}, true), recursive=True) }}"

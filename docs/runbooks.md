@@ -118,7 +118,8 @@ The PVE host keeps its user-facing variables in TWO files:
     `datacenter.permissions.users`.
   - `system` (`timezone`, raw `sshd` directives `PermitRootLogin`,
     `PasswordAuthentication`, `KbdInteractiveAuthentication`, raw `apt`
-    sources, `subscription_nag`, `packages`, `upgrade`, `kernel`),
+    sources, `subscription_nag`, `packages`, `upgrade`, `kernel`, and `cpu`
+    `governor` / `energy_performance_preference`),
     `monitoring` (`node_exporter`, `pve_exporter`), `host_network.interfaces`
     (raw `/etc/network/interfaces` fields), `nut` (raw NUT keys), `pbs`
     (datastore + verification), and `nixos` (templates + builder).
@@ -1861,7 +1862,7 @@ is the contract — a deviation is a defect to record, not a reason to skip.
       reachable over SSH, and a second run reports no change.
 - [ ] Cloud-init runs (user, keys, network) and a resized VM picks up the new
       memory/cores after the documented restart.
-- [ ] `make configure` converges the guest runtime modules (network, zfs, samba, exporters, houston, gpu, honk) and
+- [ ] `make configure` converges the guest runtime modules (network, zfs, samba, exporters, houston, gpu, honk, region) and
       a second run is `changed=0`.
 - [ ] A GPU passthrough VM's `gpu` module converges and `nvidia-smi` works after
       the documented reboot.

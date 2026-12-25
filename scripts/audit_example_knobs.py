@@ -52,7 +52,7 @@ WIRING = {
     "ansible_user", "ansible_password", "ansible_ssh_private_key_file",
     "ansible_become", "ansible_ssh_common_args",
     "users", "users_root_pam_password", "users_admin_pam_password",
-    "users_iac_pam_password", "users_admin_gui_password",
+    "users_iac_pam_password", "users_admin_gui_password", "users_admin_pam_salt", "users_iac_pam_salt",
 }
 INTERNAL = {"nut_listen_ips", "nut_config_group", "package_lock_timeout", "users_shell", "users_sudoers_file", "users_root_pam_password", "users_admin_pam_password", "users_iac_pam_password"}
 TOOLING = {"helper_vault_password_file"}
@@ -70,6 +70,7 @@ DOMAIN_DERIVED = {
     "system_kernel",
     "system_kernel_iommu_passthrough", "system_kernel_iommu_unsafe_interrupts",
     "system_kernel_kvm_ignore_msrs",
+    "system_cpu_governor", "system_cpu_energy_performance_preference",
     "monitoring_node_exporter_enable", "monitoring_pve_exporter_enable",
     "datacenter_options_cfg", "datacenter_permissions_users",
     "datacenter_resource_mappings", "datacenter_mappings_pci",
