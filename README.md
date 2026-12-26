@@ -206,14 +206,15 @@ make fleet
 | `make prep` | Scaffold one host: `hosts.yml` entry + `host_vars/<host>/` + the cluster policy |
 | `make bootstrap` | Probe iac/root and create/repair the `iac` account (`bootstrap.yml`) |
 | `make fleet` | **Path B**: create VMs (Terraform) + per-VM backup jobs |
-| `make configure` | Optional guest runtime modules (network, zfs, samba, exporters, houston, gpu, honk) over SSH; `HOST=<pve-host>` and/or `VM=<guest>` narrow the selection; dynamic guest inventory from Terraform `vm_inventory` output, module list in `host_vars/<pve-host>/vms/<guest>/main.yml` |
+| `make configure` | Optional guest runtime modules (network, zfs, samba, exporters, houston, gpu, honk, region) over SSH; `HOST=<pve-host>` and/or `VM=<guest>` narrow the selection; dynamic guest inventory from Terraform `vm_inventory` output, module list in `host_vars/<pve-host>/vms/<guest>/main.yml` |
 | `make pve` | **Path A** PVE host only: bootstrap + users, base, upgrade, NUT, PBS-local + storage |
 | `make plan/fleet/destroy` | Terraform plan / create / destroy for `CLUSTER=<name>` (default `pve_cluster_1`) |
 | `make nixos-images` | Build NixOS images for Terraform import (disposable builder LXC) |
 | `make upgrade` | PVE online dist-upgrade (forced; reboots interrupt running VMs) |
 | `make deploy` | End-to-end: pve + fleet. `HOST=<name>` narrows the Ansible half, e.g. `make deploy HOST=pve-1` |
 | `make edit` / `view` | Edit / view one host's vault (`HOST=<name>`); a save is refused when the vault changed during the edit |
-| `make rotate [SECRET...] HOST=<name>` | Rotate only keys declared eligible in `rotate_policy.yml` (default: `vault_honk_ui_secret`, `vault_pve_exporter_token_secret`), back up the vault, then apply |
+| `make rotate [SECRET...] HOST=<name>` | Rotate only keys declared eligible in `rotate_policy.yml` (default: `vault_honk_ui_secret`, `vault_pve_exporter_token_secret`), back up the vault, then apply with `pve` |
+| `make set <VAULT>... HOST=<name>` | Replace vault secrets from a hidden prompt, back up and atomically write the vault, then apply with `pve`; keys declared `set: manual` (including persistent state) are refused |
 
 `make lint` (Ansible `--syntax-check` + `ansible-lint`, yamllint, example/knob
 audits, host-key/privacy checks, script-mode check, and working-tree `gitleaks`)
