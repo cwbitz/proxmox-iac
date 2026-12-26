@@ -183,7 +183,7 @@ fleet: agent-prepare init ## Create/update the cluster's VM fleet and per-VM bac
 bootstrap: vault-init rebuild-reset validate-knobs install hostkeys agent-prepare ## Bootstrap: probe root/iac and create the iac automation account; HOST=<name>, TAGS=<tags>
 	@test -n "$(DEPLOY_HOSTS)" || { echo "ERROR: inventory group $(DEPLOY_GROUP) has no hosts." >&2; exit 1; }
 	@echo ""
-	@echo "!! Bootstrap probes each PVE host: root password -> root agent key -> iac password -> iac agent key"
+	@echo "!! Bootstrap probes each PVE host: iac (password/key) -> root (password/key) -> admin (key/password + password sudo)"
 	@echo "!! Root PASSWORD (fresh host): vault_user_root_pam_password in host_vars/<host>/vault.yml"
 	@echo "!! KEY auth uses the Keychain ssh-agent (started automatically when needed)"
 	@echo ""

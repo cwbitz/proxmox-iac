@@ -152,8 +152,10 @@ make deploy
 
 > A localhost probe picks the connection user **per host**, trying `iac`
 > password, then the `iac` explicit private-key path (and agent fallback), then
-> `root` password, then the root key; a host with no working credential fails
-> loudly. `vault_user_root_pam_password` lives in `host_vars/<host>/vault.yml`.
+> `root` password, then the root key, then the optional `admin` identity (key
+> or password with password sudo, login key `users.admin.ssh.private_key`);
+> a host with no working credential fails loudly. `vault_user_root_pam_password`
+> lives in `host_vars/<host>/vault.yml`.
 > It creates the standard OS users — `iac` (the single automation account:
 > key-first, NOPASSWD sudo, used by Ansible AND the provider) and an optional
 > `admin` user (`users.admin.username`, password sudo) — and hardens sshd only
