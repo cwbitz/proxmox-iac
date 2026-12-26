@@ -60,7 +60,7 @@
              | difference(['gid', 'groups', 'ssh', 'uid', 'username']) | length) == 0
           - >-
             ((((users | default({}, true)).get('admin') | default({}, true)).get('ssh') | default({}, true)).keys()
-             | difference(['public_key']) | length) == 0
+             | difference(['public_key', 'private_key']) | length) == 0
           - >-
             (users.admin.username | default('', true) | string | trim) is match('^[a-z_][a-z0-9_-]*[$]?$')
           - >-

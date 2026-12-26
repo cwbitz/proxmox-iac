@@ -33,6 +33,7 @@ users:
     groups: "sudo"
     ssh:
       public_key: ""
+      private_key: ""
 
 # --- PVE host system (Debian/PVE node layer) ---------------------------------
 system:

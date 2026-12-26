@@ -63,9 +63,9 @@ make key             # create the OpenTofu state-encryption passphrase outside t
 # 3) First bootstrap on a fresh PVE host: fill root credentials ONCE, then run.
 #    The bootstrap playbook probes every host and picks iac (password, explicit
 #    key file, then agent key) if reachable, otherwise root (password, explicit
-#    key file, then agent key). After
-#    hardening, root PASSWORD login stops working — subsequent runs use the
-#    'iac' user (or a root key loaded in the Keychain ssh-agent).
+#    key file, then agent key), otherwise the optional admin user (key or
+#    password with password sudo). After hardening, root PASSWORD login stops
+#    working — subsequent runs use the 'iac' user (or a root/admin key).
 make edit      # add vault_user_root_pam_password to host_vars/<host>/vault.yml
 #    Keychain provides the agent; `make ssh-agent-load` loads the PVE keys.
 make deploy
@@ -465,8 +465,10 @@ make deploy    # bootstrap.yml (iac) + site.yml: base, guarded upgrade,
 ```
 - The bootstrap play selects the connection user PER HOST by a localhost probe,
   trying the `iac` user first (password, explicit private-key path, then agent
-  key fallback with sudo) and then root (`vault_user_root_pam_password`, explicit
-  root key path, then root key via the Keychain ssh-agent). A host
+  key fallback with sudo), then root (`vault_user_root_pam_password`, explicit
+  root key path, then root key via the Keychain ssh-agent), then the optional
+  `admin` user (key `users.admin.ssh.private_key` or password, with password
+  sudo via `vault_user_admin_pam_password`). A host
   with no working credential fails loudly. `vault_user_root_pam_password` lives in
   `host_vars/<host>/vault.yml`; KEY auth tries explicit key paths first and
   uses the Keychain ssh-agent as fallback (keys loaded by `make ssh-agent-load`). After bootstrap, `site.yml`

@@ -82,7 +82,7 @@ validated by `playbooks/validate_knobs.yml`).
 ## Playbook & role structure
 
 - **Two playbooks + one role for the single managed device (PVE)**:
-  `bootstrap.yml` probes iac/root and runs the `users` slice to create the
+  `bootstrap.yml` probes iac/root/admin and runs the `users` slice to create the
   `iac` account; `site.yml` uses the static `iac` connection from
   `group_vars/all` and runs `roles/host`. The role's `tasks/main.yml` dispatches
   per-concern task files via **static `import_tasks` + tags** (tag
@@ -107,7 +107,10 @@ validated by `playbooks/validate_knobs.yml`).
   (`vault_user_iac_pam_password`) with sudo, `iac` explicit private-key path
   (`users.iac.ssh.private_key`), `iac` key via the Keychain ssh-agent fallback,
   `root` password (`vault_user_root_pam_password`), `root` explicit private-key
-  path, then `root` key via the Keychain ssh-agent fallback. Key probes use
+  path, then `root` key via the Keychain ssh-agent fallback, then the optional
+  `admin` identity (`users.admin.username`) with
+  `users.admin.ssh.private_key` or password auth and password sudo
+  (`vault_user_admin_pam_password`). Key probes use
   `BatchMode`/explicit identity files before the agent. `make ssh-agent-load` loads the PVE OS-user private keys;
   the private-key paths are recorded explicitly in `users.<id>.ssh.private_key`
   per host. A host with no working credential fails loudly. The chosen

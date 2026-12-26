@@ -48,13 +48,42 @@
           untested newer engine, set ansible_core_allow_untested=true.
         quiet: true
 
-    - name: "Bootstrap | Probe every PVE host (iac, then root; password then key)"
+    - name: "Bootstrap | Resolve per-host probe credentials"
+      ansible.builtin.set_fact:
+        pve_probe_creds: >-
+          {{ (pve_probe_creds | default({})) | combine({
+               cred_host: {
+                 'iac_key': ((((hostvars[cred_host].users | default({}, true)).get('iac') | default({}, true))
+                              .get('ssh') | default({}, true)).get('private_key', '') | default('', true)),
+                 'root_key': ((((hostvars[cred_host].users | default({}, true)).get('root') | default({}, true))
+                               .get('ssh') | default({}, true)).get('private_key', '') | default('', true)),
+                 'admin_user': ((((hostvars[cred_host].users | default({}, true)).get('admin') | default({}, true))
+                                 .get('username', '') | default('', true) | string | trim)),
+                 'admin_key': ((((hostvars[cred_host].users | default({}, true)).get('admin') | default({}, true))
+                                .get('ssh') | default({}, true)).get('private_key', '') | default('', true)),
+                 'root_password': hostvars[cred_host].users_root_pam_password | default('', true),
+                 'iac_password': hostvars[cred_host].users_iac_pam_password | default('', true),
+                 'admin_password': hostvars[cred_host].users_admin_pam_password | default('', true)
+               }
+             }) }}
+      loop: "{{ groups['all_clusters'] }}"
+      loop_control:
+        loop_var: cred_host
+        label: "{{ cred_host }}"
+      no_log: true
+
+    - name: "Bootstrap | Probe every PVE host (iac, then root, then admin; password then key)"
       ansible.builtin.shell: |
         set -u
+        set -o pipefail
         addr="{{ hostvars[probe_host].ansible_host | default(probe_host) }}"
         opts="{{ probe_ssh_opts }}"
         iac_key="${IAC_KEY:-}"
         root_key="${ROOT_KEY:-}"
+        admin_user="${ADMIN_USER:-}"
+        admin_pw="${ADMIN_PASSWORD:-}"
+        admin_key="${ADMIN_KEY:-}"
+        admin_sudo="sudo -S -p '' true"
         result="none"
         if [ -n "${IAC_PASSWORD:-}" ] && \
            SSHPASS="$IAC_PASSWORD" timeout 20 sshpass -e ssh $opts \
@@ -80,6 +109,25 @@
         elif timeout 20 ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
              "root@$addr" true >/dev/null 2>&1; then
           result="root:key"
+        elif [ -n "$admin_user" ] && [ -n "$admin_key" ] && [ -r "$admin_key" ] && \
+             printf '%s\n' "$admin_pw" | timeout 20 ssh $opts -o BatchMode=yes \
+               -o PreferredAuthentications=publickey -o IdentitiesOnly=yes -i "$admin_key" \
+               "$admin_user@$addr" "$admin_sudo" >/dev/null 2>&1; then
+          result="admin:key"
+        elif [ -n "$admin_user" ] && [ -n "$admin_pw" ] && \
+             printf '%s\n' "$admin_pw" | SSHPASS="$admin_pw" timeout 20 sshpass -e ssh $opts \
+               -o PreferredAuthentications=password -o PubkeyAuthentication=no \
+               "$admin_user@$addr" "$admin_sudo" >/dev/null 2>&1; then
+          result="admin:password"
+        elif [ -n "$admin_user" ] && [ -n "$admin_pw" ] && \
+             printf '%s\n' "$admin_pw" | timeout 20 ssh $opts -o BatchMode=yes \
+               -o PreferredAuthentications=publickey \
+               "$admin_user@$addr" "$admin_sudo" >/dev/null 2>&1; then
+          result="admin:key"
+        elif [ -n "$admin_user" ] && \
+             timeout 20 ssh $opts -o BatchMode=yes -o PreferredAuthentications=publickey \
+               "$admin_user@$addr" "sudo -n true" >/dev/null 2>&1; then
+          result="admin:key"
         fi
         printf '%s\n' "$result"
       loop: "{{ groups['all_clusters'] }}"
@@ -87,14 +135,13 @@
         loop_var: probe_host
         label: "{{ probe_host }}"
       environment:
-        ROOT_PASSWORD: "{{ hostvars[probe_host].users_root_pam_password | default('', true) }}"
-        IAC_PASSWORD: "{{ hostvars[probe_host].users_iac_pam_password | default('', true) }}"
-        IAC_KEY: >-
-          {{ ((((hostvars[probe_host].users | default({}, true)).iac | default({}, true)).ssh
-              | default({}, true)).private_key | default('', true)) }}
-        ROOT_KEY: >-
-          {{ ((((hostvars[probe_host].users | default({}, true)).root | default({}, true)).ssh
-              | default({}, true)).private_key | default('', true)) }}
+        ROOT_PASSWORD: "{{ pve_probe_creds[probe_host].root_password }}"
+        IAC_PASSWORD: "{{ pve_probe_creds[probe_host].iac_password }}"
+        ADMIN_PASSWORD: "{{ pve_probe_creds[probe_host].admin_password }}"
+        IAC_KEY: "{{ pve_probe_creds[probe_host].iac_key }}"
+        ROOT_KEY: "{{ pve_probe_creds[probe_host].root_key }}"
+        ADMIN_USER: "{{ pve_probe_creds[probe_host].admin_user }}"
+        ADMIN_KEY: "{{ pve_probe_creds[probe_host].admin_key }}"
       changed_when: false
       failed_when: false
       no_log: true
@@ -107,10 +154,10 @@
           - (probe_result.stdout | default('none') | trim) != 'none'
         fail_msg: >-
           Host '{{ probe_result.probe_host }}': no working SSH credential. Tried
-          the 'iac' user (password, then SSH-agent key with sudo) and 'root'
-          (password, then SSH-agent key). Load the keys into the SSH agent
-          (`ssh-add`) or set vault_user_root_pam_password in
-          host_vars/<host>/vault.yml (`make edit`), then re-run.
+          the 'iac' user (password, then SSH-agent key with sudo), 'root'
+          (password, then SSH-agent key), and 'admin' (key or password with
+          password sudo). Load the keys into the SSH agent (`ssh-add`) or set
+          the vault/credentials in host_vars/<host>/{main,vault}.yml, then re-run.
         success_msg: "{{ probe_result.probe_host }}: connecting as {{ probe_result.stdout | trim }}"
       loop: "{{ pve_probe.results }}"
       loop_control:
@@ -121,23 +168,32 @@
       ansible.builtin.add_host:
         name: "{{ probe_result.probe_host }}"
         ansible_user: >-
-          {{ 'root' if (probe_result.stdout | trim).startswith('root:') else 'iac' }}
+          {{ pve_probe_creds[probe_result.probe_host].admin_user
+             if (probe_result.stdout | trim).startswith('admin:')
+             else ('root' if (probe_result.stdout | trim).startswith('root:') else 'iac') }}
         ansible_password: >-
-          {{ (hostvars[probe_result.probe_host].users_root_pam_password | default('', true))
-             if (probe_result.stdout | trim) == 'root:password'
-             else (hostvars[probe_result.probe_host].users_iac_pam_password | default('', true))
-                  if (probe_result.stdout | trim) == 'iac:password'
-                  else omit }}
+          {{ pve_probe_creds[probe_result.probe_host].admin_password
+             if (probe_result.stdout | trim) == 'admin:password'
+             else (pve_probe_creds[probe_result.probe_host].root_password
+                   if (probe_result.stdout | trim) == 'root:password'
+                   else (pve_probe_creds[probe_result.probe_host].iac_password
+                         if (probe_result.stdout | trim) == 'iac:password'
+                         else omit)) }}
+        ansible_become_password: >-
+          {{ pve_probe_creds[probe_result.probe_host].admin_password
+             if (probe_result.stdout | trim).startswith('admin:')
+             else omit }}
         ansible_ssh_common_args: >-
           {{ '-o PreferredAuthentications=password,publickey'
              if (probe_result.stdout | trim).endswith(':password') else omit }}
         ansible_ssh_private_key_file: >-
-          {{ ((((hostvars[probe_result.probe_host].users | default({}, true)).root | default({}, true)).ssh
-               | default({}, true)).private_key | default('', true))
-             if (probe_result.stdout | trim) == 'root:key'
-                and ((((hostvars[probe_result.probe_host].users | default({}, true)).root | default({}, true)).ssh
-                      | default({}, true)).private_key | default('', true) | length > 0)
-             else omit }}
+          {{ pve_probe_creds[probe_result.probe_host].admin_key
+             if (probe_result.stdout | trim) == 'admin:key'
+                and (pve_probe_creds[probe_result.probe_host].admin_key | length > 0)
+             else (pve_probe_creds[probe_result.probe_host].root_key
+                   if (probe_result.stdout | trim) == 'root:key'
+                      and (pve_probe_creds[probe_result.probe_host].root_key | length > 0)
+                   else omit) }}
       changed_when: false
       loop: "{{ pve_probe.results }}"
       loop_control:
