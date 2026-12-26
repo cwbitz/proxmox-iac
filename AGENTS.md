@@ -244,12 +244,13 @@ Shared contracts for both tool domains. Per-topic detail lives in `docs/`
 - **One target per action, no aliases.** Keep a single name (and a single knob)
   per behaviour: a rename replaces the old name in the same change instead of
   leaving an equivalent target or variable behind. `make help` lists only the
-  operator's main path — `install`, `prep`, `key`, `edit`, `view`, the flows
-  `pve` / `fleet` / `configure` / `deploy`, and `help`; Terraform primitives
-  (`init`, `plan`, `destroy`, `restore`, `save`), one-shot administration and
-  destructive targets stay runnable but hidden, documented in
-  docs/runbooks.md. Provisioning is `fleet` (Terraform); post-boot
-  configuration is `configure` (Ansible) — not `provision` and not `config`.
+  operator's main path — `install`, `prep`, `edit`, `view`, `rotate`, `set`,
+  the flows `pve` / `fleet` / `configure` / `deploy`, and `help`; Terraform
+  primitives (`init`, `plan`, `destroy`, `restore`, `save`), one-shot
+  administration (state key, SSH-agent setup) and destructive targets stay
+  runnable but hidden, documented in docs/runbooks.md. Provisioning is `fleet`
+  (Terraform); post-boot configuration is `configure` (Ansible) — not
+  `provision` and not `config`.
 - Every SSH-consuming target is wrapped by the shared
   `scripts/run-with-ssh-agent.sh`: it sources the prepared agent (internal
   `agent-prepare`, forced for Terraform and gated on the `agent-needed`
