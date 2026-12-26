@@ -116,7 +116,7 @@ define SSH_AGENT_PREPARE
 	$(ANS_PLAY) -i $(INV) $(SSH_AGENT_LOAD_PLAYBOOK)
 endef
 
-HELP_TARGETS := install prep key edit view rotate set \
+HELP_TARGETS := install prep edit view rotate set \
                 pve fleet configure deploy \
                 help
 
