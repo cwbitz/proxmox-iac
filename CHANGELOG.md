@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/cwbitz/proxmox-iac/compare/v0.4.0...v0.4.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **bootstrap:** add admin as the last SSH bootstrap identity ([#27](https://github.com/cwbitz/proxmox-iac/issues/27)) ([8358175](https://github.com/cwbitz/proxmox-iac/commit/83581757f3cd7ff33d6a13e28b287ad65203af53))
+
 ## [0.4.0](https://github.com/cwbitz/proxmox-iac/compare/v0.3.0...v0.4.0) (2026-12-25)
 
 
