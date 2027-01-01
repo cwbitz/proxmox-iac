@@ -21,6 +21,7 @@
     src: terraform_inventory.auto.tfvars.j2
     dest: "{{ terraform_envs_dir }}/{{ unit }}/inventory.auto.tfvars"
     mode: "0644"
+    follow: true
   delegate_to: localhost
   become: false
   vars:

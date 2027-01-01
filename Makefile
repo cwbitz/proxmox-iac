@@ -170,8 +170,8 @@ tf-lint: ## Lint Terraform (tflint; offline language ruleset)
 tf-docs: ## Regenerate the node module README (terraform-docs)
 	terraform-docs --config .terraform-docs.yml $(TF_DIR)/stacks/cluster/modules/node
 
-plan: init ## Show the cluster plan without changing anything
-	terragrunt --working-dir $(UNIT_DIR) run -- plan
+plan: agent-prepare init ## Show the cluster plan without changing anything
+	@$(SSH_AGENT_RUN) terragrunt --working-dir $(UNIT_DIR) run -- plan
 
 destroy: agent-prepare init ## Destroy every resource of the cluster
 	@$(SSH_AGENT_RUN) terragrunt --working-dir $(UNIT_DIR) run -- destroy
@@ -271,6 +271,7 @@ agent-needed: vault-init
 agent-prepare: ensure-keychain
 	$(SSH_AGENT_PREPARE)
 
+plan: SSH_AGENT_FORCE := 1
 fleet: SSH_AGENT_FORCE := 1
 destroy: SSH_AGENT_FORCE := 1
 
@@ -443,8 +444,8 @@ hostkeys: vault-init
 			echo "ERROR: ssh-keyscan returned no host key for $$host:$$port; entry left unchanged" >&2; failures=1; continue; \
 		fi; \
 		if [ "$$port" = "22" ]; then key="$$host"; else key="[$$host]:$$port"; fi; \
-		old=$$(ssh-keygen -F "$$key" -f "$$tmp" 2>/dev/null | awk '!/^#/ && NF {print $$2" "$$3}' | sort); \
-		new=$$(printf '%s\n' "$$keys" | awk '{print $$2" "$$3}' | sort); \
+		old=$$(ssh-keygen -F "$$key" -f "$$tmp" 2>/dev/null | tr -d '\r' | awk '!/^#/ && NF {print $$2" "$$3}' | sort -u); \
+		new=$$(printf '%s\n' "$$keys" | tr -d '\r' | awk '{print $$2" "$$3}' | sort -u); \
 	printf '%s\n' "$$keys" | awk '{print $$2" "$$3}' > "$$pub"; \
 	ssh-keygen -lf "$$pub" 2>/dev/null | sed 's/^/  fingerprint: /' >&2 || true; \
 		if [ -n "$$old" ] && [ -n "$$(comm -23 <(printf '%s\n' "$$old") <(printf '%s\n' "$$new"))" ]; then \
