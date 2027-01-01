@@ -40,6 +40,7 @@
     dest: "{{ terraform_envs_dir }}/{{ terraform_unit }}/passthrough.auto.tfvars.json"
     content: "{{ pve_mapping_bridge_json.stdout }}"
     mode: "0644"
+    follow: true
   delegate_to: localhost
   become: false
   vars:

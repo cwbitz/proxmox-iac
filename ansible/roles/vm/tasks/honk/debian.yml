@@ -192,6 +192,8 @@
   register: honk_config_source
   delegate_to: localhost
   become: false
+  vars:
+    ansible_become: false
 
 - name: Fail when the layered honk configuration is missing
   ansible.builtin.assert:
@@ -213,6 +215,8 @@
   register: honk_config_files
   delegate_to: localhost
   become: false
+  vars:
+    ansible_become: false
 
 - name: Resolve the honk configuration filenames
   ansible.builtin.set_fact:
