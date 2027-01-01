@@ -170,8 +170,8 @@ tf-lint: ## Lint Terraform (tflint; offline language ruleset)
 tf-docs: ## Regenerate the node module README (terraform-docs)
 	terraform-docs --config .terraform-docs.yml $(TF_DIR)/stacks/cluster/modules/node
 
-plan: init ## Show the cluster plan without changing anything
-	terragrunt --working-dir $(UNIT_DIR) run -- plan
+plan: agent-prepare init ## Show the cluster plan without changing anything
+	@$(SSH_AGENT_RUN) terragrunt --working-dir $(UNIT_DIR) run -- plan
 
 destroy: agent-prepare init ## Destroy every resource of the cluster
 	@$(SSH_AGENT_RUN) terragrunt --working-dir $(UNIT_DIR) run -- destroy
@@ -271,6 +271,7 @@ agent-needed: vault-init
 agent-prepare: ensure-keychain
 	$(SSH_AGENT_PREPARE)
 
+plan: SSH_AGENT_FORCE := 1
 fleet: SSH_AGENT_FORCE := 1
 destroy: SSH_AGENT_FORCE := 1
 
